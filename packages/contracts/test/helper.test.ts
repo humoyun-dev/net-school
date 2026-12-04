@@ -19,6 +19,7 @@ describe('helper contracts', () => {
         sequence: null,
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
+        accountAction: null,
       }).success,
     ).toBe(true);
     expect(
@@ -27,17 +28,34 @@ describe('helper contracts', () => {
         sequence: '42',
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
+        accountAction: '6f1c2f0e-8d5b-4c53-9a53-2b8f3b1a7c11',
       }).success,
     ).toBe(true);
     expect(
-      helperLockStateSchema.safeParse({ locked: true, sequence: 42, leaseSeconds: 120, baseline: { org: 0, site: 0 } })
-        .success,
+      helperLockStateSchema.safeParse({
+        locked: true,
+        sequence: 42,
+        leaseSeconds: 120,
+        baseline: { org: 0, site: 0 },
+        accountAction: null,
+      }).success,
     ).toBe(false);
     expect(
-      helperLockStateSchema.safeParse({ locked: true, sequence: '42', leaseSeconds: 0, baseline: { org: 0, site: 0 } })
-        .success,
+      helperLockStateSchema.safeParse({
+        locked: true,
+        sequence: '42',
+        leaseSeconds: 0,
+        baseline: { org: 0, site: 0 },
+        accountAction: null,
+      }).success,
     ).toBe(false);
-    expect(helperLockStateSchema.safeParse({ locked: false, sequence: null, leaseSeconds: 120 }).success).toBe(false);
+    // Revision va hisob amali ishorasi majburiy.
+    const idle = { locked: false, sequence: null, leaseSeconds: 120 };
+    expect(helperLockStateSchema.safeParse({ ...idle, accountAction: null }).success).toBe(false);
+    expect(helperLockStateSchema.safeParse({ ...idle, baseline: { org: 0, site: 0 } }).success).toBe(false);
+    expect(
+      helperLockStateSchema.safeParse({ ...idle, baseline: { org: 0, site: 0 }, accountAction: 'x' }).success,
+    ).toBe(false);
   });
 
   test('status accepts only the documented values', () => {

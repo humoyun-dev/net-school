@@ -153,6 +153,7 @@ describe('maintenance worker', () => {
       'outbox_processed_at',
       'idempotency_keys_created_at',
       'remote_sessions_open_expires',
+      'account_action_targets_pending',
     ]) {
       expect(byName.has(name), name).toBe(true);
     }

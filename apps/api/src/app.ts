@@ -10,6 +10,7 @@ import { OriginGuard } from './common/origin-guard.ts';
 import { UpgradeRouter } from './common/upgrade-router.ts';
 import { API_CONFIG, type ApiConfig } from './config/config.ts';
 import { DB, type Db } from './db/client.ts';
+import { AccountsModule } from './modules/accounts/accounts.module.ts';
 import { AuditModule } from './modules/audit/audit.module.ts';
 import { CommandsModule } from './modules/commands/commands.module.ts';
 import { DeviceVerifier } from './modules/devices/device-verifier.ts';
@@ -93,6 +94,7 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       RemoteSessionsModule,
       PowerModule,
       PolicyModule,
+      AccountsModule,
       WorkersModule,
       EventsApiModule,
     ],

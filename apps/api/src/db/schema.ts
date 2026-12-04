@@ -1,3 +1,4 @@
+import type { AccountResult } from '@netschool/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -854,5 +855,66 @@ export const policyReceipts = pgTable(
     }).onDelete('cascade'),
     check('policy_receipts_layer', sql`${t.layer} in ('baseline', 'lesson')`),
     check('policy_receipts_reporter', sql`${t.reporter} in ('companion', 'helper')`),
+  ],
+);
+
+// P2h: lokal admin hisoblar amali (demote/restore). site_ids — ko'lam site'lari (ruxsat va ro'yxat filtri uchun).
+export const accountActions = pgTable(
+  'account_actions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    type: text('type').notNull(),
+    accounts: jsonb('accounts').$type<string[]>().notNull(),
+    scope: jsonb('scope').notNull(),
+    siteIds: jsonb('site_ids').$type<string[]>().notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'account_actions_requester_fk',
+      columns: [t.organizationId, t.requestedBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    check('account_actions_type', sql`${t.type} in ('demote', 'restore')`),
+    index('account_actions_org_created').on(t.organizationId, t.createdAt.desc()),
+  ],
+);
+
+export const accountActionTargets = pgTable(
+  'account_action_targets',
+  {
+    actionId: uuid('action_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    status: text('status').notNull(),
+    reason: text('reason'),
+    // Helper yuborgan har hisob natijasi (accountResultSchema).
+    results: jsonb('results').$type<AccountResult[]>().notNull().default([]),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'account_action_targets_pk', columns: [t.actionId, t.deviceId] }),
+    foreignKey({
+      name: 'account_action_targets_action_fk',
+      columns: [t.actionId],
+      foreignColumns: [accountActions.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'account_action_targets_device_fk',
+      columns: [t.siteId, t.deviceId],
+      foreignColumns: [devices.siteId, devices.id],
+    }),
+    check('account_action_targets_status', sql`${t.status} in ('pending', 'done', 'failed', 'expired')`),
+    check(
+      'account_action_targets_reason',
+      sql`${t.reason} is null or (${t.reason} = 'no_helper' and ${t.status} = 'failed')`,
+    ),
+    // lock-state har so'rovda qurilma bo'yicha qidiradi.
+    index('account_action_targets_pending').on(t.deviceId).where(sql`${t.status} = 'pending'`),
   ],
 );

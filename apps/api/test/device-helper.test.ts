@@ -146,7 +146,13 @@ describe('helper lock state', () => {
   test('without a lesson nothing is locked', async () => {
     const res = await asHelper('GET', LOCK_STATE);
     expect(res.status).toBe(200);
-    expect(res.json).toEqual({ locked: false, sequence: null, leaseSeconds: 120, baseline: { org: 0, site: 0 } });
+    expect(res.json).toEqual({
+      locked: false,
+      sequence: null,
+      leaseSeconds: 120,
+      baseline: { org: 0, site: 0 },
+      accountAction: null,
+    });
   });
 
   test('lock-state mirrors the active lesson overlay', async () => {
@@ -156,6 +162,7 @@ describe('helper lock state', () => {
       sequence: null,
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
+      accountAction: null,
     });
     const lock = (await issueCommand(app, teacher, lessonId, { type: 'overlay.lock', payload: {} })).json;
     expect(lock.sequence).toEqual(expect.any(String));
@@ -166,6 +173,7 @@ describe('helper lock state', () => {
       sequence: lock.sequence,
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
+      accountAction: null,
     });
     // Heartbeat bilan bir manba: overlay holati mos.
     const beat = await asCompanion('POST', HEARTBEAT, {});
@@ -176,6 +184,7 @@ describe('helper lock state', () => {
       sequence: null,
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
+      accountAction: null,
     });
   });
 

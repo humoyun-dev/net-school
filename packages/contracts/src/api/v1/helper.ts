@@ -11,6 +11,8 @@ export const helperLockStateSchema = z.object({
   leaseSeconds: z.int().positive(),
   // P2c: bazaviy siyosat revision'i; o'zgarsa helper `/device/helper/policy`ni oladi.
   baseline: baselineRevisionSchema,
+  // P2h: eng eski kutilayotgan hisob amali; bo'lsa helper `/device/helper/account-action`ni oladi.
+  accountAction: z.uuid().nullable(),
 });
 export type HelperLockState = z.infer<typeof helperLockStateSchema>;
 
