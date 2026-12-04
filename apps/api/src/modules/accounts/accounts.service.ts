@@ -78,6 +78,12 @@ function localAdminsOf(helperStatus: unknown): AdminMember[] | null {
   return inventory ? inventory.admins.filter((a) => a.kind === 'local') : null;
 }
 
+// Helper jurnalidagi o'tkazilgan hisoblar (inventardan); inventar yo'q yoki yaroqsiz — bo'sh.
+function journaledOf(helperStatus: unknown): string[] {
+  const parsed = helperStatusSchema.safeParse(helperStatus);
+  return (parsed.success && parsed.data.inventory?.demoted) || [];
+}
+
 // Har qurilmadagi nomlar → (nom, qurilmalar soni), registrsiz; ko'p uchragani oldin.
 function countByName(perDevice: { name: string }[][]): { name: string; devices: number }[] {
   const found = new Map<string, { name: string; devices: number }>();
@@ -115,10 +121,7 @@ export class AccountsService {
       })),
       devicesTotal: rows.length,
       devicesReporting: reporting.length,
-      demoted: await this.#demoted(
-        this.access.actor(ctx).organizationId,
-        rows.map((r) => r.id),
-      ),
+      demoted: await this.#demoted(this.access.actor(ctx).organizationId, rows),
     };
   }
 
@@ -393,8 +396,13 @@ export class AccountsService {
   }
 
   // Shu qurilmalarda haqiqatan o'tkazilgan nomlar: target `failed` bo'lsa ham hisob natijasi `done` bo'lishi mumkin;
-  // `already_standard`ni NetSchool o'tkazmagan.
-  async #demoted(organizationId: string, deviceIds: string[]): Promise<AccountInventory['demoted']> {
+  // `already_standard`ni NetSchool o'tkazmagan. Helper jurnalidagi nomlar ham qo'shiladi (qayta o'rnatilgach qurilma
+  // ID'si yangi; helper o'tkazib, jurnalga natijani yozmay qulagan bo'lsa ham). Bir qurilmada nom bir marta sanaladi.
+  async #demoted(
+    organizationId: string,
+    deviceRows: { id: string; helperStatus: unknown }[],
+  ): Promise<AccountInventory['demoted']> {
+    const deviceIds = deviceRows.map((d) => d.id);
     const rows = await this.db
       .select({ deviceId: accountActionTargets.deviceId, results: accountActionTargets.results })
       .from(accountActionTargets)
@@ -407,6 +415,9 @@ export class AccountsService {
         ),
       );
     const perDevice = new Map<string, Map<string, { name: string }>>();
+    for (const { id, helperStatus } of deviceRows) {
+      perDevice.set(id, new Map(journaledOf(helperStatus).map((name) => [name.toLowerCase(), { name }])));
+    }
     for (const { deviceId, results } of rows) {
       const names = perDevice.get(deviceId) ?? new Map<string, { name: string }>();
       for (const r of results) {

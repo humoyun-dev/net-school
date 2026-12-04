@@ -236,6 +236,14 @@ describe('helper status', () => {
     expect(row.helperStatusAt).toBeNull();
   });
 
+  test('an invalid inventory is dropped, the component state is still stored', async () => {
+    const admin = { sid: 'S-1-0x5-1', name: 'student', kind: 'local', enabled: true, builtin: false };
+    const inventory = { admins: [admin], consoleUser: null, domainJoined: false, edition: 'Pro', build: 19045 };
+    const next = { ...status, hook: 'failed' };
+    expect((await asHelper('PUT', STATUS, { ...next, inventory })).status).toBe(204);
+    expect((await deviceRow()).helperStatus).toEqual(next);
+  });
+
   test('companion key cannot report helper status', async () => {
     expect((await asCompanion('PUT', STATUS, status)).status).toBe(401);
     expect((await deviceRow()).helperStatus).toBeNull();

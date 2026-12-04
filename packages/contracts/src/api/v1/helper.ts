@@ -34,6 +34,9 @@ export const helperInventorySchema = z.object({
   domainJoined: z.boolean(),
   edition: z.string().max(64),
   build: z.int().min(0),
+  // Helper jurnalidagi o'tkazilgan va hali qaytarilmagan lokal hisoblar: qayta o'rnatilgan (yangi qurilma ID'li)
+  // helper'da ham qaytarish taklif qilinadi. Eski helper yubormaydi.
+  demoted: z.array(z.string().min(1).max(256)).max(100).optional(),
 });
 export type HelperInventory = z.infer<typeof helperInventorySchema>;
 
@@ -46,7 +49,8 @@ export const helperStatusSchema = z.object({
   cad: z.enum(['blocked', 'unavailable', 'failed', 'off']),
   companion: z.enum(['running', 'restarting', 'no_session']),
   meshAgent: z.enum(['running', 'restarted', 'stopped']),
-  // Eski helper yubormaydi.
-  inventory: helperInventorySchema.optional(),
+  // Eski helper yubormaydi. Yaroqsiz inventar (masalan Go va zod uzunlikni turlicha sanaydi) tashlanadi, holatning
+  // qolgani qabul qilinadi: hard/soft bloklash hook va Ctrl+Alt+Del holatiga tayanadi.
+  inventory: helperInventorySchema.optional().catch(undefined),
 });
 export type HelperStatus = z.infer<typeof helperStatusSchema>;

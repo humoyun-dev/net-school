@@ -79,7 +79,7 @@ const member = (name: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-async function setInventory(deviceId: string, admins: unknown[] | null, at = now): Promise<void> {
+async function setInventory(deviceId: string, admins: unknown[] | null, at = now, demoted?: string[]): Promise<void> {
   const status = {
     version: '0.1.0',
     hook: 'active',
@@ -88,7 +88,9 @@ async function setInventory(deviceId: string, admins: unknown[] | null, at = now
     cad: 'blocked',
     companion: 'running',
     meshAgent: 'running',
-    ...(admins ? { inventory: { admins, consoleUser: null, domainJoined: false, edition: 'Pro', build: 26100 } } : {}),
+    ...(admins
+      ? { inventory: { admins, consoleUser: null, domainJoined: false, edition: 'Pro', build: 26100, demoted } }
+      : {}),
   };
   await app.db.db
     .update(devices)
@@ -448,6 +450,27 @@ describe('account actions: demoted names for restore', () => {
     const action = (await create({ ...demote(devicesScope(a)), accounts: both })).json;
     await report(action.id, a, [ok('student', 'already_standard'), ok('guest1')]);
     expect(await demotedOf(admin)).toEqual([{ name: 'guest1', devices: 1 }]);
+  });
+
+  // Qayta o'rnatilgan helper yangi qurilma ID'si oladi: eski natijalar unga bog'lanmaydi, nomlar helper jurnalidan.
+  test('names journaled by the helper are offered too, once per device', async () => {
+    const b = await pc(siteId, { hostname: 'pc-02' });
+    const foreign = await pc(otherSiteId, { hostname: 'pc-b' });
+    const action = (await create(demote(devicesScope(a)))).json;
+    await report(action.id, a, [ok('student')]);
+    await setInventory(a.id, [], now, ['Student']);
+    await setInventory(b.id, [], now, ['student', 'guest1']);
+    await setInventory(foreign.id, [], now, ['guest1']);
+    const site = [
+      { name: 'student', devices: 2 },
+      { name: 'guest1', devices: 1 },
+    ];
+    expect(await demotedOf(admin, `?siteId=${siteId}`)).toEqual(site);
+    expect(await demotedOf(it, `?siteId=${siteId}`)).toEqual(site);
+    expect(await demotedOf(admin)).toEqual([
+      { name: 'guest1', devices: 2 },
+      { name: 'student', devices: 2 },
+    ]);
   });
 
   test('another organization results never appear', async () => {

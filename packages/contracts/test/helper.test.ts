@@ -86,11 +86,29 @@ describe('helper contracts', () => {
     expect(helperStatusSchema.safeParse({ ...status, inventory: { ...inventory, consoleUser: null } }).success).toBe(
       true,
     );
+    // Helper jurnalidagi o'tkazilgan hisoblar (ixtiyoriy).
+    expect(
+      helperStatusSchema.parse({ ...status, inventory: { ...inventory, demoted: ['student'] } }).inventory,
+    ).toEqual({
+      ...inventory,
+      demoted: ['student'],
+    });
+  });
+
+  test('an invalid inventory is dropped and the rest of the status is kept', () => {
+    const admin = { sid: 'S-1-5-21-1-2-3-1001', name: 'student', kind: 'local', enabled: true, builtin: false };
+    const inventory = { admins: [admin], consoleUser: null, domainJoined: false, edition: 'Pro', build: 19045 };
     for (const bad of [
       { ...inventory, admins: [{ ...admin, kind: 'robot' }] },
       { ...inventory, admins: Array.from({ length: 101 }, () => admin) },
+      { ...inventory, admins: [{ ...admin, sid: 'S-1-0x5-1' }] },
+      { ...inventory, admins: [{ ...admin, name: 'x'.repeat(257) }] },
+      { ...inventory, demoted: [''] },
+      'inventar',
     ]) {
-      expect(helperStatusSchema.safeParse({ ...status, inventory: bad }).success).toBe(false);
+      const parsed = helperStatusSchema.safeParse({ ...status, inventory: bad });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data).toEqual(status);
     }
   });
 });
