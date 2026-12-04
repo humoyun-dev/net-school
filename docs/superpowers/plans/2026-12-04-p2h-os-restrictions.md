@@ -442,3 +442,14 @@ test('policy status exposes suspendedUntil')
 - [ ] **Step 2: Qo'lda runbook** (hamma qator `pending`): standart va admin o'quvchi; Pro va Home; domen kompyuteri bo'lmasa `not_tested`; Downloads'dagi installer, portable brauzer, oboi o'zgartirish, demote/restore, istisno va oflayn tugashi, uninstall.
 - [ ] **Step 3: To'liq tekshiruv:** `pnpm test && pnpm typecheck && pnpm lint && pnpm test:e2e && pnpm test:e2e:web && node scripts/poc/matrix.mjs` va `go test ./...` → hammasi PASS. Matrix'da yangi `passed` yo'q.
 - [ ] **Step 4: Commit** `docs(adr): record P2h OS restrictions and manual acceptance runbook`.
+
+---
+
+## Ijro eslatmalari (2026-12-05)
+
+1–6-vazifalar va yakuniy review tuzatishlari bajarildi. 7–11 spike natijasini kutadi, 12 ulardan keyin. Qolgan vazifalar uchun majburiy:
+
+- **7-vazifa:** AppLocker qoidalari manbai `scripts/poc/applocker/rules.xml`ning hozirgi holati: `%SYSTEM32%\com\dmp\*` va `%SYSTEM32%\FxsTmp\*` istisnolari qo'shilgan (rejadagi ro'yxatda yo'q edi). `engine` `AppBlock.Apply`ni hech kim kirmaganda ham chaqiradi, qoida o'chsa `Restore`. DC yoki sekin chaqiruvlar `Step` goroutine'iga qaytarilmaydi.
+- **8-vazifa:** `os.blockAppInstall`ni allaqachon yoqqan tashkilot 7-vazifa helper'i chiqishi bilan tasdiqsiz AppLocker oladi (spec §5.1 buzilardi). Majburlash birinchi marta mumkin bo'lgan paytda allaqachon yoqilgan siyosat ham tasdiq talab qilishi, yoki belgi shu paytgacha o'chiq/ogohlantirishli bo'lishi shart.
+- **10-vazifa:** `service.PolicyDeps.OS`ga `suspended bool` qo'shiladi. Istisnoni olib tashlash "drift tuzatildi" deb hisoblanmasin. `blockAppInstall` natija ustuvorligi: `suspended`, keyin AppBlock kodi, keyin `user_is_admin`/`no_user_yet`/`detect_failed`, keyin `applied`.
+- **12-vazifa runbook:** uninstall o'quvchilar tizimdan chiqqan paytda; domen roaming profillari oboi qulfini jurnalsiz mashinaga olib o'tishi mumkin; domen kompyuteri tarmoqdan uzilgan holda bloklash kechikishini o'lchash; vaqtinchalik (`.bak`) profil; `helper-windows` CI log'ida haqiqiy hisob testlari ishlaganini tekshirish.
