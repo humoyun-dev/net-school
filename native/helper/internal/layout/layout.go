@@ -16,7 +16,7 @@ const HelperExe = "netschool-helper.exe"
 //   - `%ProgramFiles%\NetSchool\{helper,companion}` — o'rnatilgan dasturlar (faqat SYSTEM/Administrators yozadi);
 //   - `%ProgramData%\NetSchool\helper\` — helper ma'lumoti (faqat SYSTEM/Administrators, o'qish ham): device.json,
 //     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json, baseline.json, os-state.json,
-//     wallpaper-<SID>.json;
+//     wallpaper-<SID>.json, accounts-journal.json;
 //   - `%ProgramData%\NetSchool\companion\` — Companion `enroll` yozadigan katalog (install undan nusxa oladi).
 type Paths struct {
 	InstallRoot, HelperDir, HelperExe, CompanionDir, CompanionExe string
@@ -27,6 +27,8 @@ type Paths struct {
 	BaselineCache, BrowserDir string
 	// P2h: OS cheklovlarining oxirgi tekshirilgan holati.
 	OSState string
+	// P2h: o'tkazilgan hisoblar va bajarilgan hisob amallari jurnali; uninstall'dan keyin ham qoladi.
+	AccountsJournal string
 	// HelperKeyPending `helper-key` yangi kalitni shu yerga yozadi; hub claim'ni qabul qilgach `set-hub` uni
 	// helper.key o'rniga qo'yadi (claim yiqilsa ishlayotgan kalit buzilmaydi).
 	HelperKeyPending string
@@ -64,6 +66,7 @@ func New(programFiles, programData, windowsDir string) Paths {
 		BaselineCache:    join(data, "baseline.json"),
 		BrowserDir:       join(dataRoot, "browser"),
 		OSState:          join(data, "os-state.json"),
+		AccountsJournal:  join(data, "accounts-journal.json"),
 		EnrollDir:        join(dataRoot, "companion"),
 		Explorer:         join(windowsDir, "explorer.exe"),
 	}

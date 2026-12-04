@@ -14,12 +14,18 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
 
-var procNetLocalGroupGetMembers = windows.NewLazySystemDLL("netapi32.dll").NewProc("NetLocalGroupGetMembers")
+var (
+	netapi32                    = windows.NewLazySystemDLL("netapi32.dll")
+	procNetLocalGroupGetMembers = netapi32.NewProc("NetLocalGroupGetMembers")
+	procNetLocalGroupAddMembers = netapi32.NewProc("NetLocalGroupAddMembers")
+	procNetLocalGroupDelMembers = netapi32.NewProc("NetLocalGroupDelMembers")
+)
 
 const (
 	maxPreferredLength = 0xFFFFFFFF // MAX_PREFERRED_LENGTH: hamma yozuv bitta chaqiruvda
 	ufAccountDisable   = 0x0002     // UF_ACCOUNTDISABLE
 	ridAdministrator   = "-500"
+	nerrUserNotFound   = windows.Errno(2221) // NERR_UserNotFound
 )
 
 // localGroupMember — LOCALGROUP_MEMBERS_INFO_2.
@@ -43,17 +49,26 @@ type windowsSystem struct{}
 // NewSystem haqiqiy Windows portlari (holatsiz).
 func NewSystem() System { return windowsSystem{} }
 
-// Admins guruh SID bilan topiladi (nomi tilga bog'liq: "Администраторы").
-func (windowsSystem) Admins() ([]hub.AdminMember, error) {
-	adminsSID, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+// builtinGroup lokal guruh nomi SID bo'yicha (nomi tilga bog'liq: "Администраторы").
+func builtinGroup(kind windows.WELL_KNOWN_SID_TYPE) (*uint16, error) {
+	sid, err := windows.CreateWellKnownSid(kind)
 	if err != nil {
 		return nil, err
 	}
-	group, _, _, err := adminsSID.LookupAccount("")
+	name, _, _, err := sid.LookupAccount("")
 	if err != nil {
-		return nil, fmt.Errorf("Administrators guruhi nomi topilmadi: %w", err)
+		return nil, fmt.Errorf("%s guruhi nomi topilmadi: %w", sid, err)
 	}
-	group16, err := windows.UTF16PtrFromString(group)
+	return windows.UTF16PtrFromString(name)
+}
+
+func (windowsSystem) Admins() ([]hub.AdminMember, error) {
+	return members(windows.WinBuiltinAdministratorsSid)
+}
+
+// members lokal guruhning bevosita a'zolari.
+func members(kind windows.WELL_KNOWN_SID_TYPE) ([]hub.AdminMember, error) {
+	group16, err := builtinGroup(kind)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +83,7 @@ func (windowsSystem) Admins() ([]hub.AdminMember, error) {
 		uintptr(unsafe.Pointer(&buf)), maxPreferredLength,
 		uintptr(unsafe.Pointer(&read)), uintptr(unsafe.Pointer(&total)), 0)
 	if r != 0 {
-		return nil, fmt.Errorf("Administrators a'zolari o'qilmadi: %w", windows.Errno(r))
+		return nil, fmt.Errorf("guruh a'zolari o'qilmadi: %w", windows.Errno(r))
 	}
 	defer windows.NetApiBufferFree(buf)
 
@@ -101,6 +116,75 @@ func userEnabled(name string) (bool, error) {
 	}
 	defer windows.NetApiBufferFree(buf)
 	return (*userInfo1)(unsafe.Pointer(buf)).flags&ufAccountDisable == 0, nil
+}
+
+// Lookup avval lokal SAM'dan foydalanuvchini qidiradi; topilmasa nom guruh yoki domen hisobi ekani aniqlanadi
+// (ular o'zgartirilmaydi, lekin "topilmadi" ham deyilmaydi).
+func (windowsSystem) Lookup(name string) (hub.AdminMember, bool, error) {
+	none := hub.AdminMember{}
+	computer, err := windows.ComputerName()
+	if err != nil {
+		return none, false, fmt.Errorf("kompyuter nomi o'qilmadi: %w", err)
+	}
+	enabled, err := userEnabled(name)
+	if err == nil {
+		sid, _, use, err := windows.LookupSID("", computer+`\`+name)
+		if err != nil {
+			return none, false, fmt.Errorf("%s hisobining SID'i topilmadi: %w", name, err)
+		}
+		if use != sidTypeUser {
+			return none, false, fmt.Errorf("%s foydalanuvchi emas (SID turi %d)", name, use)
+		}
+		s := sid.String()
+		return hub.AdminMember{SID: s, Name: name, Kind: KindLocal, Enabled: enabled,
+			Builtin: strings.HasSuffix(s, ridAdministrator)}, true, nil
+	}
+	if !errors.Is(err, nerrUserNotFound) {
+		return none, false, err
+	}
+	sid, domain, use, err := windows.LookupSID("", name)
+	if errors.Is(err, windows.ERROR_NONE_MAPPED) {
+		return none, false, nil
+	}
+	if err != nil {
+		return none, false, fmt.Errorf("%s nomi aniqlanmadi: %w", name, err)
+	}
+	kind, full := classify(computer, domain+`\`+name, use)
+	if kind == KindLocal { // lokal SAM'da bunday foydalanuvchi yo'q (masalan, kompyuter nomining o'zi)
+		return none, false, nil
+	}
+	return hub.AdminMember{SID: sid.String(), Name: full, Kind: kind}, true, nil
+}
+
+func (windowsSystem) AddUser(sid string) error {
+	return changeMember(procNetLocalGroupAddMembers, windows.WinBuiltinUsersSid, sid, windows.ERROR_MEMBER_IN_ALIAS)
+}
+
+func (windowsSystem) AddAdmin(sid string) error {
+	return changeMember(procNetLocalGroupAddMembers, windows.WinBuiltinAdministratorsSid, sid, windows.ERROR_MEMBER_IN_ALIAS)
+}
+
+func (windowsSystem) RemoveAdmin(sid string) error {
+	return changeMember(procNetLocalGroupDelMembers, windows.WinBuiltinAdministratorsSid, sid, windows.ERROR_MEMBER_NOT_IN_ALIAS)
+}
+
+// changeMember bitta SID'ni lokal guruhga qo'shadi yoki chiqaradi (LOCALGROUP_MEMBERS_INFO_0). noop — a'zolik
+// allaqachon kerakli holatda.
+func changeMember(proc *windows.LazyProc, group windows.WELL_KNOWN_SID_TYPE, sid string, noop windows.Errno) error {
+	member, err := windows.StringToSid(sid)
+	if err != nil {
+		return fmt.Errorf("SID %q yaroqsiz: %w", sid, err)
+	}
+	group16, err := builtinGroup(group)
+	if err != nil {
+		return err
+	}
+	info := struct{ sid *windows.SID }{member}
+	r, _, _ := proc.Call(0, uintptr(unsafe.Pointer(group16)), 0, uintptr(unsafe.Pointer(&info)), 1)
+	if r != 0 && windows.Errno(r) != noop {
+		return fmt.Errorf("%s a'zoligi o'zgartirilmadi (%s): %w", sid, proc.Name, windows.Errno(r))
+	}
+	return nil
 }
 
 // Console SYSTEM'dan chaqiriladi (WTSQueryUserToken SeTcbPrivilege talab qiladi).

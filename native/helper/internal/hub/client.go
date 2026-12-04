@@ -35,6 +35,8 @@ type LockState struct {
 	LeaseSeconds int     `json:"leaseSeconds"`
 	// P2c: bazaviy siyosat revision'i (eski hub yubormaydi — nil).
 	Baseline *Revision `json:"baseline"`
+	// P2h: eng eski kutilayotgan hisob amali ID'si (yo'q bo'lsa yoki eski hub — nil).
+	AccountAction *string `json:"accountAction"`
 }
 
 // Status helper komponentlarining joriy holati (`helperStatusSchema`). Qiymatlar quyidagi konstantalardan; hub

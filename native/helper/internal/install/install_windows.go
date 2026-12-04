@@ -463,6 +463,7 @@ func removeRunValue() error {
 // Uninstall xizmatni to'xtatadi va o'chiradi. Xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi; jurnal
 // qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa helper
 // ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat bilan qolmasin.
+// O'tkazilgan hisoblar qaytarilmaydi: ularning jurnali qoladi (purgeHelperData).
 // Companion enrollment'i (`%ProgramData%\NetSchool\companion`) tegilmaydi. Paket katalogidan ishga tushiriladi.
 func Uninstall(out io.Writer) error {
 	p, err := Paths()
@@ -513,12 +514,8 @@ func Uninstall(out io.Writer) error {
 	if err := retry(func() error { return fsacl.RemoveTree(p.InstallRoot) }); err != nil {
 		errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.InstallRoot, err))
 	}
-	if restoreErr == nil {
-		if err := fsacl.RemoveTree(p.HelperData); err != nil {
-			errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.HelperData, err))
-		}
-	} else {
-		fmt.Fprintf(out, "jurnallar %s da saqlandi: tiklash uchun uninstall'ni qayta ishga tushiring\n", p.HelperData)
+	if err := purgeHelperData(p.HelperData, p.AccountsJournal, restoreErr == nil, fsacl.RemoveTree, out); err != nil {
+		errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.HelperData, err))
 	}
 	if len(errs) == 0 {
 		fmt.Fprintln(out, "NetSchool Helper olib tashlandi")

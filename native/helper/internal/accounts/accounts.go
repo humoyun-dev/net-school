@@ -37,6 +37,13 @@ type System interface {
 	// Console sessiya foydalanuvchisi; Admin — sessiya tokenida (linked token bilan) S-1-5-32-544 bor, deny-only ham.
 	Console(sessionID uint32) (hub.ConsoleUser, error)
 	Host() (domainJoined bool, edition string, build int, err error)
+	// Lookup bare nom bo'yicha hisob yoki guruh (registrga sezgir emas); found false — bunday nom yo'q.
+	Lookup(name string) (member hub.AdminMember, found bool, err error)
+	// AddUser, AddAdmin va RemoveAdmin lokal Users/Administrators a'zoligini o'zgartiradi (guruh SID bilan
+	// topiladi); allaqachon o'sha holatda bo'lsa xato emas.
+	AddUser(sid string) error
+	AddAdmin(sid string) error
+	RemoveAdmin(sid string) error
 }
 
 // Collect inventarni yig'adi. hasSession false — konsolda hech kim yo'q. Birorta ham manba o'qilmasa inventar

@@ -10,6 +10,7 @@ import (
 )
 
 type fakeSystem struct {
+	System     // hisob amallari Collect testlarida chaqirilmaydi
 	admins     []hub.AdminMember
 	consoleErr error
 }

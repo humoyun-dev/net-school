@@ -43,7 +43,7 @@ const stopWaitHint = StopTimeout + 15*time.Second
 //   - `device.json` — hub konfiguratsiyasi (hubOrigin, deviceId; Companion enroll formati, install nusxalaydi);
 //   - `hub-ca.pem` — hub CA'si; yo'q bo'lsa tizim root'lari (install nusxalaydi, agar enroll'da bo'lgan bo'lsa);
 //   - `helper.key`, `lock.json`, `policy-journal.json`, `cad-journal.json`, `baseline.json`, `os-state.json`,
-//     `wallpaper-<SID>.json` (oboi qulfi jurnallari).
+//     `wallpaper-<SID>.json` (oboi qulfi jurnallari), `accounts-journal.json`.
 //
 // Companion katalogi (`%ProgramData%\NetSchool\companion\`) umuman o'qilmaydi: unga oddiy foydalanuvchi fayl qo'sha
 // oladi (ProgramData standart ACL'i), masalan soxta `hub-ca.pem` — shunda helper hub'ga ulanolmay, lock hech qachon
@@ -53,6 +53,7 @@ type paths struct {
 	deviceJSON, hubCA                          string
 	helperKey, lock, policyJournal, cadJournal string
 	baselineCache, browserDir, osState         string
+	accountsJournal                            string
 	helperExe, companionExe, explorerExe       string
 }
 
@@ -71,20 +72,21 @@ func resolvePaths() (paths, error) {
 	}
 	l := layout.New(pf, data, root)
 	return paths{
-		dataRoot:      l.DataRoot,
-		helperData:    l.HelperData,
-		deviceJSON:    l.DeviceJSON,
-		hubCA:         l.HubCA,
-		helperKey:     l.HelperKey,
-		lock:          l.Lock,
-		policyJournal: l.PolicyJournal,
-		cadJournal:    l.CADJournal,
-		baselineCache: l.BaselineCache,
-		browserDir:    l.BrowserDir,
-		osState:       l.OSState,
-		helperExe:     l.HelperExe,
-		companionExe:  l.CompanionExe,
-		explorerExe:   l.Explorer,
+		accountsJournal: l.AccountsJournal,
+		dataRoot:        l.DataRoot,
+		helperData:      l.HelperData,
+		deviceJSON:      l.DeviceJSON,
+		hubCA:           l.HubCA,
+		helperKey:       l.HelperKey,
+		lock:            l.Lock,
+		policyJournal:   l.PolicyJournal,
+		cadJournal:      l.CADJournal,
+		baselineCache:   l.BaselineCache,
+		browserDir:      l.BrowserDir,
+		osState:         l.OSState,
+		helperExe:       l.HelperExe,
+		companionExe:    l.CompanionExe,
+		explorerExe:     l.Explorer,
 	}, nil
 }
 
@@ -166,6 +168,7 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 	s := New(Deps{
 		Hub:       hubClient,
 		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), log.Warn),
+		Accounts:  newAccountAgent(p, hubClient.(AccountHub), system, log.Warn),
 		Lock:      lock.New(clock, GatedStore(gate, lock.NewFileStore(p.lock))),
 		Policy:    policy.NewPolicy(policy.NewRegistry(), p.policyJournal),
 		Guard:     link,
@@ -239,6 +242,17 @@ loop:
 	s.Stop()
 	log.Info("NetSchool Helper to'xtadi")
 	return false, 0
+}
+
+// newAccountAgent P2h hisob amallari agenti: hub (helper kaliti), helper katalogidagi jurnal va Windows hisoblari.
+func newAccountAgent(p paths, h AccountHub, system accounts.System, warn func(string, ...any)) *AccountAgent {
+	return NewAccountAgent(AccountDeps{
+		Fetch:  h.AccountAction,
+		Report: h.ReportAccountResult,
+		Open:   func() (*accounts.Journal, error) { return accounts.OpenJournal(p.accountsJournal) },
+		System: system,
+		Log:    warn,
+	})
 }
 
 // dataDirVerifier helper katalogini himoyalaydi va tekshiradi: true faqat xatosiz va katalog ishonchli (egasi

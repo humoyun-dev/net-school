@@ -161,6 +161,8 @@ type Deps struct {
 	// Baseline P2c bazaviy siyosat agenti; nil — siyosatsiz (testlar). Kesh helper katalogida, shuning uchun
 	// katalog tekshirilmaguncha ishlamaydi.
 	Baseline *PolicyAgent
+	// Accounts P2h hisob amallari agenti; nil — amallarsiz (testlar). Jurnali helper katalogida.
+	Accounts *AccountAgent
 	// Inventory status hisobotidagi hisoblar inventari (accounts.Collect); nil — yuborilmaydi (testlar).
 	Inventory func(s Session, hasSession bool) (*hub.Inventory, error)
 }
@@ -271,6 +273,9 @@ func (s *Service) Step(ctx context.Context) {
 			if s.d.Baseline != nil {
 				s.d.Baseline.Hint(state.Baseline)
 			}
+			if s.d.Accounts != nil {
+				s.d.Accounts.Hint(state.AccountAction)
+			}
 		}
 	}
 	// Lease hub'siz ham tugashi uchun Tick har Step'da (lock.Locked muddatni o'zi tekshirmaydi).
@@ -318,6 +323,11 @@ func (s *Service) Step(ctx context.Context) {
 
 	if s.d.Baseline != nil && s.dirVerified {
 		s.d.Baseline.Step(ctx, now, s.session, s.hasSession)
+	}
+
+	// Bajarilgan amaldan keyin inventar shu Step'ning o'zida yangilanadi.
+	if s.d.Accounts != nil && s.dirVerified && s.d.Accounts.Step(ctx, now, s.session.UserSID) {
+		s.nextInventory = now
 	}
 
 	if s.d.Inventory != nil && due(&s.nextInventory, now, InventoryInterval) {

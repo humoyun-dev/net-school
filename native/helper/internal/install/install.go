@@ -9,8 +9,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/service"
@@ -125,6 +129,43 @@ type HelperKeyResult struct {
 	// DataRootReplaced `%ProgramData%\NetSchool` ishonchsiz edi va qayta yaratildi (fsacl.DataResult): enroll
 	// ogohlantirish chiqaradi. Claim'ga yuborilmaydi.
 	DataRootReplaced bool `json:"dataRootReplaced"`
+}
+
+// purgeHelperData uninstall oxirida helper katalogini o'chiradi. O'tkazilgan hisoblar bo'lsa ularni chiqaradi va
+// faqat jurnalini qoldiradi (kalit va boshqa hamma narsa o'chadi): hisoblar o'zi qaytarilmaydi, qayta
+// o'rnatilgach `restore` ishlaydi. O'qilmagan jurnal ham saqlanadi. restored false (siyosat yoki Ctrl+Alt+Del
+// qaytmadi) — hech narsa o'chirilmaydi.
+func purgeHelperData(dir, journal string, restored bool, remove func(string) error, out io.Writer) error {
+	j, err := accounts.OpenJournal(journal)
+	keep := err != nil
+	if err != nil {
+		fmt.Fprintf(out, "ogohlantirish: %v; %s saqlab qolindi\n", err, journal)
+	} else if demoted := j.Demoted(); len(demoted) > 0 {
+		keep = true
+		fmt.Fprintln(out, "standart hisobga o'tkazilgan va qaytarilmagan hisoblar (uninstall ularni qaytarmaydi):")
+		for _, d := range demoted {
+			fmt.Fprintf(out, "  %s (%s)\n", d.Name, d.SID)
+		}
+		fmt.Fprintf(out, "jurnal saqlandi: %s (qayta o'rnatilgach panel orqali qaytariladi)\n", journal)
+	}
+	if !restored {
+		fmt.Fprintf(out, "jurnallar %s da saqlandi: tiklash uchun uninstall'ni qayta ishga tushiring\n", dir)
+		return nil
+	}
+	if !keep {
+		return remove(dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if !strings.EqualFold(e.Name(), filepath.Base(journal)) {
+			errs = append(errs, remove(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // SkipInCompanionCopy paket katalogidan Companion katalogiga nusxalanmaydigan fayllar (rel — paket ildiziga
