@@ -17,6 +17,7 @@ pnpm meshcentral:install         # npm deps inside the MeshCentral submodule (co
 
 pnpm test                        # vitest "unit" project
 pnpm test:contract               # starts a real pinned MeshCentral, tests the adapter (~2 min)
+pnpm test:e2e                    # §15.1 acceptance: real MeshCentral + hub + companion core (~2 min)
 pnpm test:e2e:web                # builds apps/web, headless Chromium
 pnpm test:e2e:companion          # builds companion in test mode, real Electron (needs a display / xvfb)
 pnpm typecheck && pnpm lint      # tsc --noEmit in every workspace; biome check .
@@ -53,6 +54,7 @@ Layers and who may know what:
 - `apps/web` — teacher/IT admin panel (React + Vite, Tailwind 4, shadcn/ui-style components in `src/ui`, uz/ru/en i18n).
 - `apps/companion` — student-PC Electron app. `src/core` is platform-independent logic (agent loop, hub client, overlay lease, hard lock, key/lock policy, cache) and is unit-tested; `src/main` holds Electron/OS-specific code (Windows keyboard hook, registry, capture); renderer is sandboxed with contextIsolation via `src/preload`.
 - `tests/contracts` — contract tests against the real pinned MeshCentral.
+- `tests/e2e` — MVP acceptance (spec §15.1) over the whole stack; reuses the contracts harness. See ADR 0015.
 - `infra/meshcentral` — pin (`upstream.lock.json`), `upstream/` submodule, hardened config, Dockerfile, offline agent cache. `infra/compose` — school hub deployment.
 - `docs/poc` + `scripts/poc` — OS PoC runbooks, capability matrix and verification scripts.
 
