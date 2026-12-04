@@ -11,6 +11,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
+	"github.com/humoyun-dev/net-school/native/helper/internal/policy"
 )
 
 // newBaselineAgent P2c bazaviy siyosat agentini Windows portlari bilan yig'adi: hub (helper kaliti), helper
@@ -18,8 +19,9 @@ import (
 // manifest'i va OS cheklovlari.
 func newBaselineAgent(p paths, h PolicyHub, warn func(string, ...any)) *PolicyAgent {
 	reg := browser.NewRegistry()
-	// Wallpaper va AppBlock portlari hali yo'q: o'sha qoidalar `unsupported`.
+	// AppBlock porti hali yo'q: o'sha qoida `unsupported`.
 	engine := osrules.NewEngine(osrules.Deps{
+		Wallpaper: osrules.NewWallpaper(policy.NewRegistry(), p.helperData),
 		LoadState: func() ([]byte, error) { return readOptional(p.osState) },
 		SaveState: func(raw []byte) error { return writeReplace(p.osState, raw) },
 		Log:       warn,

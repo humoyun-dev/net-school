@@ -1,5 +1,5 @@
-// Package policy bloklash vaqtida o'rnatiladigan reyestr siyosatini (Ctrl+Alt+Del bandlari, Win+L, tez almashtirish)
-// yozadi va jurnal bo'yicha qaytaradi. Reyestrning o'ziga kirish `Registry` portida (Windows realizatsiyasi
+// Package policy reyestr siyosatlarini — bloklash vaqtidagi (Ctrl+Alt+Del bandlari, Win+L, tez almashtirish) va oboi
+// qulfi (P2h) — yozadi va jurnal bo'yicha qaytaradi. Reyestrning o'ziga kirish `Registry` portida (Windows realizatsiyasi
 // `registry_windows.go`), shuning uchun mantiq har OS'da test qilinadi.
 //
 // Bu Companion'dagi `apps/companion/src/core/lock-policy.ts` bilan bir xil g'oya, faqat helper SYSTEM'da ishlaydi:
@@ -38,6 +38,9 @@ const (
 // yo'liga qo'shiladi: `..` yoki `\` bilan boshqa kalitga chiqib ketib bo'lmasligi kerak.
 var sidPattern = regexp.MustCompile(`^S-1-[0-9]{1,15}(-[0-9]{1,10}){1,15}$`)
 
+// ValidSID sid reyestr yo'li va fayl nomiga qo'shishga yaroqli ekanini bildiradi.
+func ValidSID(sid string) bool { return sidPattern.MatchString(sid) }
+
 func userRoot(sid string) string { return hiveUsers + `\` + sid }
 
 // parseRoot root satrini hive (`HKLM` | `HKU`) va (HKU uchun) SID'ga ajratadi. Boshqa hamma narsa xato.
@@ -54,10 +57,11 @@ func parseRoot(root string) (hive, sid string, err error) {
 const (
 	userSystemKey   = `Software\Microsoft\Windows\CurrentVersion\Policies\System`
 	userExplorerKey = `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`
+	userDesktopKey  = `Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop`
 	machineSystem   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`
 )
 
-// valueSpec bloklash siyosatining bitta qiymati; hammasi REG_DWORD 1.
+// valueSpec siyosatning bitta qiymati; hammasi REG_DWORD 1.
 type valueSpec struct {
 	machine bool // true: HKLM (foydalanuvchiga bog'liq emas); false: HKU\<SID>
 	key     string
@@ -72,6 +76,21 @@ var lockValues = []valueSpec{
 	{false, userExplorerKey, "NoLogoff"},
 	{false, userExplorerKey, "NoClose"},
 	{true, machineSystem, "HideFastUserSwitching"},
+}
+
+// wallpaperValues oboi qulfi (P2h `os.lockWallpaper`); lockValues bilan kesishmasligi shart.
+var wallpaperValues = []valueSpec{
+	{false, userDesktopKey, "NoChangingWallPaper"},
+	{false, userSystemKey, "NoDispBackgroundPage"},
+	{false, userExplorerKey, "NoThemesTab"},
+}
+
+// entry qiymatning userSID uchun jurnal yozuvi (Previous'siz).
+func (v valueSpec) entry(userSID string) journalEntry {
+	if v.machine {
+		return journalEntry{Root: hiveMachine, Key: v.key, Name: v.name}
+	}
+	return journalEntry{Root: userRoot(userSID), Key: v.key, Name: v.name, SID: userSID}
 }
 
 // journalEntry jurnalning bir yozuvi. Previous nil — qiymat yo'q edi (tiklashda o'chiriladi).
@@ -92,7 +111,7 @@ func (e journalEntry) sameValue(o journalEntry) bool {
 func (e journalEntry) String() string { return e.Root + `\` + e.Key + ` [` + e.Name + `]` }
 
 // validate yozuvning ichki izchilligini tekshiradi: root yaroqli, SID root'ga mos, key/name bo'sh emas.
-func (e journalEntry) validate() error {
+func (e journalEntry) validate(allowed []valueSpec) error {
 	hive, sid, err := parseRoot(e.Root)
 	if err != nil {
 		return err
@@ -106,28 +125,54 @@ func (e journalEntry) validate() error {
 	if e.Key == "" || e.Name == "" {
 		return errors.New("yozuvda key yoki name bo'sh")
 	}
-	// Faqat bloklash siyosatining o'z qiymatlari (lockValues): jurnal faylini kim yozgan bo'lmasin, Restore
-	// ixtiyoriy reyestr qiymatini yoza olmaydi.
-	for _, v := range lockValues {
+	// Faqat shu siyosatning o'z qiymatlari: jurnal faylini kim yozgan bo'lmasin, Restore ixtiyoriy reyestr
+	// qiymatini yoza olmaydi.
+	for _, v := range allowed {
 		if v.machine == (hive == hiveMachine) && strings.EqualFold(v.key, e.Key) && strings.EqualFold(v.name, e.Name) {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s bloklash siyosatining qiymati emas", e)
+	return fmt.Errorf("%s shu siyosatning qiymati emas", e)
 }
 
-// Policy bloklash siyosatini yozadi va jurnal bo'yicha qaytaradi. Metodlar bir-biriga nisbatan ketma-ket
+// Policy bitta qiymatlar ro'yxatini (siyosatni) yozadi va jurnal bo'yicha qaytaradi. Metodlar bir-biriga nisbatan ketma-ket
 // bajariladi (bir nechta goroutine'dan chaqirish xavfsiz).
 type Policy struct {
 	mu          sync.Mutex
 	reg         Registry
 	journalPath string
+	values      []valueSpec
 }
 
 // NewPolicy jurnalni journalPath'da (`%ProgramData%\NetSchool\helper\policy-journal.json`) saqlaydi.
 // Katalogni yaratish va uning ACL'i (faqat SYSTEM va Administrators) xizmatning ishi.
 func NewPolicy(reg Registry, journalPath string) *Policy {
-	return &Policy{reg: reg, journalPath: journalPath}
+	return &Policy{reg: reg, journalPath: journalPath, values: lockValues}
+}
+
+// NewWallpaperPolicy oboi qulfi siyosati; journalPath har foydalanuvchi uchun alohida (osrules.NewWallpaper).
+func NewWallpaperPolicy(reg Registry, journalPath string) *Policy {
+	return &Policy{reg: reg, journalPath: journalPath, values: wallpaperValues}
+}
+
+// Applied siyosatning hamma qiymati userSID uchun hozir 1 ekanini tekshiradi.
+func (p *Policy) Applied(userSID string) (bool, error) {
+	if !ValidSID(userSID) {
+		return false, fmt.Errorf("foydalanuvchi SID'i yaroqsiz: %q", userSID)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, v := range p.values {
+		t := v.entry(userSID)
+		got, err := p.reg.Read(t.Root, t.Key, t.Name)
+		if err != nil {
+			return false, fmt.Errorf("%s o'qilmadi: %w", t, err)
+		}
+		if got == nil || *got != 1 {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // Apply siyosatni userSID foydalanuvchisi uchun o'rnatadi. Takroriy chaqiruv xavfsiz: jurnalda bor qiymatning
@@ -142,7 +187,7 @@ func NewPolicy(reg Registry, journalPath string) *Policy {
 // Boshqa foydalanuvchining qoldig'i tiklanmasa (masalan, uning hive'i yuklanmagan), u jurnalda qoladi, yangi
 // foydalanuvchi baribir bloklanadi va xato qaytariladi; keyingi Apply/Restore qayta urinadi.
 func (p *Policy) Apply(userSID string) error {
-	if !sidPattern.MatchString(userSID) {
+	if !ValidSID(userSID) {
 		return fmt.Errorf("foydalanuvchi SID'i yaroqsiz: %q", userSID)
 	}
 	p.mu.Lock()
@@ -163,13 +208,10 @@ func (p *Policy) Apply(userSID string) error {
 	}
 
 	// 2. Jurnalda yo'q qiymatlarning oldingi holati o'qiladi. Xato bo'lsa hali hech narsa yozilmagan.
-	targets := make([]journalEntry, 0, len(lockValues))
+	targets := make([]journalEntry, 0, len(p.values))
 	changed := false
-	for _, v := range lockValues {
-		t := journalEntry{Root: hiveMachine, Key: v.key, Name: v.name}
-		if !v.machine {
-			t.Root, t.SID = userRoot(userSID), userSID
-		}
+	for _, v := range p.values {
+		t := v.entry(userSID)
 		targets = append(targets, t)
 		if containsValue(journal, t) {
 			continue
@@ -259,25 +301,26 @@ func containsValue(entries []journalEntry, t journalEntry) bool {
 // load jurnalni qat'iy o'qiydi (fayl yo'q bo'lsa bo'sh ro'yxat). Buzilgan jurnal "yo'q" deb o'qilmaydi:
 // qaytarish mumkin bo'lmagan holatni jimgina yo'qotmaslik uchun xato qaytaradi va fayl o'zgartirilmaydi.
 func (p *Policy) load() ([]journalEntry, error) {
+	name := filepath.Base(p.journalPath)
 	raw, err := os.ReadFile(p.journalPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("policy-journal.json o'qilmadi: %w", err)
+		return nil, fmt.Errorf("%s o'qilmadi: %w", name, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var entries []journalEntry
 	if err := dec.Decode(&entries); err != nil {
-		return nil, fmt.Errorf("policy-journal.json noto'g'ri: %w", err)
+		return nil, fmt.Errorf("%s noto'g'ri: %w", name, err)
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, errors.New("policy-journal.json'da ortiqcha ma'lumot bor")
+		return nil, fmt.Errorf("%s: ortiqcha ma'lumot bor", name)
 	}
 	for i, e := range entries {
-		if err := e.validate(); err != nil {
-			return nil, fmt.Errorf("policy-journal.json: %d-yozuv yaroqsiz: %w", i, err)
+		if err := e.validate(p.values); err != nil {
+			return nil, fmt.Errorf("%s: %d-yozuv yaroqsiz: %w", name, i, err)
 		}
 	}
 	return entries, nil
@@ -286,9 +329,10 @@ func (p *Policy) load() ([]journalEntry, error) {
 // save jurnalni atomik yozadi: shu katalogdagi vaqtinchalik faylga yozib, fsync qilib, nishon ustiga rename qiladi
 // (yarim yozilgan jurnal hech qachon ko'rinmaydi). Bo'sh ro'yxat faylni o'chiradi.
 func (p *Policy) save(entries []journalEntry) (err error) {
+	name := filepath.Base(p.journalPath)
 	if len(entries) == 0 {
 		if err := os.Remove(p.journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("policy-journal.json o'chirilmadi: %w", err)
+			return fmt.Errorf("%s o'chirilmadi: %w", name, err)
 		}
 		return nil
 	}
@@ -298,7 +342,7 @@ func (p *Policy) save(entries []journalEntry) (err error) {
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(p.journalPath), ".policy-*.tmp")
 	if err != nil {
-		return fmt.Errorf("policy-journal.json vaqtinchalik fayli ochilmadi: %w", err)
+		return fmt.Errorf("%s vaqtinchalik fayli ochilmadi: %w", name, err)
 	}
 	defer func() {
 		if err != nil {
@@ -316,7 +360,7 @@ func (p *Policy) save(entries []journalEntry) (err error) {
 		return err
 	}
 	if err = os.Rename(tmp.Name(), p.journalPath); err != nil {
-		return fmt.Errorf("policy-journal.json almashtirilmadi: %w", err)
+		return fmt.Errorf("%s almashtirilmadi: %w", name, err)
 	}
 	return nil
 }

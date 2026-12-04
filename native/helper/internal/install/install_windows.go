@@ -26,6 +26,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/policy"
 	"github.com/humoyun-dev/net-school/native/helper/internal/service"
 )
@@ -521,8 +522,8 @@ func Uninstall(out io.Writer) error {
 	return errors.Join(errs...)
 }
 
-// restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat va Ctrl+Alt+Del jurnallarini qaytaradi (xizmatdagi
-// bilan bir xil kod: policy.Restore, cad.Guard.Retry).
+// restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat, oboi qulfi va Ctrl+Alt+Del jurnallarini qaytaradi
+// (xizmatdagi bilan bir xil kod: policy.Restore, osrules.Wallpaper.UnlockAll, cad.Guard.Retry).
 func restoreLeftovers(p layout.Paths, out io.Writer) error {
 	var errs []error
 	pol := policy.NewPolicy(policy.NewRegistry(), p.PolicyJournal)
@@ -531,6 +532,9 @@ func restoreLeftovers(p layout.Paths, out io.Writer) error {
 		if err := pol.Restore(); err != nil {
 			errs = append(errs, fmt.Errorf("siyosat qaytarilmadi: %w", err))
 		}
+	}
+	if err := osrules.NewWallpaper(policy.NewRegistry(), p.HelperData).UnlockAll(); err != nil {
+		errs = append(errs, fmt.Errorf("oboi qulfi qaytarilmadi (o'sha foydalanuvchi tizimga kirgan bo'lishi kerak): %w", err))
 	}
 	g := cad.NewGuard(cad.NewKeyboardFilter(), p.CADJournal)
 	if g.Pending() {

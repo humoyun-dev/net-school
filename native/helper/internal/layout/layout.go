@@ -15,7 +15,8 @@ const HelperExe = "netschool-helper.exe"
 //
 //   - `%ProgramFiles%\NetSchool\{helper,companion}` — o'rnatilgan dasturlar (faqat SYSTEM/Administrators yozadi);
 //   - `%ProgramData%\NetSchool\helper\` — helper ma'lumoti (faqat SYSTEM/Administrators, o'qish ham): device.json,
-//     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json, baseline.json, os-state.json;
+//     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json, baseline.json, os-state.json,
+//     wallpaper-<SID>.json;
 //   - `%ProgramData%\NetSchool\companion\` — Companion `enroll` yozadigan katalog (install undan nusxa oladi).
 type Paths struct {
 	InstallRoot, HelperDir, HelperExe, CompanionDir, CompanionExe string

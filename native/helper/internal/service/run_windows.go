@@ -42,7 +42,8 @@ const stopWaitHint = StopTimeout + 15*time.Second
 // o'rnatadi):
 //   - `device.json` — hub konfiguratsiyasi (hubOrigin, deviceId; Companion enroll formati, install nusxalaydi);
 //   - `hub-ca.pem` — hub CA'si; yo'q bo'lsa tizim root'lari (install nusxalaydi, agar enroll'da bo'lgan bo'lsa);
-//   - `helper.key`, `lock.json`, `policy-journal.json`, `cad-journal.json`, `baseline.json`, `os-state.json`.
+//   - `helper.key`, `lock.json`, `policy-journal.json`, `cad-journal.json`, `baseline.json`, `os-state.json`,
+//     `wallpaper-<SID>.json` (oboi qulfi jurnallari).
 //
 // Companion katalogi (`%ProgramData%\NetSchool\companion\`) umuman o'qilmaydi: unga oddiy foydalanuvchi fayl qo'sha
 // oladi (ProgramData standart ACL'i), masalan soxta `hub-ca.pem` — shunda helper hub'ga ulanolmay, lock hech qachon
