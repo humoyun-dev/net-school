@@ -53,7 +53,7 @@
 | `tests/e2e/support/relay.ts` | Desktop relay: brauzer tomoni gateway orqali, agent o'rinbosari |
 | `tests/e2e/{access,remote,overlay,power}.e2e.ts` | Qabul testlari |
 | `vitest.config.ts`, `package.json`, `.github/workflows/ci.yml` | `e2e` loyihasi, `test:e2e`, CI ishi |
-| `docs/adr/0015-mvp-acceptance.md` va hujjatlar | Natija va isbotlanmagan qismlar |
+| `docs/adr/0016-mvp-acceptance.md` va hujjatlar | Natija va isbotlanmagan qismlar |
 
 ---
 
@@ -279,12 +279,12 @@ Expected: 6 passed.
 
 **Files:**
 - Modify: `.github/workflows/ci.yml`, `CLAUDE.md`, `README.md`, `docs/superpowers/plans/2026-10-27-netschool-roadmap.md`
-- Create: `docs/adr/0015-mvp-acceptance.md`
+- Create: `docs/adr/0016-mvp-acceptance.md`
 
 - [ ] **Step 1: CI ishi `e2e`** — `contract` ishining nusxasi, `playwright install` qadamisiz, oxirgi qadam `pnpm test:e2e`.
 
 - [ ] **Step 2: Hujjatlar**
-- ADR 0015: yuqoridagi mezon jadvali, har mezonga test nomi, va **isbotlanmagan qism**: haqiqiy MeshAgent (ekran, kiritishni OS'da qabul qilish, haqiqiy o'chirish/yoqish), `power.wake` (matrix: `not_tested`), Companion'ning Electron oynalari (companion-e2e'da), Windows kuchli bloklash (P2d1 qo'lda sinovi).
+- ADR 0016: yuqoridagi mezon jadvali, har mezonga test nomi, va **isbotlanmagan qism**: haqiqiy MeshAgent (ekran, kiritishni OS'da qabul qilish, haqiqiy o'chirish/yoqish), `power.wake` (matrix: `not_tested`), Companion'ning Electron oynalari (companion-e2e'da), Windows kuchli bloklash (P2d1 qo'lda sinovi).
 - Roadmap: P1g qatoriga holat va havolalar.
 - `CLAUDE.md` Commands va `README.md`: `pnpm test:e2e`. README tuzilma jadvaliga yetishmayotgan `apps/web`, `apps/companion`, `native/helper`, `packages/remote-viewer`, `tests/e2e` qatorlari; "kerak bo'lganda qo'shiladi" jumlasi olib tashlanadi.
 

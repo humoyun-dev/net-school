@@ -1,4 +1,4 @@
-# ADR 0015: MVP qabul e2e
+# ADR 0016: MVP qabul e2e
 
 Sana: 2026-12-04 · Holat: qabul qilingan · Kontekst: P1g · Reja: [p1g-mvp-acceptance](../superpowers/plans/2026-12-04-p1g-mvp-acceptance.md)
 

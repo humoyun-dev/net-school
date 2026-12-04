@@ -82,7 +82,7 @@ jobs:
           key: npm-meshcentral-${{ hashFiles('infra/meshcentral/upstream/package-lock.json') }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm meshcentral:install
-      # Spec §15.1 qabul mezonlari (ADR 0015).
+      # Spec §15.1 qabul mezonlari (ADR 0016).
       - run: pnpm test:e2e
 
   companion-e2e:

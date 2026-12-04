@@ -19,7 +19,7 @@ Arxitektura: [docs/architecture/NETSCHOOL_ARCHITECTURE_v1.md](docs/architecture/
 | `packages/session-gateway/` | Remote session gateway: bir martalik ticket, gateway cookie, filtrlangan HTTP/WebSocket reverse proxy, revoke (MeshCentral'ni bilmaydi) |
 | `packages/test-support/` | Testlar uchun umumiy yordamchilar (self-signed sertifikat va b.) |
 | `tests/contracts/` | Pin qilingan real MeshCentral'ga qarshi contract testlar |
-| `tests/e2e/` | MVP qabul mezonlari butun stek ustida ([ADR 0015](docs/adr/0015-mvp-acceptance.md)) |
+| `tests/e2e/` | MVP qabul mezonlari butun stek ustida ([ADR 0016](docs/adr/0016-mvp-acceptance.md)) |
 | `infra/meshcentral/` | MeshCentral pin (`upstream.lock.json`), `upstream/` submodule, qattiqlashtirilgan config shabloni, Dockerfile |
 | `infra/compose/` | School hub deploy (postgres, meshcentral, api) — [README](infra/compose/README.md) |
 | `docs/architecture/` | Arxitektura hujjatlari |
