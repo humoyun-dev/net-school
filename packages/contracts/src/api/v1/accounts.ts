@@ -99,7 +99,9 @@ export const accountActionSchema = z.object({
   accounts: z.array(z.string()),
   createdAt: timestamp,
   expiresAt: timestamp,
-  targets: z.array(accountTargetSchema),
+  summary: z.record(accountTargetStatusSchema, z.int().min(0)),
+  // Faqat GET /account-actions/:id; yaratish va ro'yxat javobida yo'q.
+  targets: z.array(accountTargetSchema).optional(),
 });
 export type AccountAction = z.infer<typeof accountActionSchema>;
 

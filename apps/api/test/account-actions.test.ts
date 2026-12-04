@@ -7,7 +7,7 @@ import {
 } from '@netschool/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { accountActions, accountActionTargets, auditEvents, devices } from '../src/db/schema.ts';
+import { accountActions, accountActionTargets, auditEvents, devices, idempotencyKeys } from '../src/db/schema.ts';
 import { ACCOUNT_ACTION_TTL_MS, AccountsService } from '../src/modules/accounts/accounts.service.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
@@ -118,6 +118,14 @@ const targetOf = async (actionId: string, deviceId: string) => {
   return row;
 };
 const auditOf = (action: string) => app.db.db.select().from(auditEvents).where(eq(auditEvents.action, action));
+const getAction = async (id: string, cookie = admin) => (await app.request('GET', `${ACTIONS}/${id}`, { cookie })).json;
+const counts = (some: Partial<Record<'pending' | 'done' | 'failed' | 'expired', number>>) => ({
+  pending: 0,
+  done: 0,
+  failed: 0,
+  expired: 0,
+  ...some,
+});
 const denials = async () => (await auditOf('policy.manage')).filter((x) => x.result === 'denied');
 const done = { results: [{ account: 'student', outcome: 'done' }] };
 const worker = () => app.get<MaintenanceWorker>(MaintenanceWorker);
@@ -169,7 +177,7 @@ describe('account actions: authorization', () => {
     expect(await ids(it)).toEqual([mine.id]);
     const got = await app.request('GET', `${ACTIONS}/${mine.id}`, { cookie: it });
     expect(got.status).toBe(200);
-    expect(got.json).toEqual(mine);
+    expect(got.json).toEqual({ ...mine, targets: [expect.objectContaining({ deviceId: a.id, status: 'pending' })] });
     for (const id of [theirs.id, whole.id, randomUUID(), 'nope']) {
       expect((await app.request('GET', `${ACTIONS}/${id}`, { cookie: it })).status).toBe(403);
     }
@@ -205,7 +213,7 @@ describe('account actions: create', () => {
     expect(await app.db.db.select().from(accountActions)).toHaveLength(0);
     const ok = await create(demote(scope, { confirmDeviceCount: 2 }));
     expect(ok.status).toBe(202);
-    expect(ok.json.targets.map((t: { status: string }) => t.status)).toEqual(['pending', 'pending']);
+    expect(ok.json.summary).toEqual(counts({ pending: 2 }));
     expect(Date.parse(ok.json.expiresAt) - Date.parse(ok.json.createdAt)).toBe(ACCOUNT_ACTION_TTL_MS);
     const [audit] = await auditOf('account.request');
     expect(audit).toMatchObject({ siteId, targetId: ok.json.id, result: 'succeeded' });
@@ -226,21 +234,68 @@ describe('account actions: create', () => {
     expect(noKey.status).toBe(400);
   });
 
+  test('only get returns targets; create, list and the stored idempotency body carry counts', async () => {
+    await pc(siteId, { hostname: 'pc-02', noHelper: true });
+    const scope = { kind: 'sites', siteIds: [siteId] };
+    const created = await create(demote(scope, { confirmDeviceCount: 2 }));
+    expect(created.status).toBe(202);
+    const listed = (await app.request('GET', ACTIONS, { cookie: admin })).json.actions;
+    const [stored] = await app.db.db.select().from(idempotencyKeys);
+    for (const body of [created.json, listed[0], stored?.responseBody]) {
+      expect(accountActionSchema.safeParse(body).success).toBe(true);
+      expect(body).not.toHaveProperty('targets');
+      expect(body).toMatchObject({ id: created.json.id, summary: counts({ pending: 1, failed: 1 }) });
+    }
+    expect((await asHelper(a, 'PUT', resultPath(created.json.id), done)).status).toBe(204);
+    const got = await getAction(created.json.id);
+    expect(accountActionSchema.safeParse(got).success).toBe(true);
+    expect(got.summary).toEqual(counts({ done: 1, failed: 1 }));
+    expect(got.targets).toHaveLength(2);
+    // Har amalning soni o'ziniki.
+    now += 1_000;
+    const next = (await create(demote(devicesScope(a)))).json;
+    const both = (await app.request('GET', ACTIONS, { cookie: admin })).json.actions;
+    expect(both.map((x: { id: string; summary: unknown }) => [x.id, x.summary])).toEqual([
+      [next.id, counts({ pending: 1 })],
+      [created.json.id, counts({ done: 1, failed: 1 })],
+    ]);
+  });
+
   test('a device without a helper key fails with no_helper', async () => {
     const bare = await pc(siteId, { hostname: 'pc-02', noHelper: true });
-    const retired = await pc(siteId, { hostname: 'pc-03' });
+    const bare2 = await pc(siteId, { hostname: 'pc-03', noHelper: true });
+    const retired = await pc(siteId, { hostname: 'pc-04' });
     await app.db.db
       .update(devices)
       .set({ retiredAt: new Date(now) })
       .where(eq(devices.id, retired.id));
-    const res = await create(demote({ kind: 'sites', siteIds: [siteId] }, { confirmDeviceCount: 2 }));
+    const key = randomUUID();
+    const body = demote({ kind: 'sites', siteIds: [siteId] }, { confirmDeviceCount: 3 });
+    const res = await create(body, admin, key);
     expect(res.status).toBe(202);
-    expect(res.json.targets).toMatchObject([
+    expect(res.json.summary).toEqual(counts({ pending: 1, failed: 2 }));
+    const { targets } = await getAction(res.json.id);
+    expect(targets).toMatchObject([
       { deviceId: a.id, status: 'pending', reason: null, results: [], finishedAt: null },
       { deviceId: bare.id, hostname: 'pc-02', siteId, status: 'failed', reason: 'no_helper', results: [] },
+      { deviceId: bare2.id, status: 'failed', reason: 'no_helper' },
     ]);
-    expect(res.json.targets).toHaveLength(2);
-    expect(res.json.targets[1].finishedAt).toEqual(expect.any(String));
+    expect(targets).toHaveLength(3);
+    expect(targets[1].finishedAt).toEqual(expect.any(String));
+    // Darhol yakunlangan har target ham auditda; takroriy so'rov qayta yozmaydi.
+    expect((await create(body, admin, key)).status).toBe(202);
+    const audit = await auditOf('account.result');
+    expect(audit.map((x) => x.targetId).sort()).toEqual([bare.id, bare2.id].sort());
+    for (const row of audit) {
+      expect(row).toMatchObject({
+        organizationId: orgId,
+        siteId,
+        actorUserId: null,
+        targetType: 'device',
+        result: 'failed',
+        details: { actionId: res.json.id, type: 'demote', status: 'failed', reason: 'no_helper' },
+      });
+    }
   });
 
   test('a scope without devices is a conflict', async () => {

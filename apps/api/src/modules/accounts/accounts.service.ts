@@ -5,7 +5,9 @@ import {
   type AccountInventory,
   type AccountPreview,
   type AccountTarget,
+  type AccountTargetStatus,
   type AdminMember,
+  accountTargetStatusSchema,
   type CreateAccountActionRequest,
   type HelperAccountAction,
   type HelperAccountResult,
@@ -13,7 +15,7 @@ import {
   type PowerScope,
   type PreviewAccountActionRequest,
 } from '@netschool/contracts';
-import { and, asc, desc, eq, gt, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, lte, sql } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -33,6 +35,19 @@ export const ACCOUNT_ACTION_TTL_MS = 24 * 60 * 60_000;
 const TARGET_INSERT_CHUNK = 1_000;
 
 type ActionRow = typeof accountActions.$inferSelect;
+type Summary = Record<AccountTargetStatus, number>;
+
+const emptySummary = () => Object.fromEntries(accountTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
+
+// Har target alohida; summary har holat soni (power amallaridagi kabi).
+const viewOf = (action: ActionRow, summary: Summary): AccountAction => ({
+  id: action.id,
+  type: action.type as AccountAction['type'],
+  accounts: action.accounts,
+  createdAt: action.createdAt.toISOString(),
+  expiresAt: action.expiresAt.toISOString(),
+  summary,
+});
 
 // Qurilmaga yetkaziladigan eng eski amal; muddati o'tgani worker hali ulgurmagan bo'lsa ham berilmaydi.
 export async function pendingAccountActionOf(
@@ -206,13 +221,22 @@ export class AccountsService {
         },
         ctx.correlationId,
       );
-      const [view] = await this.#views(tx, [action]);
+      // Darhol yakunlangan target'lar ham qurilma natijasi: har biri auditda (dizayn §5.3).
+      for (const d of found.filter((x) => !keyed.has(x.id))) {
+        await this.#auditResult(
+          tx,
+          { organizationId: actor.organizationId, siteId: d.siteId, deviceId: d.id },
+          'failed',
+          ctx.correlationId,
+          { actionId: action.id, type: input.type, status: 'failed', reason: 'no_helper' },
+        );
+      }
+      const [view] = await this.#summaries(tx, [action]);
       if (!view) throw new Error('account action view missing');
       return view;
     });
   }
 
-  // shortcut: shartnoma bo'yicha har amal hamma target'lari bilan qaytadi; ro'yxat og'irlashsa — summary + sahifalash.
   async list(ctx: RequestContext, limit: number): Promise<AccountAction[]> {
     const actor = this.access.actor(ctx);
     const allowed = visibleSitesFilter(actor);
@@ -233,7 +257,7 @@ export class AccountsService {
       .orderBy(desc(accountActions.createdAt), desc(accountActions.id))
       .limit(limit);
     // SQL filtri bilan bir xil qoida (authorize) — ikkinchi himoya.
-    return this.#views(
+    return this.#summaries(
       this.db,
       rows.filter((r) => canManage(actor, r.organizationId, r.scope as PowerScope, r.siteIds, 'policy.manage')),
     );
@@ -253,9 +277,7 @@ export class AccountsService {
     ) {
       return this.access.deny(ctx, 'policy.manage', { targetType: 'account_action', targetId: id });
     }
-    const [view] = await this.#views(this.db, [action]);
-    if (!view) throw new Error('account action view missing');
-    return view;
+    return this.#withTargets(action);
   }
 
   // Qurilma natijasi. Muddati o'tgan target ham yoziladi (helper amalni bajarib bo'lgan); yakunlangani o'zgarmaydi.
@@ -366,38 +388,49 @@ export class AccountsService {
       .orderBy(asc(devices.hostname), asc(devices.id));
   }
 
-  async #views(db: Db, actions: ActionRow[]): Promise<AccountAction[]> {
+  // Ro'yxat va yaratish: target'lar yuklanmaydi (minglab qurilma), faqat holat sonlari.
+  async #summaries(db: Db, actions: ActionRow[]): Promise<AccountAction[]> {
     if (actions.length === 0) return [];
     const rows = await db
-      .select({ target: accountActionTargets, hostname: devices.hostname })
+      .select({ actionId: accountActionTargets.actionId, status: accountActionTargets.status, devices: count() })
       .from(accountActionTargets)
-      .innerJoin(devices, eq(devices.id, accountActionTargets.deviceId))
       .where(
         inArray(
           accountActionTargets.actionId,
           actions.map((a) => a.id),
         ),
       )
+      .groupBy(accountActionTargets.actionId, accountActionTargets.status);
+    return actions.map((action) => {
+      const summary = emptySummary();
+      for (const r of rows) if (r.actionId === action.id) summary[r.status as AccountTargetStatus] = r.devices;
+      return viewOf(action, summary);
+    });
+  }
+
+  // Summary shu qatorlardan: parallel natija son bilan ro'yxatni ajratib qo'ymaydi.
+  async #withTargets(action: ActionRow): Promise<AccountAction> {
+    const rows = await this.db
+      .select({ target: accountActionTargets, hostname: devices.hostname })
+      .from(accountActionTargets)
+      .innerJoin(devices, eq(devices.id, accountActionTargets.deviceId))
+      .where(eq(accountActionTargets.actionId, action.id))
       .orderBy(asc(devices.hostname), asc(accountActionTargets.deviceId));
-    return actions.map((action) => ({
-      id: action.id,
-      type: action.type as AccountAction['type'],
-      accounts: action.accounts,
-      createdAt: action.createdAt.toISOString(),
-      expiresAt: action.expiresAt.toISOString(),
-      targets: rows
-        .filter((r) => r.target.actionId === action.id)
-        .map(
-          ({ target, hostname }): AccountTarget => ({
-            deviceId: target.deviceId,
-            hostname,
-            siteId: target.siteId,
-            status: target.status as AccountTarget['status'],
-            reason: target.reason as AccountTarget['reason'],
-            results: target.results,
-            finishedAt: target.finishedAt?.toISOString() ?? null,
-          }),
-        ),
-    }));
+    const summary = emptySummary();
+    for (const { target } of rows) summary[target.status as AccountTargetStatus] += 1;
+    return {
+      ...viewOf(action, summary),
+      targets: rows.map(
+        ({ target, hostname }): AccountTarget => ({
+          deviceId: target.deviceId,
+          hostname,
+          siteId: target.siteId,
+          status: target.status as AccountTarget['status'],
+          reason: target.reason as AccountTarget['reason'],
+          results: target.results,
+          finishedAt: target.finishedAt?.toISOString() ?? null,
+        }),
+      ),
+    };
   }
 }
