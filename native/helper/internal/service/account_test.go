@@ -24,10 +24,12 @@ type accountWorld struct {
 	results             []hub.AccountResult
 	journal             []byte
 	logs                logRecorder
+	worker              *Worker
 }
 
 func newAccountWorld() *accountWorld {
-	return &accountWorld{action: &hub.AccountAction{ID: "a1", Type: hub.AccountDemote, Accounts: []string{"student"}}}
+	return &accountWorld{action: &hub.AccountAction{ID: "a1", Type: hub.AccountDemote, Accounts: []string{"student"}},
+		worker: NewWorker()}
 }
 
 func (w *accountWorld) Admins() ([]hub.AdminMember, error) {
@@ -71,8 +73,19 @@ func (w *accountWorld) agent() *AccountAgent {
 			return accounts.NewJournal(w.journal, func(raw []byte) error { w.journal = slices.Clone(raw); return nil })
 		},
 		System: w,
+		Worker: w.worker,
 		Log:    w.logs.log,
 	})
+}
+
+// step agent Step'i; amal worker'ga berilgan bo'lsa u tugagach Step yana chaqiriladi (natija yuboriladi).
+func (w *accountWorld) step(a *AccountAgent, now time.Duration, consoleSID string) bool {
+	executed := a.Step(context.Background(), now, consoleSID)
+	if a.running {
+		w.worker.settle()
+		executed = a.Step(context.Background(), now, consoleSID)
+	}
+	return executed
 }
 
 func id(s string) *string { return &s }
@@ -81,11 +94,11 @@ func TestAccountActionIsExecutedAndReported(t *testing.T) {
 	w := newAccountWorld()
 	a := w.agent()
 	// Ishorasiz hub so'ralmaydi.
-	if a.Step(context.Background(), 0, sidA) || w.fetches != 0 {
+	if w.step(a, 0, sidA) || w.fetches != 0 {
 		t.Fatalf("fetches = %d", w.fetches)
 	}
 	a.Hint(id("a1"))
-	if !a.Step(context.Background(), time.Second, sidA) {
+	if !w.step(a, time.Second, sidA) {
 		t.Fatal("amal bajarilmadi")
 	}
 	exp := []hub.AccountResult{{Account: "student", Outcome: hub.OutcomeDone, Code: "relogon_required"}}
@@ -99,25 +112,25 @@ func TestRedeliveredActionIsNotRepeated(t *testing.T) {
 	w.reportErr = errors.New("tarmoq")
 	a := w.agent()
 	a.Hint(id("a1"))
-	if !a.Step(context.Background(), 0, "") {
+	if !w.step(a, 0, "") {
 		t.Fatal("amal bajarilmadi")
 	}
 	first := w.results
 	a.Hint(id("a1"))
-	if a.Step(context.Background(), time.Second, "") || len(w.reports) != 1 {
+	if w.step(a, time.Second, "") || len(w.reports) != 1 {
 		t.Fatalf("30 s dan oldin qayta yuborildi: %v", w.reports)
 	}
 	// Qayta ishga tushish: jurnaldan o'qiladi, ishorasiz ham yuboriladi, bajarilmaydi.
 	a = w.agent()
 	w.reportErr = nil
 	a.Hint(id("a1"))
-	if a.Step(context.Background(), AccountRetry, "") {
+	if w.step(a, AccountRetry, "") {
 		t.Fatal("qayta bajarildi")
 	}
 	if len(w.removed) != 1 || w.fetches != 1 || len(w.reports) != 2 || !slices.Equal(w.results, first) {
 		t.Fatalf("removed=%v fetches=%d reports=%v results=%+v", w.removed, w.fetches, w.reports, w.results)
 	}
-	a.Step(context.Background(), 3*AccountRetry, "")
+	w.step(a, 3*AccountRetry, "")
 	if len(w.reports) != 2 {
 		t.Fatalf("qabul qilingan natija qayta yuborildi: %v", w.reports)
 	}
@@ -128,10 +141,10 @@ func TestFailedReportIsRetriedAfterDelay(t *testing.T) {
 	w.reportErr = &hub.StatusError{Status: http.StatusInternalServerError}
 	a := w.agent()
 	a.Hint(id("a1"))
-	a.Step(context.Background(), 0, "")
+	w.step(a, 0, "")
 	a.Hint(nil) // hub'da muddati tugagan bo'lsa ham natija yetkaziladi
-	a.Step(context.Background(), AccountRetry-time.Second, "")
-	a.Step(context.Background(), AccountRetry, "")
+	w.step(a, AccountRetry-time.Second, "")
+	w.step(a, AccountRetry, "")
 	if len(w.reports) != 2 {
 		t.Fatalf("reports = %v", w.reports)
 	}
@@ -142,11 +155,11 @@ func TestRejectedReportStops(t *testing.T) {
 	w.reportErr = &hub.StatusError{Status: http.StatusForbidden, Code: "scope_denied"}
 	a := w.agent()
 	a.Hint(id("a1"))
-	a.Step(context.Background(), 0, "")
-	a.Step(context.Background(), 2*AccountRetry, "")
+	w.step(a, 0, "")
+	w.step(a, 2*AccountRetry, "")
 	a = w.agent()
 	a.Hint(id("a1"))
-	a.Step(context.Background(), 4*AccountRetry, "")
+	w.step(a, 4*AccountRetry, "")
 	if len(w.reports) != 1 || len(w.removed) != 1 || w.fetches != 1 || w.logs.count("rad etdi") != 1 {
 		t.Fatalf("reports=%v removed=%v fetches=%d", w.reports, w.removed, w.fetches)
 	}
@@ -169,19 +182,19 @@ func TestAccountFetchAndJournalErrorsExecuteNothing(t *testing.T) {
 	w.openErr = errors.New("jurnal buzuq")
 	a := w.agent()
 	a.Hint(id("a1"))
-	a.Step(context.Background(), 0, "")
-	a.Step(context.Background(), time.Second, "")
+	w.step(a, 0, "")
+	w.step(a, time.Second, "")
 	if w.opens != 1 || w.fetches != 0 {
 		t.Fatalf("opens=%d fetches=%d", w.opens, w.fetches)
 	}
 	w.openErr, w.fetchErr = nil, errors.New("tarmoq")
-	a.Step(context.Background(), AccountRetry, "")
-	a.Step(context.Background(), AccountRetry+time.Second, "")
+	w.step(a, AccountRetry, "")
+	w.step(a, AccountRetry+time.Second, "")
 	if w.fetches != 1 || len(w.removed) != 0 {
 		t.Fatalf("fetches=%d removed=%v", w.fetches, w.removed)
 	}
 	w.fetchErr = nil
-	if !a.Step(context.Background(), 2*AccountRetry, "") {
+	if !w.step(a, 2*AccountRetry, "") {
 		t.Fatal("qayta urinishda bajarilmadi")
 	}
 }
@@ -191,6 +204,7 @@ func TestServiceRunsAccountActionAndRefreshesInventory(t *testing.T) {
 	dir := &fakeDir{}
 	collected := 0
 	h := newHarnessWith(t, func(h *harness) {
+		w.worker = h.svc.d.Worker
 		h.svc.d.Accounts = w.agent()
 		h.svc.d.DataDir = dir
 		h.svc.d.Inventory = func(Session, bool) (*hub.Inventory, error) { collected++; return &hub.Inventory{}, nil }
@@ -202,9 +216,14 @@ func TestServiceRunsAccountActionAndRefreshesInventory(t *testing.T) {
 	}
 	before := collected
 	dir.ok = true
-	h.steps(1)
+	// Amal worker'da bajariladi, keyingi Step natijani yuboradi va inventarni so'raydi, undan keyingisi qo'llaydi.
+	h.steps(3)
 	if !slices.Equal(w.removed, []string{sidA}) || collected != before+1 {
 		t.Fatalf("removed=%v inventar=%d (oldin %d)", w.removed, collected, before)
+	}
+	// Jurnaldagi o'tkazilgan hisob inventarda: qayta o'rnatilgan helper'da ham qaytarish taklif qilinadi.
+	if inv := h.lastReport().Inventory; inv == nil || !slices.Equal(inv.Demoted, []string{"student"}) {
+		t.Fatalf("inventar = %+v", inv)
 	}
 	if w.results[0].Code != "relogon_required" {
 		t.Fatalf("results = %+v", w.results)

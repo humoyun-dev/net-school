@@ -5,8 +5,9 @@
 // Bu fayl toza mantiq: hamma komponent port (interfeys) orqali beriladi va soxta portlar bilan har OS'da test
 // qilinadi. Windows'dagi ulash `run_windows.go`da.
 //
-// Konkurentlik: Start, Step va Stop bitta goroutine'dan ketma-ket chaqiriladi (xizmat tsikli). Faqat
-// NotifySessionChange boshqa goroutine'dan (SCM handler) chaqirilishi mumkin.
+// Konkurentlik: Start, Step va Stop bitta goroutine'dan ketma-ket chaqiriladi (xizmat tsikli) va xizmat holatining
+// yagona egasi shu. Faqat NotifySessionChange boshqa goroutine'dan (SCM handler) chaqirilishi mumkin. DC'ni kutishi
+// mumkin bo'lgan chaqiruvlar (inventar, hisob amali, konsol foydalanuvchisi tekshiruvi) Worker'da (worker.go).
 package service
 
 import (
@@ -163,8 +164,12 @@ type Deps struct {
 	Baseline *PolicyAgent
 	// Accounts P2h hisob amallari agenti; nil — amallarsiz (testlar). Jurnali helper katalogida.
 	Accounts *AccountAgent
-	// Inventory status hisobotidagi hisoblar inventari (accounts.Collect); nil — yuborilmaydi (testlar).
+	// Inventory status hisobotidagi hisoblar inventari (accounts.Collect); nil — yuborilmaydi (testlar). Worker'da
+	// bajariladi.
 	Inventory func(s Session, hasSession bool) (*hub.Inventory, error)
+	// Worker DC'ni kutishi mumkin bo'lgan chaqiruvlar uchun; Baseline va Accounts ham shu worker'ni ishlatishi kerak
+	// (natijalarini Step qo'llaydi). nil — New yangisini yaratadi.
+	Worker *Worker
 }
 
 // DirVerifier DirGate porti.
@@ -212,6 +217,9 @@ func New(d Deps) *Service {
 	if d.Log == nil {
 		d.Log = func(string, ...any) {}
 	}
+	if d.Worker == nil {
+		d.Worker = NewWorker()
+	}
 	return &Service{d: d, policyState: hub.ComponentOff, mesh: hub.MeshAgentRunning, notes: map[string]string{}}
 }
 
@@ -253,6 +261,7 @@ func (s *Service) Start(ctx context.Context) {
 // Step har StepInterval'da chaqiriladi.
 func (s *Service) Step(ctx context.Context) {
 	now := s.d.Clock.Uptime()
+	s.d.Worker.Poll()
 
 	// Katalog Start'dan keyin tekshiruvdan o'tdi: Start'dagi Restore lock.json'ni o'qimagan edi, shu boot'dagi
 	// saqlangan bloklash endi bir marta tiklanadi (BootID va muddatni Restore o'zi tekshiradi). Hub poll'idan
@@ -322,26 +331,44 @@ func (s *Service) Step(ctx context.Context) {
 	}
 
 	if s.d.Baseline != nil && s.dirVerified {
-		s.d.Baseline.Step(ctx, now, s.session, s.hasSession)
+		s.d.Baseline.Step(ctx, now, s.session, s.hasSession, s.sessionKnown)
 	}
 
-	// Bajarilgan amaldan keyin inventar shu Step'ning o'zida yangilanadi.
+	// Bajarilgan amaldan keyin inventar shu Step'ning o'zida so'raladi.
 	if s.d.Accounts != nil && s.dirVerified && s.d.Accounts.Step(ctx, now, s.session.UserSID) {
 		s.nextInventory = now
 	}
 
-	if s.d.Inventory != nil && due(&s.nextInventory, now, InventoryInterval) {
-		inv, err := s.d.Inventory(s.session, s.hasSession)
-		s.note("inventar", err)
-		s.inventory = inv
-	}
+	s.collectInventory(now)
 
 	s.noteComponents()
 	s.report(ctx, now)
 }
 
+// collectInventory inventarni worker'da yig'adi. Faol sessiya hali bir marta ham aniqlanmagan bo'lsa yig'ilmaydi:
+// `consoleUser: null` "hech kim kirmagan" degan noto'g'ri da'vo bo'lardi.
+func (s *Service) collectInventory(now time.Duration) {
+	if s.d.Inventory == nil || !s.sessionKnown || now < s.nextInventory {
+		return
+	}
+	collect, sess, has := s.d.Inventory, s.session, s.hasSession
+	if s.d.Worker.Go(func() func() {
+		inv, err := collect(sess, has)
+		return func() {
+			s.note("inventar", err)
+			// Natija kelguncha sessiya almashgan bo'lsa tashlanadi: checkSession yangisini allaqachon so'ragan.
+			if sess == s.session && has == s.hasSession {
+				s.inventory = inv
+			}
+		}
+	}) {
+		s.nextInventory = now + InventoryInterval
+	}
+}
+
 // Stop xizmat to'xtaganda (Step tsikli tugagach) chaqiriladi: hamma narsa qaytariladi. Ctrl+Alt+Del yangi ctx
-// bilan qaytariladi (to'xtatish ctx'i allaqachon bekor qilingan).
+// bilan qaytariladi (to'xtatish ctx'i allaqachon bekor qilingan). Worker oxirida kutiladi: bloklashni qaytarish
+// DC'ni kutayotgan ishni kutmaydi.
 func (s *Service) Stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), StopTimeout)
 	defer cancel()
@@ -356,6 +383,9 @@ func (s *Service) Stop() {
 	s.noteCAD()
 	if wasLocked && s.hasSession {
 		s.note("explorer", s.d.Shell.Ensure(s.session))
+	}
+	if !s.d.Worker.Stop(WorkerStopTimeout) {
+		s.d.Log("worker %s ichida tugamadi (DC javob bermayapti?): ish to'xtatilmasdan chiqildi", WorkerStopTimeout)
 	}
 }
 
@@ -539,8 +569,19 @@ func (s *Service) status() hub.Status {
 		CAD:          s.d.CAD.State(),
 		Companion:    companion,
 		MeshAgent:    s.mesh,
-		Inventory:    s.inventory,
+		Inventory:    s.withDemoted(s.inventory),
 	}
+}
+
+// withDemoted inventarga helper jurnalidagi o'tkazilgan hisoblarni qo'shadi: qayta o'rnatilgan (yangi qurilma
+// ID'li) helper'da ham hub ularni qaytarish uchun taklif qiladi.
+func (s *Service) withDemoted(inv *hub.Inventory) *hub.Inventory {
+	if inv == nil || s.d.Accounts == nil {
+		return inv
+	}
+	c := *inv
+	c.Demoted = s.d.Accounts.Demoted()
+	return &c
 }
 
 // report status o'zgarganda yoki StatusInterval o'tganda yuboradi. Yiqilsa HubPollInterval'dan keyin qayta.

@@ -326,10 +326,12 @@ func newHarnessWith(t *testing.T, setup func(*harness)) *harness {
 	return h
 }
 
-// step bir soniya o'tkazib Step'ni chaqiradi (birinchisi vaqtni surmaydi).
+// step bir soniya o'tkazib Step'ni chaqiradi (birinchisi vaqtni surmaydi). Worker'ga berilgan ish shu soniya ichida
+// tugaydi: natijasi keyingi Step'da qo'llanadi.
 func (h *harness) steps(n int) {
 	for range n {
 		h.svc.Step(h.ctx)
+		h.svc.d.Worker.wait()
 		h.clock.t += time.Second
 	}
 }
@@ -827,21 +829,21 @@ func TestInventoryIsCollectedPeriodicallyAndResentOnChange(t *testing.T) {
 			return &hub.Inventory{Admins: make([]hub.AdminMember, admins), Build: 19045}, nil
 		}
 	})
-	h.steps(1)
+	// Inventar worker'da yig'iladi: natija keyingi Step'da hisobotga tushadi.
+	h.steps(2)
 	if calls != 1 || h.lastReport().Inventory == nil {
 		t.Fatalf("calls=%d status=%+v", calls, h.lastReport())
 	}
-	h.steps(int(InventoryInterval/time.Second) - 1)
+	h.steps(int(InventoryInterval/time.Second) - 2)
 	if calls != 1 {
 		t.Fatalf("inventar muddatidan oldin olindi: %d", calls)
 	}
 	sent := len(h.hub.reports)
-	h.steps(1)
+	h.steps(2)
 	// 60 s: StatusInterval ham o'tgan, lekin o'zgarmagan inventar ortiqcha hisobot bermaydi.
 	if calls != 2 || len(h.hub.reports) > sent+1 {
 		t.Fatalf("calls=%d reports=%d (oldin %d)", calls, len(h.hub.reports), sent)
 	}
-	h.steps(1)
 	sent = len(h.hub.reports)
 	h.steps(5)
 	if len(h.hub.reports) != sent {
@@ -851,8 +853,8 @@ func TestInventoryIsCollectedPeriodicallyAndResentOnChange(t *testing.T) {
 	admins = 2
 	h.sessions.s = Session{ID: 3, UserSID: sidB}
 	h.svc.NotifySessionChange()
-	h.steps(1)
-	if calls != 3 || len(h.hub.reports) != sent+1 || len(h.lastReport().Inventory.Admins) != 2 {
+	h.steps(2)
+	if calls != 3 || len(h.hub.reports) == sent || len(h.lastReport().Inventory.Admins) != 2 {
 		t.Fatalf("calls=%d reports=%d (oldin %d)", calls, len(h.hub.reports), sent)
 	}
 }

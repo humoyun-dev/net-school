@@ -16,8 +16,8 @@ import (
 
 // newBaselineAgent P2c bazaviy siyosat agentini Windows portlari bilan yig'adi: hub (helper kaliti), helper
 // katalogidagi kesh va OS holati (Step faqat katalog tekshirilgach chaqiriladi), HKLM brauzer siyosatlari, host
-// manifest'i va OS cheklovlari.
-func newBaselineAgent(p paths, h PolicyHub, warn func(string, ...any)) *PolicyAgent {
+// manifest'i va OS cheklovlari (konsol foydalanuvchisi worker'da aniqlanadi).
+func newBaselineAgent(p paths, h PolicyHub, system accounts.System, worker *Worker, warn func(string, ...any)) *PolicyAgent {
 	reg := browser.NewRegistry()
 	// AppBlock porti hali yo'q: o'sha qoida `unsupported`.
 	engine := osrules.NewEngine(osrules.Deps{
@@ -46,7 +46,7 @@ func newBaselineAgent(p paths, h PolicyHub, warn func(string, ...any)) *PolicyAg
 			return browser.Apply(reg, browser.Plan(pol, manifest))
 		},
 		Unmanaged: browser.UnmanagedRunning,
-		OS:        osPort(engine, accounts.NewSystem().Console, warn),
+		OS:        osPort(engine, system.Console, worker, warn),
 		Log:       warn,
 	})
 }

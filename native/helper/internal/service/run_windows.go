@@ -32,8 +32,8 @@ import (
 const Name = "NetSchoolHelper"
 
 // stopWaitHint SCM'ga to'xtash qancha davom etishi mumkinligi: Step tsikli bekor qilinadi, keyin Ctrl+Alt+Del
-// PowerShell bilan qaytariladi (StopTimeout).
-const stopWaitHint = StopTimeout + 15*time.Second
+// PowerShell bilan qaytariladi (StopTimeout) va worker'dagi ish kutiladi (WorkerStopTimeout).
+const stopWaitHint = StopTimeout + WorkerStopTimeout + 15*time.Second
 
 // paths helper ishlatadigan fayllar. Hammasi Known Folders'dan: muhit o'zgaruvchilariga ishonilmaydi.
 //
@@ -165,10 +165,13 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 	}
 	hubClient := NewLazyHub(GatedLoad(gate, func() (Hub, error) { return loadHub(p) }), clock)
 	system := accounts.NewSystem()
+	// Bitta worker: inventar, hisob amali va konsol tekshiruvi DC'ni kutsa ham Step (dars bloki) to'xtamaydi.
+	worker := NewWorker()
 	s := New(Deps{
 		Hub:       hubClient,
-		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), log.Warn),
-		Accounts:  newAccountAgent(p, hubClient.(AccountHub), system, log.Warn),
+		Worker:    worker,
+		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), system, worker, log.Warn),
+		Accounts:  newAccountAgent(p, hubClient.(AccountHub), system, worker, log.Warn),
 		Lock:      lock.New(clock, GatedStore(gate, lock.NewFileStore(p.lock))),
 		Policy:    policy.NewPolicy(policy.NewRegistry(), p.policyJournal),
 		Guard:     link,
@@ -245,12 +248,13 @@ loop:
 }
 
 // newAccountAgent P2h hisob amallari agenti: hub (helper kaliti), helper katalogidagi jurnal va Windows hisoblari.
-func newAccountAgent(p paths, h AccountHub, system accounts.System, warn func(string, ...any)) *AccountAgent {
+func newAccountAgent(p paths, h AccountHub, system accounts.System, worker *Worker, warn func(string, ...any)) *AccountAgent {
 	return NewAccountAgent(AccountDeps{
 		Fetch:  h.AccountAction,
 		Report: h.ReportAccountResult,
 		Open:   func() (*accounts.Journal, error) { return accounts.OpenJournal(p.accountsJournal) },
 		System: system,
+		Worker: worker,
 		Log:    warn,
 	})
 }

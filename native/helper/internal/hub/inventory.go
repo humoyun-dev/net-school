@@ -23,4 +23,7 @@ type Inventory struct {
 	DomainJoined bool          `json:"domainJoined"`
 	Edition      string        `json:"edition"`
 	Build        int           `json:"build"`
+	// Demoted helper jurnalidagi o'tkazilgan va hali qaytarilmagan lokal hisoblar (bo'sh — maydon yuborilmaydi; eski
+	// hub uni e'tiborsiz qoldiradi).
+	Demoted []string `json:"demoted,omitempty"`
 }
