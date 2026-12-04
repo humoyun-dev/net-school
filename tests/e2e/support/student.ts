@@ -10,7 +10,7 @@ import { CommandProcessor } from '../../../apps/companion/src/core/commands.ts';
 import { HubClient } from '../../../apps/companion/src/core/hub-client.ts';
 import { RequestSigner } from '../../../apps/companion/src/core/identity.ts';
 import { loadEnrollment } from '../../../apps/companion/src/core/machine-store.ts';
-import { OverlayController } from '../../../apps/companion/src/core/overlay.ts';
+import { OverlayController, type OverlayView } from '../../../apps/companion/src/core/overlay.ts';
 import type { ApiInstance } from '../../contracts/harness/api.ts';
 
 // Companion yadrosining tez intervallari (apps/companion/test/agent.test.ts bilan bir xil).
@@ -61,6 +61,8 @@ export interface Student {
   // Joriy (yoki oxirgi) ishga tushirishdagi agent va uning barcha holatlari.
   readonly agent: CompanionAgent;
   readonly statuses: readonly AgentStatus[];
+  // Overlay'ning har bir o'zgarishi (Companion oynani shu bo'yicha ochadi/yopadi): holatlar orasida ham yo'qolmaydi.
+  readonly overlayChanges: readonly OverlayView[];
   last(): AgentStatus;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -105,6 +107,7 @@ export async function enrollStudent(api: ApiInstance, opts: { roomId: string; na
   let running: { agent: CompanionAgent; stop(): Promise<void> } | null = null;
   let agent: CompanionAgent | null = null;
   let statuses: AgentStatus[] = [];
+  let overlayChanges: OverlayView[] = [];
 
   const stop = async () => {
     const current = running;
@@ -123,6 +126,9 @@ export async function enrollStudent(api: ApiInstance, opts: { roomId: string; na
     get statuses() {
       return statuses;
     },
+    get overlayChanges() {
+      return overlayChanges;
+    },
     last() {
       const s = statuses.at(-1);
       if (!s) throw new Error('no status yet');
@@ -135,7 +141,9 @@ export async function enrollStudent(api: ApiInstance, opts: { roomId: string; na
         signer: new RequestSigner(enrollment.identity),
       });
       const cache = StateCache.open(join(root, 'state.sqlite'));
-      const overlay = new OverlayController(time.clock, cache, () => {});
+      const changes: OverlayView[] = [];
+      overlayChanges = changes;
+      const overlay = new OverlayController(time.clock, cache, (view) => changes.push(view));
       const commands = new CommandProcessor({
         hub,
         cache,
