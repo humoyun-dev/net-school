@@ -1,6 +1,6 @@
 # P2h — Majburiy OS cheklovlari (Windows): standart foydalanuvchi, dastur o'rnatish taqiqi, oboi qulfi
 
-Sana: 2026-12-04. Holat: dizayn, egasi tasdig'ini kutmoqda.
+Sana: 2026-12-04. Holat: egasi tasdiqlagan (2026-12-04). Reja: [p2h-os-restrictions](../plans/2026-12-04-p2h-os-restrictions.md).
 Asos: spec §7.1, §9, §10; yo'l xaritasi P2h; ADR 0007, 0010, 0013, 0014, 0015.
 
 "**Mening qarorim**" deb belgilangan joylar egasi bilan kelishilmagan — o'qishda tekshirilishi kerak.
