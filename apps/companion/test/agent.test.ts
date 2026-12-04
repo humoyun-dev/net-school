@@ -349,8 +349,11 @@ describe('companion agent', () => {
       await new Promise((r) => setTimeout(r, 200));
       expect(puts()).toBe(2);
       await eventually(() => run.last().thumbnails === 'on'); // ruxsat bor va qurilma darsda
-      const list = await w.app.request('GET', `/api/v1/sites/${w.siteId}/devices`, { cookie: w.admin });
-      expect(JSON.stringify(list.json)).toContain('"classroom.thumbnails":{"state":"available"}');
+      // puts() chaqiruvni sanaydi, 'on' esa lokal holat: hub PUT'ni hali saqlamagan bo'lishi mumkin.
+      await eventually(async () => {
+        const list = await w.app.request('GET', `/api/v1/sites/${w.siteId}/devices`, { cookie: w.admin });
+        return JSON.stringify(list.json).includes('"classroom.thumbnails":{"state":"available"}');
+      });
     } finally {
       await w.close();
     }
