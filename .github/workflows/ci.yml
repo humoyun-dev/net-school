@@ -165,7 +165,7 @@ jobs:
       - run: go test ./...
         env:
           # Runner bir martalik: vaqtinchalik lokal hisob yaratib o'tkazish/qaytarish testlari faqat shu yerda.
-          NETSCHOOL_ACCOUNT_TESTS: '1'
+          NETSCHOOL_ACCOUNT_TESTS: "1"
 
   compose-smoke:
     runs-on: ubuntu-latest
