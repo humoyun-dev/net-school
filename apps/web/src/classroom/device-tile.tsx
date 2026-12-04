@@ -1,7 +1,7 @@
 import type { Device } from '@netschool/contracts';
 import { Hand, MonitorOff } from 'lucide-react';
 import { useT } from '../i18n/i18n.tsx';
-import type { StringKey } from '../i18n/strings.ts';
+import { type StringKey, strings } from '../i18n/strings.ts';
 import { Button } from '../ui/button.tsx';
 import { cn } from '../ui/cn.ts';
 
@@ -39,6 +39,11 @@ export function DeviceTile(props: {
 }) {
   const t = useT();
   const { device, help, result } = props;
+  // Receipt kodi matnga; noma'lum kod (yoki kodsiz qoida kaliti) o'zicha qoladi.
+  const reasonText = (code: string) => {
+    const key = `policy.code.${code}`;
+    return key in strings.uz ? t(key as StringKey) : code;
+  };
   return (
     <article
       className={cn(
@@ -109,7 +114,7 @@ export function DeviceTile(props: {
             {props.policy && (
               <li
                 className={props.policy.status === 'pending' ? 'text-stage-muted' : 'text-warning'}
-                title={props.policy.reasons.join(', ')}
+                title={props.policy.reasons.map(reasonText).join('; ')}
               >
                 {t(`policy.status.${props.policy.status}`)}
               </li>
