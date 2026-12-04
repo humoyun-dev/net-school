@@ -68,18 +68,31 @@ func (w wallpaper) Unlock(sid string) error {
 // UnlockAll hamma jurnalni qaytaradi; qaytmagani (masalan, hive yuklanmagan) qoladi va xato beriladi. Katalog
 // o'qilmasa ham xato: uninstall jurnallarni "yo'q" deb o'chirib yubormasin.
 func (w wallpaper) UnlockAll() error {
-	entries, err := os.ReadDir(w.dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+	names, err := w.journals()
 	if err != nil {
-		return fmt.Errorf("oboi qulfi jurnallari o'qilmadi: %w", err)
+		return err
 	}
 	var errs []error
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), journalPrefix) && strings.HasSuffix(e.Name(), journalSuffix) {
-			errs = append(errs, w.open(e.Name()).Restore())
-		}
+	for _, name := range names {
+		errs = append(errs, w.open(name).Restore())
 	}
 	return errors.Join(errs...)
+}
+
+// journals dir ichidagi oboi qulfi jurnallarining nomlari (katalog yo'q bo'lsa bo'sh).
+func (w wallpaper) journals() ([]string, error) {
+	entries, err := os.ReadDir(w.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("oboi qulfi jurnallari o'qilmadi: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), journalPrefix) && strings.HasSuffix(e.Name(), journalSuffix) {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
 }

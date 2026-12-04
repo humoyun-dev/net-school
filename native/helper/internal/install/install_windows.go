@@ -213,7 +213,7 @@ func Install(companionSrc string, out io.Writer) (err error) {
 		// Majburan tugatilgan xizmat siyosat/CAD'ni qaytarmagan: katalog tozalanishidan (ishonchsiz bo'lsa)
 		// OLDIN jurnal bo'yicha qaytariladi. Jurnal faqat bloklash siyosatining qiymatlarini qabul qiladi.
 		if terminated {
-			if rerr := restoreLeftovers(p, out); rerr != nil {
+			if rerr := restoreLeftovers(p, out, osrules.NewWallpaper(policy.NewRegistry(), p.HelperData).UnlockAll); rerr != nil {
 				fmt.Fprintf(out, "ogohlantirish: %v\n", rerr)
 			}
 		}
@@ -496,7 +496,11 @@ func Uninstall(out io.Writer) error {
 		return fmt.Errorf("xizmat ochilmadi: %w", err)
 	}
 
-	restoreErr := restoreLeftovers(p, out)
+	// Xizmatdan farqli, uninstall kirmagan foydalanuvchilarning hive'ini ham yuklaydi: keyin ularni ochadigan yo'q.
+	restoreErr := restoreLeftovers(p, out, func() error {
+		return osrules.UnlockForUninstall(policy.NewRegistry(), p.HelperData, userHives{},
+			func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) })
+	})
 	if restoreErr != nil {
 		errs = append(errs, restoreErr)
 	}
@@ -523,8 +527,8 @@ func Uninstall(out io.Writer) error {
 }
 
 // restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat, oboi qulfi va Ctrl+Alt+Del jurnallarini qaytaradi
-// (xizmatdagi bilan bir xil kod: policy.Restore, osrules.Wallpaper.UnlockAll, cad.Guard.Retry).
-func restoreLeftovers(p layout.Paths, out io.Writer) error {
+// (policy.Restore, cad.Guard.Retry — xizmatdagi bilan bir xil kod; unlockWallpaper chaqiruvchiga bog'liq).
+func restoreLeftovers(p layout.Paths, out io.Writer, unlockWallpaper func() error) error {
 	var errs []error
 	pol := policy.NewPolicy(policy.NewRegistry(), p.PolicyJournal)
 	if pol.Pending() {
@@ -533,8 +537,8 @@ func restoreLeftovers(p layout.Paths, out io.Writer) error {
 			errs = append(errs, fmt.Errorf("siyosat qaytarilmadi: %w", err))
 		}
 	}
-	if err := osrules.NewWallpaper(policy.NewRegistry(), p.HelperData).UnlockAll(); err != nil {
-		errs = append(errs, fmt.Errorf("oboi qulfi qaytarilmadi (o'sha foydalanuvchi tizimga kirgan bo'lishi kerak): %w", err))
+	if err := unlockWallpaper(); err != nil {
+		errs = append(errs, fmt.Errorf("oboi qulfi qaytarilmadi: %w", err))
 	}
 	g := cad.NewGuard(cad.NewKeyboardFilter(), p.CADJournal)
 	if g.Pending() {

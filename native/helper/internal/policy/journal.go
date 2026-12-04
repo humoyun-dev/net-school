@@ -265,6 +265,14 @@ func (p *Policy) Pending() bool {
 	return err != nil || len(journal) > 0
 }
 
+// Check jurnal o'qilishi va yaroqliligini tekshiradi (fayl yo'qligi xato emas).
+func (p *Policy) Check() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, err := p.load()
+	return err
+}
+
 // restoreMatching match qaytargan yozuvlarni tiklaydi. Qaytariladigan ro'yxatda mos kelmaganlar va tiklanmaganlar
 // bor (tartib saqlanadi); xato — tiklanmaganlarning birlashtirilgan xatosi.
 func (p *Policy) restoreMatching(entries []journalEntry, match func(journalEntry) bool) ([]journalEntry, error) {
