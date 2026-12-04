@@ -48,7 +48,7 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 		user, err := console(s.ID)
 		if err != nil {
 			log("konsol foydalanuvchisi aniqlanmadi: %v", err)
-			return e.DetectFailed(r, false)
+			return e.DetectFailed(s.UserSID, r, false)
 		}
 		return e.Apply(r, &user, false)
 	}

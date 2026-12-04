@@ -217,11 +217,51 @@ func TestDetectFailed(t *testing.T) {
 	w := newWorld()
 	w.engine().Apply(all, student, false)
 	w.apps.calls, w.wall.calls = nil, nil
-	rules, _ := w.engine().DetectFailed(all, false)
+	rules, _ := w.engine().DetectFailed(student.SID, all, false)
 	want(t, rules, every(noDetect))
 	if !reflect.DeepEqual(w.apps.calls, []string{"apply"}) || w.wall.calls != nil {
 		t.Fatalf("apps=%v wall=%v", w.apps.calls, w.wall.calls)
 	}
+}
+
+// Boshqa foydalanuvchining admin holati aniqlanmadi: u chiqqach oldingisining `applied`i qaytmaydi, restartda ham.
+func TestDetectFailureForAnotherUserDropsLastResult(t *testing.T) {
+	w := newWorld()
+	w.engine().Apply(all, student, false)
+	e := w.engine()
+	e.DetectFailed(itAdmin.SID, all, false)
+	rules, _ := e.Apply(all, nil, false)
+	want(t, rules, every(noDetect))
+	rules, _ = w.engine().Apply(all, nil, false)
+	want(t, rules, every(noDetect))
+	// Keyingi muvaffaqiyatli tekshiruv belgini olib tashlaydi.
+	w.engine().Apply(all, student, false)
+	rules, _ = w.engine().Apply(all, nil, false)
+	want(t, rules, every(applied))
+}
+
+func TestDetectFailureForSameUserKeepsLastResult(t *testing.T) {
+	w := newWorld()
+	w.engine().Apply(all, student, false)
+	w.engine().DetectFailed(student.SID, all, false)
+	rules, _ := w.engine().Apply(all, nil, false)
+	want(t, rules, every(applied))
+}
+
+// Holat o'qilmay turgan paytdagi aniqlash xatosi keyin o'qilgan eski natija bilan bosilib ketmaydi.
+func TestDetectFailureWhileStateUnreadable(t *testing.T) {
+	w := newWorld()
+	w.engine().Apply(all, student, false)
+	loadErr := errors.New("band")
+	e := NewEngine(Deps{
+		LoadState: func() ([]byte, error) { return w.state, loadErr },
+		SaveState: func(b []byte) error { w.state = b; return nil },
+	})
+	only := hub.OSRules{StandardUser: true}
+	e.DetectFailed(itAdmin.SID, only, false)
+	loadErr = nil
+	rules, _ := e.Apply(only, nil, false)
+	want(t, rules, map[string]hub.RuleResult{"os.standardUser": noDetect})
 }
 
 func TestStateSavedOnlyOnChange(t *testing.T) {

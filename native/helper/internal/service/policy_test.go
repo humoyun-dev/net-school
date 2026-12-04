@@ -219,7 +219,11 @@ func TestOSPortReportsDetectFailure(t *testing.T) {
 	}
 	consoleErr = errors.New("token yo'q")
 	want := hub.RuleResult{State: hub.RuleFailed, Code: "detect_failed"}
-	if rules, _ := port(on, Session{ID: 1}, true); rules["os.standardUser"] != want {
+	if rules, _ := port(on, Session{ID: 2, UserSID: sidB}, true); rules["os.standardUser"] != want {
+		t.Fatalf("rules = %+v", rules)
+	}
+	// sidB tekshirilmadi: u chiqqach sidA'ning `applied`i qaytmaydi.
+	if rules, _ := port(on, Session{}, false); rules["os.standardUser"] != want {
 		t.Fatalf("rules = %+v", rules)
 	}
 }

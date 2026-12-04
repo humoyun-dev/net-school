@@ -54,6 +54,8 @@ type state struct {
 	Console *hub.ConsoleUser `json:"console,omitempty"`
 	// Wallpaper admin bo'lmagan oxirgi konsol foydalanuvchisidagi qulf natijasi; qoida o'chsa tozalanadi.
 	Wallpaper *hub.RuleResult `json:"wallpaper,omitempty"`
+	// Unverified oxirgi konsol foydalanuvchisining admin holati aniqlanmagan: oldingisining natijasi kuchda emas.
+	Unverified bool `json:"unverified,omitempty"`
 }
 
 // Engine bitta goroutine'dan (PolicyAgent) chaqiriladi.
@@ -77,15 +79,23 @@ func (e *Engine) Apply(r hub.OSRules, console *hub.ConsoleUser, suspended bool) 
 	e.load()
 	if console != nil {
 		c := *console
-		e.st.Console = &c
+		e.st.Console, e.st.Unverified = &c, false
 	}
-	return e.apply(r, console, userVerdict(e.st.Console), suspended)
+	verdict := userVerdict(e.st.Console)
+	if e.st.Unverified {
+		verdict = failed(codeDetectFailed)
+	}
+	return e.apply(r, console, verdict, suspended)
 }
 
-// DetectFailed konsol foydalanuvchisi aniqlanmaganda: foydalanuvchi hive'iga tegilmaydi, mashina darajasidagi
-// taqiq baribir qo'llanadi.
-func (e *Engine) DetectFailed(r hub.OSRules, suspended bool) (map[string]hub.RuleResult, []string) {
+// DetectFailed sid foydalanuvchisining admin holati aniqlanmaganda: foydalanuvchi hive'iga tegilmaydi, mashina
+// darajasidagi taqiq baribir qo'llanadi. sid oxirgi tekshirilgan foydalanuvchi bo'lmasa uning natijasi bekor
+// qilinadi; o'sha foydalanuvchining vaqtinchalik xatosi natijani saqlaydi.
+func (e *Engine) DetectFailed(sid string, r hub.OSRules, suspended bool) (map[string]hub.RuleResult, []string) {
 	e.load()
+	if e.st.Console == nil || e.st.Console.SID != sid {
+		e.st = state{Unverified: true}
+	}
 	return e.apply(r, nil, failed(codeDetectFailed), suspended)
 }
 
@@ -192,7 +202,7 @@ func (e *Engine) load() {
 		return
 	}
 	// Shu chaqiruvgacha yig'ilgan (o'qish yiqilgan paytdagi) yangiroq qiymatlar ustun.
-	if e.st.Console == nil {
+	if e.st.Console == nil && !e.st.Unverified {
 		e.st = st
 	}
 	e.saved = raw
