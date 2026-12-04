@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -23,7 +24,6 @@ var (
 
 const (
 	maxPreferredLength = 0xFFFFFFFF // MAX_PREFERRED_LENGTH: hamma yozuv bitta chaqiruvda
-	ufAccountDisable   = 0x0002     // UF_ACCOUNTDISABLE
 	ridAdministrator   = "-500"
 	nerrUserNotFound   = windows.Errno(2221) // NERR_UserNotFound
 )
@@ -33,15 +33,6 @@ type localGroupMember struct {
 	sid           *windows.SID
 	sidUse        uint32
 	domainAndName *uint16
-}
-
-// userInfo1 — USER_INFO_1.
-type userInfo1 struct {
-	name, password    *uint16
-	passwordAge, priv uint32
-	homeDir, comment  *uint16
-	flags             uint32
-	scriptPath        *uint16
 }
 
 type windowsSystem struct{}
@@ -111,11 +102,12 @@ func userEnabled(name string) (bool, error) {
 		return false, err
 	}
 	var buf *byte
-	if err := windows.NetUserGetInfo(nil, name16, 1, &buf); err != nil {
+	if err := windows.NetUserGetInfo(nil, name16, 2, &buf); err != nil {
 		return false, fmt.Errorf("%s hisobi o'qilmadi: %w", name, err)
 	}
 	defer windows.NetApiBufferFree(buf)
-	return (*userInfo1)(unsafe.Pointer(buf)).flags&ufAccountDisable == 0, nil
+	info := (*userInfo2)(unsafe.Pointer(buf))
+	return accountEnabled(info.flags, info.acctExpires, time.Now()), nil
 }
 
 // Lookup avval lokal SAM'dan foydalanuvchini qidiradi; topilmasa nom guruh yoki domen hisobi ekani aniqlanadi

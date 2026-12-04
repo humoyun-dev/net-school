@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -58,9 +59,32 @@ func TestHost(t *testing.T) {
 }
 
 var (
-	procNetUserAdd = netapi32.NewProc("NetUserAdd")
-	procNetUserDel = netapi32.NewProc("NetUserDel")
+	procNetUserAdd     = netapi32.NewProc("NetUserAdd")
+	procNetUserDel     = netapi32.NewProc("NetUserDel")
+	procNetUserSetInfo = netapi32.NewProc("NetUserSetInfo")
 )
+
+// userInfo1 — USER_INFO_1 (NetUserAdd uchun).
+type userInfo1 struct {
+	name, password    *uint16
+	passwordAge, priv uint32
+	homeDir, comment  *uint16
+	flags             uint32
+	scriptPath        *uint16
+}
+
+// setExpiry test hisobining amal qilish muddatini o'rnatadi (USER_INFO_1017).
+func setExpiry(t *testing.T, name string, expires uint32) {
+	t.Helper()
+	name16, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _, _ := procNetUserSetInfo.Call(0, uintptr(unsafe.Pointer(name16)), 1017,
+		uintptr(unsafe.Pointer(&expires)), 0); r != 0 {
+		t.Fatalf("%s muddati o'rnatilmadi: %v", name, windows.Errno(r))
+	}
+}
 
 func randomHex(t *testing.T, n int) string {
 	t.Helper()
@@ -72,11 +96,15 @@ func randomHex(t *testing.T, n int) string {
 }
 
 // newTestAdmin tasodifiy parolli vaqtinchalik lokal admin yaratadi va test oxirida o'chiradi. Haqiqiy hisob
-// testlari faqat NETSCHOOL_ACCOUNT_TESTS=1 va elevated jarayonda ishlaydi (CI: helper-windows).
+// testlari faqat NETSCHOOL_ACCOUNT_TESTS=1 bo'lganda ishlaydi (CI: helper-windows); o'shanda elevated bo'lmagan
+// jarayon xato: testlar jimgina o'tkazib yuborilmasin.
 func newTestAdmin(t *testing.T) hub.AdminMember {
 	t.Helper()
-	if os.Getenv("NETSCHOOL_ACCOUNT_TESTS") != "1" || !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("haqiqiy hisob testi: NETSCHOOL_ACCOUNT_TESTS=1 va elevated jarayon kerak")
+	if os.Getenv("NETSCHOOL_ACCOUNT_TESTS") != "1" {
+		t.Skip("haqiqiy hisob testi: NETSCHOOL_ACCOUNT_TESTS=1 kerak")
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Fatal("NETSCHOOL_ACCOUNT_TESTS=1, lekin jarayon elevated emas")
 	}
 	name := "nst" + randomHex(t, 5)
 	name16, err := windows.UTF16PtrFromString(name)
@@ -198,6 +226,35 @@ func TestRealLookup(t *testing.T) {
 	m, found, err := sys.Lookup(strings.ToUpper(user.Name))
 	if err != nil || !found || m.SID != user.SID || m.Kind != KindLocal || !m.Enabled || m.Builtin {
 		t.Fatalf("m=%+v found=%v err=%v", m, found, err)
+	}
+}
+
+func TestRealExpiredAdminIsNotEnabled(t *testing.T) {
+	target, other := newTestAdmin(t), newTestAdmin(t)
+	sys := ownOnly{System: NewSystem(), t: t, own: []string{target.SID, other.SID}, isolated: true}
+	enabled := func() bool {
+		t.Helper()
+		m, found, err := sys.Lookup(other.Name)
+		if err != nil || !found {
+			t.Fatalf("found=%v err=%v", found, err)
+		}
+		return m.Enabled
+	}
+	setExpiry(t, other.Name, uint32(time.Now().Add(48*time.Hour).Unix()))
+	if !enabled() {
+		t.Fatal("muddati kelajakdagi hisob yoqilmagan deb o'qildi")
+	}
+	setExpiry(t, other.Name, uint32(time.Now().Add(-48*time.Hour).Unix()))
+	if enabled() {
+		t.Fatal("muddati o'tgan hisob yoqilgan deb o'qildi")
+	}
+	admins, err := sys.Admins()
+	if err != nil || !slices.ContainsFunc(admins, func(m hub.AdminMember) bool { return m.SID == other.SID && !m.Enabled }) {
+		t.Fatalf("admins=%+v err=%v", admins, err)
+	}
+	want(t, Execute(sys, testJournal(t), demote(target.Name), ""), fail(target.Name, codeNoOtherAdmin))
+	if !isMember(t, windows.WinBuiltinAdministratorsSid, target.SID) {
+		t.Fatal("oxirgi ishlaydigan admin chiqarildi")
 	}
 }
 
