@@ -24,9 +24,9 @@ function Test-Run([string]$path) {
     }
 }
 
-function Copy-Probe([string]$directory) {
+function Copy-Probe([string]$directory, [string]$name = "ns-spike-whoami.exe") {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
-    $target = Join-Path $directory "ns-spike-whoami.exe"
+    $target = Join-Path $directory $name
     Copy-Item "$env:windir\System32\whoami.exe" $target -Force
     $target
 }
@@ -34,7 +34,8 @@ function Copy-Probe([string]$directory) {
 $downloads = Join-Path $env:USERPROFILE "Downloads"
 
 if ($Watch) {
-    $probe = Copy-Probe $downloads
+    # Alohida nom: parallel ishga tushirilgan oddiy verify.ps1 o'z nusxasini ustidan yozadi va o'chiradi.
+    $probe = Copy-Probe $downloads "ns-spike-watch.exe"
     $last = ""
     while ($true) {
         $now = Test-Run $probe

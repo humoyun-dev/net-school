@@ -32,6 +32,10 @@ Hammasi **Windows PowerShell 5.1**da (`powershell.exe`, `pwsh` emas). Pro va Hom
    Copy-Item <repo>\scripts\poc\applocker\* "$env:ProgramFiles\NetSchool-spike"
    sc.exe qc appidsvc    # avvalgi holat, natijaga yozing
    ```
+   `%WINDIR%` ichida oddiy foydalanuvchi yoza oladigan papkalarni ro'yxatlang (Sysinternals `accesschk64.exe`, Pro va Home alohida). `rules.xml` istisnolarida yo'q har bir papkani "Topilmalar"ga yozing (18-qator):
+   ```powershell
+   .\accesschk64.exe -accepteula -w -s -d Users C:\Windows > "$env:ProgramFiles\NetSchool-spike\writable-windir.txt"
+   ```
 2. **O'quvchi** (tizimga kiradi), oddiy PowerShell. Qo'llashdan oldingi nazorat, keyin kuzatuv oynasi ochiq qoladi:
    ```powershell
    cd "$env:ProgramFiles\NetSchool-spike"
@@ -47,7 +51,7 @@ Hammasi **Windows PowerShell 5.1**da (`powershell.exe`, `pwsh` emas). Pro va Hom
 4. **O'quvchi**ga qayting: kuzatuv oynasidagi `bloklandi` vaqti − "Siyosat yozildi" vaqti = qo'llashdan blokgacha. Keyin ikkinchi oynada (`-Watch`siz) `verify.ps1`, so'ng qo'lda qatorlar (5–11).
 5. **Admin:** `powershell -ExecutionPolicy Bypass -File .\restore.ps1`. "Siyosat tozalandi" vaqtini yozing. Enter so'ralganda o'quvchiga o'ting, kuzatuvda `ishga tushdi` chiqqanini ko'ring (kompyuter qayta yuklanmaydi), qaytib Enter bosing.
 6. **O'quvchi:** `verify.ps1` yana bir marta. Keyin reboot va yana bir marta.
-7. Tozalash: `%ProgramFiles%\NetSchool-spike`dagi `*.xml` va `state.restored.json`ni dalil sifatida nusxalang, so'ng papkani va o'quvchining `Downloads\ns-spike-whoami.exe` faylini o'chiring.
+7. Tozalash: `%ProgramFiles%\NetSchool-spike`dagi `*.xml` va `state.restored.json`ni dalil sifatida nusxalang, so'ng papkani va o'quvchining `Downloads\ns-spike-watch.exe` (hamda qolgan bo'lsa `ns-spike-whoami.exe`) faylini o'chiring.
 
 AppLocker jurnali (admin):
 
@@ -81,6 +85,7 @@ Holat: `pending` | `ha` | `yo'q` | `qisman`. Hozir hammasi `pending`.
 | 15 | `AppIDSvc` avvalgi holatda (`sc.exe qc`, `sc.exe query`); `sc.exe stop` rad etildimi | start turi avvalgidek | pending | pending | |
 | 16 | `restore` va reboot'dan keyin | hammasi ishga tushadi | pending | pending | |
 | 17 | MDM bridge WMI usuli (faqat 2–5 yiqilsa) | blok ishlaydi va qaytadi | pending | pending | |
+| 18 | `%WINDIR%` ichida `Users` yoza oladigan papkalar (`writable-windir.txt`) | hammasi `rules.xml` istisnolarida; yo'qlari ro'yxatga yoziladi | pending | pending | |
 
 Effective XML (bo'sh mashina):
 
@@ -97,17 +102,17 @@ Avval: cmdlet usulidan `state.json` qolgan bo'lsa `restore.ps1`. Mavjud siyosat 
    ```powershell
    Get-CimClass -Namespace root\cimv2\mdm\dmmap -ClassName '*AppLocker*' | Select-Object CimClassName
    ```
-2. `applied.xml` bor bo'lsa (`apply.ps1` uni siyosat yozishdan oldin yaratadi) EXE kolleksiyasini qo'llang. `applied.xml` yo'q bo'lsa shu yerda to'xtang va xatoni yozing.
+2. EXE kolleksiyasini `rules.xml`dan qo'llang (cmdlet'lar umuman bo'lmasa ham ishlaydi).
    ```powershell
    $dir = "$env:ProgramFiles\NetSchool-spike"
-   [xml]$rules = Get-Content "$dir\applied.xml" -Raw -Encoding UTF8
+   [xml]$rules = Get-Content "$dir\rules.xml" -Raw -Encoding UTF8
    $policy = [System.Net.WebUtility]::HtmlEncode($rules.SelectSingleNode("//RuleCollection[@Type='Exe']").OuterXml)
    New-CimInstance -Namespace root\cimv2\mdm\dmmap -ClassName MDM_AppLocker_ApplicationLaunchRestrictions01_EXE03 -Property @{
      ParentID = './Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/NetSchoolSpike'; InstanceID = 'EXE'; Policy = $policy }
    sc.exe config appidsvc start= auto
    sc.exe start appidsvc
    ```
-3. O'quvchida `verify.ps1`: `Downloads` nusxasi bloklanadimi, necha soniyada. EXE ishlasa, `Msi`, `Script`, `Appx` uchun mos klasslar (1-qadam) bilan takrorlanishini yozib qo'ying.
+3. O'quvchida `verify.ps1`: `Downloads` nusxasi bloklanadimi, necha soniyada. EXE ishlasa, `Msi`, `Script`, `Appx` uchun mos klasslar (1-qadam) bilan takrorlanishini yozib qo'ying. `Appx`ni faqat `applied.xml`dan oling (`apply.ps1` yaratgan bo'lsa): `rules.xml`dagi `Appx`da Everyone qoidalari yo'q, uni qo'llamang.
 4. Qaytarish (SYSTEM, xizmat ishlab turganda), keyin xizmatni 1-tartib qadamidagi `sc.exe qc` holatiga qaytaring:
    ```powershell
    Get-CimInstance -Namespace root\cimv2\mdm\dmmap -ClassName MDM_AppLocker_ApplicationLaunchRestrictions01_EXE03 |

@@ -20,6 +20,8 @@
         <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
         <FilePathCondition Path="%SYSTEM32%\Microsoft\Crypto\RSA\MachineKeys\*" />
+        <FilePathCondition Path="%SYSTEM32%\com\dmp\*" />
+        <FilePathCondition Path="%SYSTEM32%\FxsTmp\*" />
       </Exceptions>
     </FilePathRule>
     <FilePathRule Id="52c6b6f9-3e43-461b-9d73-989c9f8d091f" Name="NetSchool: Program Files" Description="" UserOrGroupSid="S-1-1-0" Action="Allow">
@@ -48,6 +50,8 @@
         <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
         <FilePathCondition Path="%SYSTEM32%\Microsoft\Crypto\RSA\MachineKeys\*" />
+        <FilePathCondition Path="%SYSTEM32%\com\dmp\*" />
+        <FilePathCondition Path="%SYSTEM32%\FxsTmp\*" />
       </Exceptions>
     </FilePathRule>
     <FilePathRule Id="71f6aca7-2798-4a2c-9a56-e7afc48e5675" Name="NetSchool: Program Files" Description="" UserOrGroupSid="S-1-1-0" Action="Allow">
