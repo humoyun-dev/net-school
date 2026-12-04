@@ -12,6 +12,7 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,8 @@ const (
 	MeshInterval = 15 * time.Second
 	// StatusInterval o'zgarish bo'lmasa ham status shu oraliqda yuboriladi.
 	StatusInterval = 30 * time.Second
+	// InventoryInterval hisoblar inventari shu oraliqda (va sessiya almashganda) qayta yig'iladi.
+	InventoryInterval = 60 * time.Second
 	// CleanupInterval bloklash yo'q paytida qoldiq siyosat jurnali va Ctrl+Alt+Del jurnali shu oraliqda qayta
 	// tozalanadi; bloklash paytida esa yiqilgan Ctrl+Alt+Del va process guard shu oraliqda qayta yoqiladi
 	// (cad.RetryInterval bilan bir xil: har urinish sekin PowerShell bo'lishi mumkin).
@@ -158,6 +161,8 @@ type Deps struct {
 	// Baseline P2c bazaviy siyosat agenti; nil — siyosatsiz (testlar). Kesh helper katalogida, shuning uchun
 	// katalog tekshirilmaguncha ishlamaydi.
 	Baseline *PolicyAgent
+	// Inventory status hisobotidagi hisoblar inventari (accounts.Collect); nil — yuborilmaydi (testlar).
+	Inventory func(s Session, hasSession bool) (*hub.Inventory, error)
 }
 
 // DirVerifier DirGate porti.
@@ -184,10 +189,11 @@ type Service struct {
 	// sessionSince joriy sessiya birinchi ko'ringan payt (uptime).
 	sessionSince time.Duration
 
-	mesh string
+	mesh      string
+	inventory *hub.Inventory
 
 	// keyingi bajarilish paytlari (uptime); nol — birinchi Step'da.
-	nextPoll, nextSession, nextDrift, nextCleanup, nextMesh time.Duration
+	nextPoll, nextSession, nextDrift, nextCleanup, nextMesh, nextInventory time.Duration
 
 	sent          bool
 	lastSent      hub.Status
@@ -314,6 +320,12 @@ func (s *Service) Step(ctx context.Context) {
 		s.d.Baseline.Step(ctx, now, s.session, s.hasSession)
 	}
 
+	if s.d.Inventory != nil && due(&s.nextInventory, now, InventoryInterval) {
+		inv, err := s.d.Inventory(s.session, s.hasSession)
+		s.note("inventar", err)
+		s.inventory = inv
+	}
+
 	s.noteComponents()
 	s.report(ctx, now)
 }
@@ -351,6 +363,7 @@ func (s *Service) checkSession(now time.Duration) {
 		return
 	}
 	s.sessionKnown, s.hasSession, s.session, s.sessionSince = true, ok, sess, now
+	s.nextInventory = now
 	s.d.Companion.Move(sess, ok)
 	s.d.GuardProc.Move(sess, ok)
 	if s.locked {
@@ -516,6 +529,7 @@ func (s *Service) status() hub.Status {
 		CAD:          s.d.CAD.State(),
 		Companion:    companion,
 		MeshAgent:    s.mesh,
+		Inventory:    s.inventory,
 	}
 }
 
@@ -525,7 +539,7 @@ func (s *Service) report(ctx context.Context, now time.Duration) {
 		return
 	}
 	st := s.status()
-	if s.sent && st == s.lastSent && now < s.lastSentAt+StatusInterval {
+	if s.sent && reflect.DeepEqual(st, s.lastSent) && now < s.lastSentAt+StatusInterval {
 		return
 	}
 	err := s.d.Hub.ReportStatus(ctx, st)

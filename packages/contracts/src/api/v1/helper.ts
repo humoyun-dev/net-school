@@ -17,6 +17,24 @@ export type HelperLockState = z.infer<typeof helperLockStateSchema>;
 export const helperComponentSchema = z.enum(['active', 'off', 'failed']);
 export type HelperComponent = z.infer<typeof helperComponentSchema>;
 
+// P2h: lokal Administrators a'zolari, konsol foydalanuvchisi va kompyuter haqida (status hisoboti ichida).
+export const adminMemberSchema = z.object({
+  sid: z.string().regex(/^S-1-[0-9-]{1,180}$/),
+  name: z.string().min(1).max(256),
+  kind: z.enum(['local', 'domain', 'group']),
+  enabled: z.boolean(),
+  builtin: z.boolean(),
+});
+export type AdminMember = z.infer<typeof adminMemberSchema>;
+export const helperInventorySchema = z.object({
+  admins: z.array(adminMemberSchema).max(100),
+  consoleUser: z.object({ sid: z.string(), name: z.string().max(256), admin: z.boolean() }).nullable(),
+  domainJoined: z.boolean(),
+  edition: z.string().max(64),
+  build: z.int().min(0),
+});
+export type HelperInventory = z.infer<typeof helperInventorySchema>;
+
 // PUT /api/v1/device/helper/status: helper komponentlarining joriy holati. Hub eng oxirgisini va qabul vaqtini saqlaydi.
 export const helperStatusSchema = z.object({
   version: z.string().min(1).max(64),
@@ -26,5 +44,7 @@ export const helperStatusSchema = z.object({
   cad: z.enum(['blocked', 'unavailable', 'failed', 'off']),
   companion: z.enum(['running', 'restarting', 'no_session']),
   meshAgent: z.enum(['running', 'restarted', 'stopped']),
+  // Eski helper yubormaydi.
+  inventory: helperInventorySchema.optional(),
 });
 export type HelperStatus = z.infer<typeof helperStatusSchema>;

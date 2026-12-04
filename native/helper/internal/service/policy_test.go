@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 )
 
 const h1 = "1111111111111111111111111111111111111111111111111111111111111111"
@@ -36,6 +37,8 @@ type policyWorld struct {
 	changed   []string
 	applies   int
 	unmanaged []string
+	osCalls   []string // OS chaqirilgan sessiya SID'lari ("" — sessiya yo'q)
+	osRepair  []string
 }
 
 func (w *policyWorld) agent() *PolicyAgent {
@@ -57,6 +60,20 @@ func (w *policyWorld) agent() *PolicyAgent {
 			return c, nil
 		},
 		Unmanaged: func(uint32) ([]string, error) { return w.unmanaged, nil },
+		OS: func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string) {
+			sid := ""
+			if hasSession {
+				sid = s.UserSID
+			}
+			w.osCalls = append(w.osCalls, sid)
+			rules := map[string]hub.RuleResult{}
+			if r.StandardUser {
+				rules["os.standardUser"] = hub.RuleResult{State: hub.RuleApplied}
+			}
+			c := w.osRepair
+			w.osRepair = nil
+			return rules, c
+		},
 	})
 }
 
@@ -75,7 +92,7 @@ func TestPolicyAgentFetchesOnHintAndCaches(t *testing.T) {
 		"browser.managed":     {State: hub.RuleApplied},
 		"browser.onlyManaged": {State: hub.RuleApplied},
 		"browser.incognito":   {State: hub.RuleApplied},
-		"os.standardUser":     {State: hub.RuleUnsupported},
+		"os.standardUser":     {State: hub.RuleApplied},
 	}
 	if !reflect.DeepEqual(r.Rules, want) || r.Repaired != nil || r.Revision != (hub.Revision{Org: 1}) {
 		t.Fatalf("receipt = %+v", r)
@@ -137,13 +154,72 @@ func TestPolicyMissingExtensionIDFailsManaged(t *testing.T) {
 	}
 }
 
-func TestOSRulesUnsupported(t *testing.T) {
+func TestOSResultsAreAddedToTheReceipt(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, false, "")}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
 	a.Step(context.Background(), 0, Session{}, false)
 	rules := w.receipts[len(w.receipts)-1].Rules
-	if len(rules) != 2 || rules["os.standardUser"].State != hub.RuleUnsupported || rules["browser.incognito"].State != hub.RuleApplied {
+	if len(rules) != 2 || rules["os.standardUser"].State != hub.RuleApplied || rules["browser.incognito"].State != hub.RuleApplied {
+		t.Fatalf("rules = %+v", rules)
+	}
+}
+
+func TestOSRunsOnlyWhenApplying(t *testing.T) {
+	w := &policyWorld{raw: rawPolicy(1, false, ""), osRepair: []string{"os.lockWallpaper"}}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1})
+	s := Session{ID: 1, UserSID: sidA}
+	for i := range 60 {
+		a.Step(context.Background(), time.Duration(i)*time.Second, s, true)
+	}
+	if len(w.osCalls) != 1 {
+		t.Fatalf("OS %d marta chaqirildi", len(w.osCalls))
+	}
+	// Birinchi qo'llashdagi o'zgarish drift emas.
+	if r := w.receipts[0]; r.Repaired != nil {
+		t.Fatalf("repaired = %v", r.Repaired)
+	}
+	w.osRepair = []string{"os.lockWallpaper"}
+	a.Step(context.Background(), PolicyDriftInterval, s, true)
+	r := w.receipts[len(w.receipts)-1]
+	if len(w.osCalls) != 2 || !reflect.DeepEqual(r.Repaired, []string{"os.lockWallpaper"}) {
+		t.Fatalf("calls=%d repaired=%v", len(w.osCalls), r.Repaired)
+	}
+}
+
+func TestOSRunsImmediatelyWhenConsoleUserChanges(t *testing.T) {
+	w := &policyWorld{raw: rawPolicy(1, false, "")}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1})
+	a.Step(context.Background(), 0, Session{ID: 1, UserSID: sidA}, true)
+	// Yangi foydalanuvchida birinchi yozuv drift emas.
+	w.osRepair = []string{"os.lockWallpaper"}
+	a.Step(context.Background(), time.Second, Session{ID: 2, UserSID: sidB}, true)
+	a.Step(context.Background(), 2*time.Second, Session{}, false)
+	a.Step(context.Background(), 3*time.Second, Session{}, false)
+	if !reflect.DeepEqual(w.osCalls, []string{sidA, sidB, ""}) {
+		t.Fatalf("OS = %q", w.osCalls)
+	}
+	for _, r := range w.receipts {
+		if r.Repaired != nil {
+			t.Fatalf("repaired = %v", r.Repaired)
+		}
+	}
+}
+
+func TestOSPortReportsDetectFailure(t *testing.T) {
+	var consoleErr error
+	port := osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
+		return hub.ConsoleUser{SID: sidA}, consoleErr
+	}, func(string, ...any) {})
+	on := hub.OSRules{StandardUser: true}
+	if rules, _ := port(on, Session{ID: 1}, true); rules["os.standardUser"] != (hub.RuleResult{State: hub.RuleApplied}) {
+		t.Fatalf("rules = %+v", rules)
+	}
+	consoleErr = errors.New("token yo'q")
+	want := hub.RuleResult{State: hub.RuleFailed, Code: "detect_failed"}
+	if rules, _ := port(on, Session{ID: 1}, true); rules["os.standardUser"] != want {
 		t.Fatalf("rules = %+v", rules)
 	}
 }

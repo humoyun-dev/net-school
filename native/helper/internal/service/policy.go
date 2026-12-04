@@ -2,14 +2,17 @@ package service
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 )
 
 // P2c: bazaviy siyosat agenti. Siyosatni Companion'dan emas, hub'dan o'z kaliti bilan oladi, helper katalogida
-// keshlaydi (oflayn ham amalda), brauzer siyosatlarini qo'llaydi va PolicyDriftInterval'da drift'ni tuzatadi.
+// keshlaydi (oflayn ham amalda), brauzer siyosatlarini va OS cheklovlarini (P2h) qo'llaydi va
+// PolicyDriftInterval'da drift'ni tuzatadi.
 const (
 	// PolicyDriftInterval qo'llangan qiymatlarni qayta tekshirish (o'quvchi/admin registrni o'zgartirgan bo'lsa).
 	PolicyDriftInterval = 60 * time.Second
@@ -30,7 +33,25 @@ type PolicyDeps struct {
 	// Apply rejani qo'llaydi va o'zgargan qoidalarni qaytaradi.
 	Apply     func(p hub.BaselinePolicy) ([]string, error)
 	Unmanaged func(session uint32) ([]string, error)
-	Log       func(format string, args ...any)
+	// OS `os.*` qoidalarini qo'llaydi: yoqilganlarining natijasi va qayta yozilgan kalitlar.
+	OS  func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string)
+	Log func(format string, args ...any)
+}
+
+// osPort osrules.Engine'ni PolicyDeps.OS'ga ulaydi: konsol foydalanuvchisi aniqlanmasa `detect_failed`.
+func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, error),
+	log func(string, ...any)) func(hub.OSRules, Session, bool) (map[string]hub.RuleResult, []string) {
+	return func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string) {
+		if !hasSession {
+			return e.Apply(r, nil, false)
+		}
+		user, err := console(s.ID)
+		if err != nil {
+			log("konsol foydalanuvchisi aniqlanmadi: %v", err)
+			return e.DetectFailed(r, false)
+		}
+		return e.Apply(r, &user, false)
+	}
 }
 
 type PolicyAgent struct {
@@ -48,6 +69,9 @@ type PolicyAgent struct {
 	applyErr                                  error
 	repaired                                  []string
 	lastSent                                  *hub.Receipt
+	// oxirgi OS qo'llash: natijasi, qaysi siyosat va qaysi konsol foydalanuvchisi ("" — hech kim) uchun.
+	osRules       map[string]hub.RuleResult
+	osHash, osSID string
 }
 
 func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
@@ -88,6 +112,14 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 	if a.current == nil {
 		return
 	}
+	sid := ""
+	if hasSession {
+		sid = s.UserSID
+	}
+	// Konsol foydalanuvchisi almashdi: os.* natijasi eskisiniki, drift oralig'i kutilmaydi.
+	if sid != a.osSID {
+		a.nextApply = now
+	}
 	if now >= a.nextApply {
 		a.nextApply = now + PolicyDriftInterval
 		changed, err := a.d.Apply(*a.current)
@@ -95,12 +127,22 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 		if err != nil {
 			a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
 		}
-		if err == nil && a.appliedHash == a.current.Hash && len(changed) > 0 {
-			a.repaired = changed
-			a.d.Log("brauzer siyosati drift'i tuzatildi: %v", changed)
+		var repaired []string
+		if err == nil && a.appliedHash == a.current.Hash {
+			repaired = changed
 		}
 		if err == nil {
 			a.appliedHash = a.current.Hash
+		}
+		osRules, osChanged := a.d.OS(a.current.OS, s, hasSession)
+		// Yangi siyosat yoki foydalanuvchidagi birinchi yozuv drift emas.
+		if a.osHash == a.current.Hash && a.osSID == sid {
+			repaired = append(repaired, osChanged...)
+		}
+		a.osRules, a.osHash, a.osSID = osRules, a.current.Hash, sid
+		if len(repaired) > 0 {
+			a.repaired = repaired
+			a.d.Log("siyosat drift'i tuzatildi: %v", repaired)
 		}
 	}
 	a.report(ctx, now, s, hasSession)
@@ -161,15 +203,7 @@ func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResul
 	if p.Browser.DevTools == "disabled" {
 		rules["browser.devTools"] = result()
 	}
-	for name, on := range map[string]bool{
-		"os.standardUser":    p.OS.StandardUser,
-		"os.blockAppInstall": p.OS.BlockAppInstall,
-		"os.lockWallpaper":   p.OS.LockWallpaper,
-	} {
-		if on {
-			rules[name] = hub.RuleResult{State: hub.RuleUnsupported}
-		}
-	}
+	maps.Copy(rules, a.osRules)
 	return rules
 }
 

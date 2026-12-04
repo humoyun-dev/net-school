@@ -38,7 +38,8 @@ type LockState struct {
 }
 
 // Status helper komponentlarining joriy holati (`helperStatusSchema`). Qiymatlar quyidagi konstantalardan; hub
-// boshqa qiymatni 400 bilan rad etadi. Hamma maydon satr, shuning uchun Status `==` bilan solishtiriladi.
+// boshqa qiymatni 400 bilan rad etadi. Inventory pointer, shuning uchun Status reflect.DeepEqual bilan
+// solishtiriladi.
 type Status struct {
 	Version      string `json:"version"`
 	Hook         string `json:"hook"`
@@ -47,6 +48,8 @@ type Status struct {
 	CAD          string `json:"cad"`
 	Companion    string `json:"companion"`
 	MeshAgent    string `json:"meshAgent"`
+	// P2h: nil — hali yig'ilmagan yoki o'qilmadi.
+	Inventory *Inventory `json:"inventory,omitempty"`
 }
 
 // Hook, Policy va ProcessGuard qiymatlari.

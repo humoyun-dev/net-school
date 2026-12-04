@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 	winsvc "golang.org/x/sys/windows/svc"
 
+	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
 	"github.com/humoyun-dev/net-school/native/helper/internal/cad"
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
 	"github.com/humoyun-dev/net-school/native/helper/internal/guard"
@@ -41,7 +42,7 @@ const stopWaitHint = StopTimeout + 15*time.Second
 // o'rnatadi):
 //   - `device.json` — hub konfiguratsiyasi (hubOrigin, deviceId; Companion enroll formati, install nusxalaydi);
 //   - `hub-ca.pem` — hub CA'si; yo'q bo'lsa tizim root'lari (install nusxalaydi, agar enroll'da bo'lgan bo'lsa);
-//   - `helper.key`, `lock.json`, `policy-journal.json`, `cad-journal.json`.
+//   - `helper.key`, `lock.json`, `policy-journal.json`, `cad-journal.json`, `baseline.json`, `os-state.json`.
 //
 // Companion katalogi (`%ProgramData%\NetSchool\companion\`) umuman o'qilmaydi: unga oddiy foydalanuvchi fayl qo'sha
 // oladi (ProgramData standart ACL'i), masalan soxta `hub-ca.pem` — shunda helper hub'ga ulanolmay, lock hech qachon
@@ -50,7 +51,7 @@ type paths struct {
 	dataRoot, helperData                       string
 	deviceJSON, hubCA                          string
 	helperKey, lock, policyJournal, cadJournal string
-	baselineCache, browserDir                  string
+	baselineCache, browserDir, osState         string
 	helperExe, companionExe, explorerExe       string
 }
 
@@ -79,6 +80,7 @@ func resolvePaths() (paths, error) {
 		cadJournal:    l.CADJournal,
 		baselineCache: l.BaselineCache,
 		browserDir:    l.BrowserDir,
+		osState:       l.OSState,
 		helperExe:     l.HelperExe,
 		companionExe:  l.CompanionExe,
 		explorerExe:   l.Explorer,
@@ -159,6 +161,7 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 		log.Warn("xizmat jarayoni DACL'i yangilanmadi: %v", err)
 	}
 	hubClient := NewLazyHub(GatedLoad(gate, func() (Hub, error) { return loadHub(p) }), clock)
+	system := accounts.NewSystem()
 	s := New(Deps{
 		Hub:       hubClient,
 		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), log.Warn),
@@ -180,6 +183,9 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 		Log:      log.Warn,
 		Version:  version.Version,
 		DataDir:  gate,
+		Inventory: func(s Session, hasSession bool) (*hub.Inventory, error) {
+			return accounts.Collect(system, s.ID, hasSession)
+		},
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -15,7 +15,7 @@ const HelperExe = "netschool-helper.exe"
 //
 //   - `%ProgramFiles%\NetSchool\{helper,companion}` — o'rnatilgan dasturlar (faqat SYSTEM/Administrators yozadi);
 //   - `%ProgramData%\NetSchool\helper\` — helper ma'lumoti (faqat SYSTEM/Administrators, o'qish ham): device.json,
-//     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json;
+//     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json, baseline.json, os-state.json;
 //   - `%ProgramData%\NetSchool\companion\` — Companion `enroll` yozadigan katalog (install undan nusxa oladi).
 type Paths struct {
 	InstallRoot, HelperDir, HelperExe, CompanionDir, CompanionExe string
@@ -24,6 +24,8 @@ type Paths struct {
 	DeviceJSON, HubCA, HelperKey, Lock, PolicyJournal, CADJournal string
 	// P2c: bazaviy siyosat keshi (helper katalogida) va native messaging host manifest'i katalogi (Users o'qiydi).
 	BaselineCache, BrowserDir string
+	// P2h: OS cheklovlarining oxirgi tekshirilgan holati.
+	OSState string
 	// HelperKeyPending `helper-key` yangi kalitni shu yerga yozadi; hub claim'ni qabul qilgach `set-hub` uni
 	// helper.key o'rniga qo'yadi (claim yiqilsa ishlayotgan kalit buzilmaydi).
 	HelperKeyPending string
@@ -60,6 +62,7 @@ func New(programFiles, programData, windowsDir string) Paths {
 		CADJournal:       join(data, "cad-journal.json"),
 		BaselineCache:    join(data, "baseline.json"),
 		BrowserDir:       join(dataRoot, "browser"),
+		OSState:          join(data, "os-state.json"),
 		EnrollDir:        join(dataRoot, "companion"),
 		Explorer:         join(windowsDir, "explorer.exe"),
 	}

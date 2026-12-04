@@ -53,4 +53,26 @@ describe('helper contracts', () => {
       expect(helperStatusSchema.safeParse(bad).success).toBe(false);
     }
   });
+
+  test('helper status accepts an optional inventory', () => {
+    const admin = { sid: 'S-1-5-21-1-2-3-1001', name: 'student', kind: 'local', enabled: true, builtin: false };
+    const inventory = {
+      admins: [admin],
+      consoleUser: { sid: admin.sid, name: 'student', admin: true },
+      domainJoined: false,
+      edition: 'Professional',
+      build: 19045,
+    };
+    expect(helperStatusSchema.safeParse(status).success).toBe(true);
+    expect(helperStatusSchema.parse({ ...status, inventory }).inventory).toEqual(inventory);
+    expect(helperStatusSchema.safeParse({ ...status, inventory: { ...inventory, consoleUser: null } }).success).toBe(
+      true,
+    );
+    for (const bad of [
+      { ...inventory, admins: [{ ...admin, kind: 'robot' }] },
+      { ...inventory, admins: Array.from({ length: 101 }, () => admin) },
+    ]) {
+      expect(helperStatusSchema.safeParse({ ...status, inventory: bad }).success).toBe(false);
+    }
+  });
 });

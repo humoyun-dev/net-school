@@ -7,34 +7,31 @@ import (
 	"errors"
 	"os"
 
+	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
 	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 )
 
 // newBaselineAgent P2c bazaviy siyosat agentini Windows portlari bilan yig'adi: hub (helper kaliti), helper
-// katalogidagi kesh (Step faqat katalog tekshirilgach chaqiriladi), HKLM brauzer siyosatlari va host manifest'i.
+// katalogidagi kesh va OS holati (Step faqat katalog tekshirilgach chaqiriladi), HKLM brauzer siyosatlari, host
+// manifest'i va OS cheklovlari.
 func newBaselineAgent(p paths, h PolicyHub, warn func(string, ...any)) *PolicyAgent {
 	reg := browser.NewRegistry()
+	// Wallpaper va AppBlock portlari hali yo'q: o'sha qoidalar `unsupported`.
+	engine := osrules.NewEngine(osrules.Deps{
+		LoadState: func() ([]byte, error) { return readOptional(p.osState) },
+		SaveState: func(raw []byte) error { return writeReplace(p.osState, raw) },
+		Log:       warn,
+	})
 	return NewPolicyAgent(PolicyDeps{
 		Fetch: func(ctx context.Context) ([]byte, error) {
 			_, raw, err := h.BaselinePolicyRaw(ctx)
 			return raw, err
 		},
-		Report: h.ReportPolicyReceipt,
-		LoadCache: func() ([]byte, error) {
-			raw, err := os.ReadFile(p.baselineCache)
-			if errors.Is(err, os.ErrNotExist) {
-				return nil, nil
-			}
-			return raw, err
-		},
-		SaveCache: func(raw []byte) error {
-			tmp := p.baselineCache + ".new"
-			if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-				return err
-			}
-			return os.Rename(tmp, p.baselineCache)
-		},
+		Report:    h.ReportPolicyReceipt,
+		LoadCache: func() ([]byte, error) { return readOptional(p.baselineCache) },
+		SaveCache: func(raw []byte) error { return writeReplace(p.baselineCache, raw) },
 		Apply: func(pol hub.BaselinePolicy) ([]string, error) {
 			manifest := ""
 			if pol.Browser.Managed {
@@ -47,6 +44,25 @@ func newBaselineAgent(p paths, h PolicyHub, warn func(string, ...any)) *PolicyAg
 			return browser.Apply(reg, browser.Plan(pol, manifest))
 		},
 		Unmanaged: browser.UnmanagedRunning,
+		OS:        osPort(engine, accounts.NewSystem().Console, warn),
 		Log:       warn,
 	})
+}
+
+// readOptional fayl yo'q bo'lsa (nil, nil).
+func readOptional(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return raw, err
+}
+
+// writeReplace yarim yozilgan fayl qolmasligi uchun vaqtincha fayl orqali yozadi.
+func writeReplace(path string, raw []byte) error {
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
