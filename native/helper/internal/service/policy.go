@@ -33,24 +33,28 @@ type PolicyDeps struct {
 	// Apply rejani qo'llaydi va o'zgargan qoidalarni qaytaradi.
 	Apply     func(p hub.BaselinePolicy) ([]string, error)
 	Unmanaged func(session uint32) ([]string, error)
-	// OS `os.*` qoidalarini qo'llaydi: yoqilganlarining natijasi va qayta yozilgan kalitlar.
-	OS  func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string)
+	// OS `os.*` qoidalarini qo'llaydi: yoqilganlarining natijasi, qayta yozilgan kalitlar va konsol foydalanuvchisi
+	// tekshirilgani (false — aniqlash xatosi, foydalanuvchi hive'iga tegilmagan).
+	OS  func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string, bool)
 	Log func(format string, args ...any)
 }
 
 // osPort osrules.Engine'ni PolicyDeps.OS'ga ulaydi: konsol foydalanuvchisi aniqlanmasa `detect_failed`.
 func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, error),
-	log func(string, ...any)) func(hub.OSRules, Session, bool) (map[string]hub.RuleResult, []string) {
-	return func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string) {
-		if !hasSession {
-			return e.Apply(r, nil, false)
+	log func(string, ...any)) func(hub.OSRules, Session, bool) (map[string]hub.RuleResult, []string, bool) {
+	return func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string, bool) {
+		var user *hub.ConsoleUser
+		if hasSession {
+			u, err := console(s.ID)
+			if err != nil {
+				log("konsol foydalanuvchisi aniqlanmadi: %v", err)
+				rules, repaired := e.DetectFailed(s.UserSID, r, false)
+				return rules, repaired, false
+			}
+			user = &u
 		}
-		user, err := console(s.ID)
-		if err != nil {
-			log("konsol foydalanuvchisi aniqlanmadi: %v", err)
-			return e.DetectFailed(s.UserSID, r, false)
-		}
-		return e.Apply(r, &user, false)
+		rules, repaired := e.Apply(r, user, false)
+		return rules, repaired, true
 	}
 }
 
@@ -72,6 +76,8 @@ type PolicyAgent struct {
 	// oxirgi OS qo'llash: natijasi, qaysi siyosat va qaysi konsol foydalanuvchisi ("" — hech kim) uchun.
 	osRules       map[string]hub.RuleResult
 	osHash, osSID string
+	// osVerified shu siyosat va foydalanuvchi kamida bir marta tekshirib qo'llangan.
+	osVerified bool
 }
 
 func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
@@ -134,11 +140,13 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 		if err == nil {
 			a.appliedHash = a.current.Hash
 		}
-		osRules, osChanged := a.d.OS(a.current.OS, s, hasSession)
-		// Yangi siyosat yoki foydalanuvchidagi birinchi yozuv drift emas.
-		if a.osHash == a.current.Hash && a.osSID == sid {
+		osRules, osChanged, verified := a.d.OS(a.current.OS, s, hasSession)
+		// Yangi siyosat yoki foydalanuvchidagi birinchi yozuv drift emas, aniqlash xatolaridan keyingisi ham.
+		same := a.osHash == a.current.Hash && a.osSID == sid
+		if same && (a.osVerified || !verified) {
 			repaired = append(repaired, osChanged...)
 		}
+		a.osVerified = verified || same && a.osVerified
 		a.osRules, a.osHash, a.osSID = osRules, a.current.Hash, sid
 		if len(repaired) > 0 {
 			a.repaired = repaired

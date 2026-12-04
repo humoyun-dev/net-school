@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,7 +61,7 @@ func (w *policyWorld) agent() *PolicyAgent {
 			return c, nil
 		},
 		Unmanaged: func(uint32) ([]string, error) { return w.unmanaged, nil },
-		OS: func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string) {
+		OS: func(r hub.OSRules, s Session, hasSession bool) (map[string]hub.RuleResult, []string, bool) {
 			sid := ""
 			if hasSession {
 				sid = s.UserSID
@@ -72,7 +73,7 @@ func (w *policyWorld) agent() *PolicyAgent {
 			}
 			c := w.osRepair
 			w.osRepair = nil
-			return rules, c
+			return rules, c, true
 		},
 	})
 }
@@ -214,16 +215,16 @@ func TestOSPortReportsDetectFailure(t *testing.T) {
 		return hub.ConsoleUser{SID: sidA}, consoleErr
 	}, func(string, ...any) {})
 	on := hub.OSRules{StandardUser: true}
-	if rules, _ := port(on, Session{ID: 1}, true); rules["os.standardUser"] != (hub.RuleResult{State: hub.RuleApplied}) {
+	if rules, _, ok := port(on, Session{ID: 1}, true); !ok || rules["os.standardUser"] != (hub.RuleResult{State: hub.RuleApplied}) {
 		t.Fatalf("rules = %+v", rules)
 	}
 	consoleErr = errors.New("token yo'q")
 	want := hub.RuleResult{State: hub.RuleFailed, Code: "detect_failed"}
-	if rules, _ := port(on, Session{ID: 2, UserSID: sidB}, true); rules["os.standardUser"] != want {
+	if rules, _, ok := port(on, Session{ID: 2, UserSID: sidB}, true); ok || rules["os.standardUser"] != want {
 		t.Fatalf("rules = %+v", rules)
 	}
 	// sidB tekshirilmadi: u chiqqach sidA'ning `applied`i qaytmaydi.
-	if rules, _ := port(on, Session{}, false); rules["os.standardUser"] != want {
+	if rules, _, ok := port(on, Session{}, false); !ok || rules["os.standardUser"] != want {
 		t.Fatalf("rules = %+v", rules)
 	}
 }
@@ -251,4 +252,53 @@ func TestPolicyAgentFetchesNewRevisionPromptly(t *testing.T) {
 	if w.fetches != 4 {
 		t.Fatalf("retry yo'q: fetches=%d", w.fetches)
 	}
+}
+
+type changingWallpaper struct{ changed bool }
+
+func (w *changingWallpaper) Lock(string) (bool, error) { return w.changed, nil }
+func (*changingWallpaper) Unlock(string) error         { return nil }
+func (*changingWallpaper) UnlockAll() error            { return nil }
+
+type changingApps struct{ changed bool }
+
+func (a *changingApps) Apply() (hub.RuleResult, bool) {
+	return hub.RuleResult{State: hub.RuleApplied}, a.changed
+}
+func (*changingApps) Suspend() error { return nil }
+func (*changingApps) Restore() error { return nil }
+
+// Aniqlash xatosidan keyingi birinchi qulf drift emas; tekshirilgan foydalanuvchidagi vaqtinchalik xato esa
+// keyingi haqiqiy drift'ni yashirmaydi. Mashina darajasidagi drift xato paytida ham xabar qilinadi.
+func TestOSFirstWriteAfterDetectFailureIsNotDrift(t *testing.T) {
+	wall, apps := &changingWallpaper{}, &changingApps{}
+	var consoleErr error
+	w := &policyWorld{raw: []byte(strings.Replace(string(rawPolicy(1, false, "")),
+		`"blockAppInstall":false,"lockWallpaper":false`, `"blockAppInstall":true,"lockWallpaper":true`, 1))}
+	a := w.agent()
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{Wallpaper: wall, AppBlock: apps}),
+		func(uint32) (hub.ConsoleUser, error) { return hub.ConsoleUser{SID: sidA}, consoleErr }, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1})
+	step := 0
+	run := func(detect error, wallChanged, appsChanged bool, want ...string) {
+		t.Helper()
+		consoleErr, wall.changed, apps.changed = detect, wallChanged, appsChanged
+		n := len(w.receipts)
+		a.Step(context.Background(), time.Duration(step)*PolicyDriftInterval, Session{ID: 1, UserSID: sidA}, true)
+		step++
+		var got []string
+		if len(w.receipts) > n {
+			got = w.receipts[len(w.receipts)-1].Repaired
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%d-qadam: repaired = %v, kutilgan %v", step, got, want)
+		}
+	}
+	lost := errors.New("token yo'q")
+	run(lost, false, true)
+	run(lost, false, true, "os.blockAppInstall")
+	run(nil, true, false) // birinchi qulf
+	run(nil, true, false, "os.lockWallpaper")
+	run(lost, false, false)
+	run(nil, true, false, "os.lockWallpaper")
 }
