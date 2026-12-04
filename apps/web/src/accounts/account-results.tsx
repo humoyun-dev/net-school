@@ -1,13 +1,14 @@
 import { type AccountAction, type AccountTargetStatus, accountActionSchema } from '@netschool/contracts';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { z } from 'zod';
 import { useApi } from '../api/api-context.tsx';
 import { useErrorText, useT } from '../i18n/i18n.tsx';
 import { Notice } from '../layout/toolbar.tsx';
 import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
-import { actionsSchema } from './account-picker.tsx';
 
+const actionsSchema = z.object({ actions: z.array(accountActionSchema) });
 const LIST_REFRESH_MS = 5_000;
 const DETAIL_REFRESH_MS = 2_000;
 const TONE = { pending: 'neutral', done: 'success', failed: 'danger', expired: 'warning' } as const;

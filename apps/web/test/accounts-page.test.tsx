@@ -48,6 +48,7 @@ interface Handlers {
   create?: () => unknown;
   detail?: () => AccountAction;
   actions?: AccountAction[];
+  demoted?: { name: string; devices: number }[];
 }
 
 function wrap(api: Api, me: MeResponse, element: React.ReactNode) {
@@ -71,7 +72,12 @@ function setup(me: MeResponse, h: Handlers = {}) {
       gets.push(path);
       if (path === '/api/v1/sites') return { sites: [{ id: SITE, name: 'Bosh bino' }] };
       if (path.startsWith('/api/v1/account-actions/inventory'))
-        return { accounts: [{ name: 'student', adminOnDevices: 10 }], devicesTotal: 12, devicesReporting: 11 };
+        return {
+          accounts: [{ name: 'student', adminOnDevices: 10 }],
+          devicesTotal: 12,
+          devicesReporting: 11,
+          demoted: h.demoted ?? [],
+        };
       if (path.startsWith('/api/v1/account-actions?')) return { actions: h.actions ?? [] };
       if (path.startsWith('/api/v1/account-actions/')) return h.detail?.() ?? action({ targets: [] });
       throw new Error(`unexpected GET ${path}`);
@@ -112,20 +118,27 @@ describe('accounts page', () => {
     expect((screen.getByRole('button', { name: 'Davom etish' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  test('restore offers only accounts of earlier demote actions and hides admin counts', async () => {
-    const { sent } = setup(orgAdmin, {
-      actions: [
-        action({ id: id(51), accounts: ['Pupil'] }),
-        action({ id: id(52), accounts: ['pupil', 'guest'] }),
-        action({ id: id(53), accounts: ['never'], summary: { pending: 1, done: 0, failed: 1, expired: 0 } }),
-        action({ id: id(54), type: 'restore', accounts: ['other'] }),
+  test('site IT asks for demoted names of own site', async () => {
+    const { gets } = setup(siteIt, { demoted: [{ name: 'pupil', devices: 1 }] });
+    fireEvent.click(await screen.findByLabelText('Adminlikni qaytarish'));
+    expect(await screen.findByLabelText('pupil')).toBeTruthy();
+    expect(gets).not.toContain('/api/v1/account-actions/inventory');
+    expect(gets).toContain(`/api/v1/account-actions/inventory?siteId=${SITE}`);
+  });
+
+  test('restore offers the demoted names from the inventory and hides admin counts', async () => {
+    const { gets, sent } = setup(orgAdmin, {
+      demoted: [
+        { name: 'pupil', devices: 2 },
+        { name: 'guest', devices: 1 },
       ],
     });
     fireEvent.click(await screen.findByLabelText('Adminlikni qaytarish'));
     expect(await screen.findByLabelText('guest')).toBeTruthy();
-    expect(screen.getAllByRole('checkbox', { name: /pupil/i })).toHaveLength(1);
-    expect(screen.queryByLabelText('never')).toBeNull();
-    expect(screen.queryByLabelText('other')).toBeNull();
+    expect(screen.getByLabelText('pupil')).toBeTruthy();
+    expect(screen.queryByLabelText(/^student/)).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(gets).not.toContain('/api/v1/account-actions?limit=100');
     fireEvent.click(screen.getByLabelText('guest'));
     fireEvent.click(screen.getByLabelText('Butun universitet'));
     fireEvent.click(screen.getByRole('button', { name: 'Davom etish' }));
@@ -133,13 +146,15 @@ describe('accounts page', () => {
     expect(sent[0]?.body).toEqual({ type: 'restore', scope: { kind: 'organization' }, accounts: ['guest'] });
     expect(within(dialog).getByText('Oflayn: 2')).toBeTruthy();
     expect(within(dialog).queryByText(/lokal admin/)).toBeNull();
-    expect(within(dialog).queryByText(/Boshqa admin qolmaydigan/)).toBeNull();
+    expect(within(dialog).queryByText(/boshqa yoqilgan lokal admin yo'q/)).toBeNull();
   });
 
   test('preview shows devices without another admin before confirm', async () => {
     const { sent } = setup(orgAdmin);
     const dialog = await openPreview();
-    expect(within(dialog).getByText('Boshqa admin qolmaydigan kompyuterlar: 3')).toBeTruthy();
+    expect(
+      within(dialog).getByText("Inventarga ko'ra boshqa yoqilgan lokal admin yo'q (kompyuter rad etishi kutiladi): 3"),
+    ).toBeTruthy();
     expect(within(dialog).getByText('Qoladigan adminlar: it-admin (7)')).toBeTruthy();
     expect(sent.map((s) => s.path)).toEqual(['/api/v1/account-actions/preview']);
   });

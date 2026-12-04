@@ -1,7 +1,6 @@
 import {
   type AccountActionType,
   type AccountInventory,
-  accountActionSchema,
   accountInventorySchema,
   siteSchema,
 } from '@netschool/contracts';
@@ -13,7 +12,6 @@ import { Field, Select } from '../ui/input.tsx';
 import { ChoiceRow, Section } from '../ui/section.tsx';
 
 const sitesSchema = z.object({ sites: z.array(siteSchema) });
-export const actionsSchema = z.object({ actions: z.array(accountActionSchema) });
 const MAX_ACCOUNTS = 10;
 
 interface Option {
@@ -21,17 +19,7 @@ interface Option {
   adminOnDevices?: number;
 }
 
-// Oldingi o'tkazishlardan (kamida bitta kompyuterda bajarilgan) nomlar, registrsiz.
-function demotedNames(actions: z.infer<typeof actionsSchema>['actions']): Option[] {
-  const found = new Map<string, Option>();
-  for (const a of actions) {
-    if (a.type !== 'demote' || a.summary.done === 0) continue;
-    for (const name of a.accounts) if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(), { name });
-  }
-  return [...found.values()];
-}
-
-// Hisob nomi hech qachon qo'lda yozilmaydi: o'tkazish — inventardan, qaytarish — oldingi o'tkazishlardan.
+// Hisob nomi hech qachon qo'lda yozilmaydi: o'tkazish — admin inventaridan, qaytarish — hub'ning `demoted` ro'yxatidan.
 // Amal turi o'zgarsa ota-komponent `key` bilan qayta mount qiladi (tanlov tozalanadi).
 export function AccountPicker(props: {
   type: AccountActionType;
@@ -52,7 +40,6 @@ export function AccountPicker(props: {
   const { onChange } = props;
 
   useEffect(() => {
-    if (!demote) return;
     const abort = new AbortController();
     api
       .get('/api/v1/sites', sitesSchema, abort.signal)
@@ -62,31 +49,22 @@ export function AccountPicker(props: {
       })
       .catch((err) => !abort.signal.aborted && setError(err));
     return () => abort.abort();
-  }, [api, demote]);
+  }, [api]);
 
   useEffect(() => {
     setOptions(null);
     setCoverage(null);
     setChosen([]);
-    if (demote && site === null) return;
+    if (site === null) return;
     setError(null);
     const abort = new AbortController();
-    const load = demote
-      ? api
-          .get(
-            `/api/v1/account-actions/inventory${site ? `?siteId=${site}` : ''}`,
-            accountInventorySchema,
-            abort.signal,
-          )
-          .then((r) => {
-            setCoverage(r);
-            setOptions(r.accounts);
-          })
-      : // shortcut: faqat oxirgi 100 amal; eskiroq o'tkazishlar kerak bo'lsa hub alohida ro'yxat berishi kerak.
-        api
-          .get('/api/v1/account-actions?limit=100', actionsSchema, abort.signal)
-          .then((r) => setOptions(demotedNames(r.actions)));
-    load.catch((err) => !abort.signal.aborted && setError(err));
+    api
+      .get(`/api/v1/account-actions/inventory${site ? `?siteId=${site}` : ''}`, accountInventorySchema, abort.signal)
+      .then((r) => {
+        setCoverage(demote ? r : null);
+        setOptions(demote ? r.accounts : r.demoted);
+      })
+      .catch((err) => !abort.signal.aborted && setError(err));
     return () => abort.abort();
   }, [api, demote, site]);
 
@@ -96,18 +74,16 @@ export function AccountPicker(props: {
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="sr-only">{t('account.names')}</legend>
-      {demote && (
-        <Field label={t('account.inventorySite')} className="px-3.5">
-          <Select value={site ?? ''} onChange={(e) => setSite(e.target.value)}>
-            {props.orgWide && <option value="">{t('policy.scope.org')}</option>}
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      )}
+      <Field label={t('account.inventorySite')} className="px-3.5">
+        <Select value={site ?? ''} onChange={(e) => setSite(e.target.value)}>
+          {props.orgWide && <option value="">{t('policy.scope.org')}</option>}
+          {sites.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
       <Section
         title={t('account.names')}
         footer={coverage && t('account.coverage', { r: coverage.devicesReporting, t: coverage.devicesTotal })}

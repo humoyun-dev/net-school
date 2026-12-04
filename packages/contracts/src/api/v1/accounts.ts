@@ -57,6 +57,8 @@ export const accountInventorySchema = z.object({
   accounts: z.array(z.object({ name: z.string(), adminOnDevices: count })),
   devicesTotal: count,
   devicesReporting: count,
+  // `restore` uchun: o'tkazish natijasi `done` bo'lgan nomlar va qurilmalar soni (keyingi qaytarishlar ayirilmaydi).
+  demoted: z.array(z.object({ name: z.string(), devices: count })),
 });
 export type AccountInventory = z.infer<typeof accountInventorySchema>;
 

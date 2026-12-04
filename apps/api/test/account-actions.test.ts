@@ -381,10 +381,85 @@ describe('account actions: preview and inventory', () => {
       ],
       devicesTotal: 3,
       devicesReporting: 2,
+      demoted: [],
     });
     const whole = await app.request('GET', INVENTORY, { cookie: admin });
     expect(whole.json).toMatchObject({ devicesTotal: 4, devicesReporting: 3 });
     expect((await app.request('GET', `${INVENTORY}?siteId=nope`, { cookie: admin })).status).toBe(400);
+  });
+});
+
+describe('account actions: demoted names for restore', () => {
+  const both = ['student', 'guest1'];
+  const ok = (account: string, code?: string) => ({ account, outcome: 'done', ...(code ? { code } : {}) });
+  const no = (account: string) => ({ account, outcome: 'failed', code: 'account_not_found' });
+  const report = async (actionId: string, device: Pc, results: unknown[]) =>
+    expect((await asHelper(device, 'PUT', resultPath(actionId), { results })).status).toBe(204);
+  const demotedOf = async (cookie: string, query = '') => {
+    const res = await app.request('GET', `${INVENTORY}${query}`, { cookie });
+    expect(res.status).toBe(200);
+    expect(accountInventorySchema.safeParse(res.json).success).toBe(true);
+    return res.json.demoted;
+  };
+
+  test('a partly failed multi-account demote still offers the demoted names', async () => {
+    const b = await pc(siteId, { hostname: 'pc-02' });
+    const body = { ...demote(devicesScope(a, b)), accounts: both, confirmDeviceCount: 2 };
+    const action = (await create(body)).json;
+    await report(action.id, a, [ok('student', 'relogon_required'), no('guest1')]);
+    await report(action.id, b, [no('student'), ok('guest1')]);
+    expect((await getAction(action.id)).summary).toEqual(counts({ failed: 2 }));
+    // Bir qurilmadagi takroriy o'tkazish qayta sanalmaydi; restore natijalari ro'yxatga kirmaydi.
+    now += 1_000;
+    const again = (await create(demote(devicesScope(a)))).json;
+    await report(again.id, a, [ok('Student')]);
+    now += 1_000;
+    const restore = (await create({ type: 'restore', scope: devicesScope(a), accounts: ['other'] })).json;
+    await report(restore.id, a, [ok('other')]);
+    const demoted = await demotedOf(admin);
+    expect(demoted.map((d: { name: string; devices: number }) => [d.name.toLowerCase(), d.devices])).toEqual([
+      ['guest1', 1],
+      ['student', 1],
+    ]);
+  });
+
+  test('it_support sees names from an organization-wide demote only for own site', async () => {
+    const foreign = await pc(otherSiteId, { hostname: 'pc-b' });
+    const retired = await pc(siteId, { hostname: 'pc-02' });
+    const body = { ...demote({ kind: 'organization' }), accounts: both, confirmDeviceCount: 3 };
+    const action = (await create(body)).json;
+    await report(action.id, a, [ok('student'), no('guest1')]);
+    await report(action.id, foreign, [no('student'), ok('guest1')]);
+    await report(action.id, retired, [ok('student'), ok('guest1')]);
+    await app.db.db
+      .update(devices)
+      .set({ retiredAt: new Date(now) })
+      .where(eq(devices.id, retired.id));
+    expect(await demotedOf(it, `?siteId=${siteId}`)).toEqual([{ name: 'student', devices: 1 }]);
+    expect(await demotedOf(admin, `?siteId=${otherSiteId}`)).toEqual([{ name: 'guest1', devices: 1 }]);
+    expect(await demotedOf(admin)).toEqual([
+      { name: 'guest1', devices: 1 },
+      { name: 'student', devices: 1 },
+    ]);
+    expect((await app.request('GET', `${INVENTORY}?siteId=${otherSiteId}`, { cookie: it })).status).toBe(403);
+  });
+
+  test('already_standard is not offered for restore', async () => {
+    const action = (await create({ ...demote(devicesScope(a)), accounts: both })).json;
+    await report(action.id, a, [ok('student', 'already_standard'), ok('guest1')]);
+    expect(await demotedOf(admin)).toEqual([{ name: 'guest1', devices: 1 }]);
+  });
+
+  test('another organization results never appear', async () => {
+    const other = await seedOrg(app.db.db, 'Maktab 2');
+    await seedUser(app.db.db, other.orgId, 'admin2', [{ role: 'school_admin', siteId: null }]);
+    const stranger = await loginAs(app, 'admin2');
+    const alien = await pc(other.siteId, { org: other.orgId });
+    const action = (await create(demote(devicesScope(alien)), stranger)).json;
+    await report(action.id, alien, [ok('student')]);
+    expect(await demotedOf(stranger)).toEqual([{ name: 'student', devices: 1 }]);
+    expect(await demotedOf(admin)).toEqual([]);
+    expect(await demotedOf(it, `?siteId=${siteId}`)).toEqual([]);
   });
 });
 

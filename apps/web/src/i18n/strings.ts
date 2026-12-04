@@ -229,7 +229,8 @@ export const uz = {
   'account.confirm.title': 'Tasdiqlang: {type}',
   'account.confirm.accounts': 'Hisoblar: {names}',
   'account.confirm.adminDevices': "Shu hisob lokal admin bo'lgan kompyuterlar: {n}",
-  'account.confirm.noOtherAdmin': 'Boshqa admin qolmaydigan kompyuterlar: {n}',
+  'account.confirm.noOtherAdmin':
+    "Inventarga ko'ra boshqa yoqilgan lokal admin yo'q (kompyuter rad etishi kutiladi): {n}",
   'account.confirm.remaining': 'Qoladigan adminlar: {names}',
   'account.confirm.offline': 'Oflayn: {n}',
   'account.confirm.noInventory': 'Inventar yubormagan: {n}',
@@ -495,7 +496,8 @@ const ru: Strings = {
   'account.confirm.title': 'Подтвердите: {type}',
   'account.confirm.accounts': 'Учётные записи: {names}',
   'account.confirm.adminDevices': 'Компьютеры, где это локальный администратор: {n}',
-  'account.confirm.noOtherAdmin': 'Компьютеры без другого администратора: {n}',
+  'account.confirm.noOtherAdmin':
+    'По инвентарю нет другого включённого локального администратора (ожидается отказ компьютера): {n}',
   'account.confirm.remaining': 'Останутся администраторами: {names}',
   'account.confirm.offline': 'Не в сети: {n}',
   'account.confirm.noInventory': 'Без инвентаря: {n}',
@@ -758,7 +760,8 @@ const en: Strings = {
   'account.confirm.title': 'Confirm: {type}',
   'account.confirm.accounts': 'Accounts: {names}',
   'account.confirm.adminDevices': 'Computers where it is a local administrator: {n}',
-  'account.confirm.noOtherAdmin': 'Computers left without another administrator: {n}',
+  'account.confirm.noOtherAdmin':
+    'No other enabled local admin per inventory (the computer is expected to refuse): {n}',
   'account.confirm.remaining': 'Remaining administrators: {names}',
   'account.confirm.offline': 'Offline: {n}',
   'account.confirm.noInventory': 'No inventory: {n}',
