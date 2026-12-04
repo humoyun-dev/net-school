@@ -193,7 +193,8 @@ export const uz = {
   'policy.incognito': "Incognito/InPrivate rejimini o'chirish",
   'policy.devTools': "Dasturchi asboblarini o'chirish",
   'policy.os': 'OS cheklovlari',
-  'policy.osHint': "P2h'da qo'llanadi; hozircha kompyuterlar \"qo'llab-quvvatlanmaydi\" deb javob beradi",
+  'policy.osHint':
+    "Standart foydalanuvchi tekshiruvi va oboi qulfi Windows'da qo'llanadi; dastur o'rnatish taqiqi hali qo'llanmaydi (kompyuterlar \"qo'llab-quvvatlanmaydi\" deb javob beradi)",
   'policy.os.standardUser': 'Talaba standart foydalanuvchi',
   'policy.os.blockAppInstall': "Dastur o'rnatish va o'chirishni taqiqlash",
   'policy.os.lockWallpaper': 'Oboi va desktopni qulflash',
@@ -460,7 +461,8 @@ const ru: Strings = {
   'policy.incognito': 'Отключить режим инкогнито/InPrivate',
   'policy.devTools': 'Отключить инструменты разработчика',
   'policy.os': 'Ограничения ОС',
-  'policy.osHint': 'Применяется в P2h; пока компьютеры отвечают «не поддерживается»',
+  'policy.osHint':
+    'Проверка обычного пользователя и блокировка обоев применяются на Windows; запрет установки программ пока не применяется (компьютеры отвечают «не поддерживается»)',
   'policy.os.standardUser': 'Студент — обычный пользователь',
   'policy.os.blockAppInstall': 'Запретить установку и удаление программ',
   'policy.os.lockWallpaper': 'Заблокировать обои и рабочий стол',
@@ -724,7 +726,8 @@ const en: Strings = {
   'policy.incognito': 'Disable incognito/InPrivate mode',
   'policy.devTools': 'Disable developer tools',
   'policy.os': 'OS restrictions',
-  'policy.osHint': 'Applied in P2h; for now computers report "unsupported"',
+  'policy.osHint':
+    'The standard-user check and wallpaper lock apply on Windows; blocking app installs is not enforced yet (computers report "unsupported")',
   'policy.os.standardUser': 'Students are standard users',
   'policy.os.blockAppInstall': 'Block installing and removing apps',
   'policy.os.lockWallpaper': 'Lock wallpaper and desktop',
