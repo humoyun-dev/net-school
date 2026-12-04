@@ -1,6 +1,7 @@
 import { tick } from '@netschool/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { sites } from '../../apps/api/src/db/schema.ts';
+import { makeDeviceKey, seedDevice } from '../../apps/api/test/support/device.ts';
 import { seedUser } from '../../apps/api/test/support/seed.ts';
 import { type ApiInstance, newKey, type SeededLesson, startApi } from '../contracts/harness/api.ts';
 import { type MeshCentralInstance, startMeshCentral } from '../contracts/harness/meshcentral.ts';
@@ -15,6 +16,9 @@ let spy: MeshSpy;
 let orgAdmin: string;
 let first: SeededLesson;
 let second: SeededLesson;
+// Boshqa bino: bog'lanmagan bitta qurilma (bino ko'lami butun universitetdan farq qilishi uchun) va uning IT xodimi.
+let farSiteId: string;
+let farDevice: string;
 
 beforeAll(async () => {
   spy = spyOnMesh();
@@ -24,6 +28,10 @@ beforeAll(async () => {
   orgAdmin = await api.login('orgadmin');
   first = await api.seedLessonWithBoundDevice();
   second = await api.seedLessonWithBoundDevice();
+  const [other] = await api.db.db.insert(sites).values({ organizationId: api.orgId, name: 'Bino B' }).returning();
+  if (!other) throw new Error('seed site');
+  farSiteId = other.id;
+  farDevice = await seedDevice(api.db.db, api.orgId, farSiteId, makeDeviceKey().publicKey, { hostname: 'pc-far' });
 });
 afterAll(async () => {
   await api?.close();
@@ -72,9 +80,11 @@ const preview = async (scope: Scope) =>
 describe('central power management acceptance', () => {
   test('org admin shuts down the whole organization and sees each device', async () => {
     const scope = { kind: 'organization' };
-    expect(await preview(scope)).toEqual({ deviceCount: 2, unbound: 0, agentOnline: 2, agentOffline: 0 });
+    expect(await preview(scope)).toEqual({ deviceCount: 3, unbound: 1, agentOnline: 2, agentOffline: 0 });
     const from = spy.requests.length;
-    const id = await started({ type: 'shutdown', scope, confirmDeviceCount: 2 });
+    const id = await started({ type: 'shutdown', scope, confirmDeviceCount: 3 });
+    await outcome(id, farDevice, 'failed');
+    expect((await targetOf(id, farDevice))?.reason).toBe('unbound');
     await outcome(id, first.deviceId, 'sent');
     await outcome(id, second.deviceId, 'sent');
     expect(powerRequests(first.meshNodeId, from)).toHaveLength(1);
@@ -89,16 +99,26 @@ describe('central power management acceptance', () => {
   test('building and room scopes reach exactly their devices', async () => {
     const building = { kind: 'sites', siteIds: [api.siteId] };
     expect((await preview(building)).deviceCount).toBe(2);
+    let from = spy.requests.length;
     const wide = await started({ type: 'shutdown', scope: building, confirmDeviceCount: 2 });
     expect((await action(wide)).targets.map((t: Target) => t.deviceId).sort()).toEqual(
       [first.deviceId, second.deviceId].sort(),
     );
+    await outcome(wide, first.deviceId, 'sent');
+    await outcome(wide, second.deviceId, 'sent');
+    expect(powerRequests(first.meshNodeId, from)).toHaveLength(1);
+    expect(powerRequests(second.meshNodeId, from)).toHaveLength(1);
     await finish(wide);
 
     const room = { kind: 'rooms', roomIds: [first.roomId] };
     expect((await preview(room)).deviceCount).toBe(1);
+    from = spy.requests.length;
     const narrow = await started({ type: 'shutdown', scope: room });
     expect((await action(narrow)).targets.map((t: Target) => t.deviceId)).toEqual([first.deviceId]);
+    await outcome(narrow, first.deviceId, 'sent');
+    await tick(2_000);
+    expect(powerRequests(first.meshNodeId, from)).toHaveLength(1);
+    expect(powerRequests(second.meshNodeId, from)).toEqual([]);
     await finish(narrow);
   });
 
@@ -137,9 +157,7 @@ describe('central power management acceptance', () => {
   });
 
   test("a teacher and another building's IT support are denied", async () => {
-    const [other] = await api.db.db.insert(sites).values({ organizationId: api.orgId, name: 'Bino B' }).returning();
-    if (!other) throw new Error('seed site');
-    await seedUser(api.db.db, api.orgId, 'farit', [{ role: 'it_support', siteId: other.id }]);
+    await seedUser(api.db.db, api.orgId, 'farit', [{ role: 'it_support', siteId: farSiteId }]);
     const from = spy.requests.length;
     const scopes: Scope[] = [{ kind: 'organization' }, { kind: 'rooms', roomIds: [first.roomId] }];
     for (const cookie of [await api.login('teacher1'), await api.login('farit')]) {
