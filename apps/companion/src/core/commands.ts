@@ -63,13 +63,18 @@ export class CommandProcessor {
       const diff = BigInt(a.sequence) - BigInt(b.sequence);
       return diff < 0n ? -1 : diff > 0n ? 1 : 0;
     });
-    for (const command of commands) {
+    // Shu paketdagi keyingi unlock bekor qilgan lock qo'llanmaydi: aks holda ular orasidagi receipt'lar davomida eskirgan
+    // lock ekranga chiqardi (qayta ulanishda buyruqlar birinchi heartbeat'dan oldin kelishi mumkin).
+    const lastUnlock = commands.findLastIndex(
+      (c) => c.type === 'overlay.unlock' && unlockPayload.safeParse(c.payload).success,
+    );
+    for (const [index, command] of commands.entries()) {
       if (signal?.aborted) return;
-      await this.#handle(command, signal);
+      await this.#handle(command, index < lastUnlock, signal);
     }
   }
 
-  async #handle(command: Command, signal?: AbortSignal): Promise<void> {
+  async #handle(command: Command, unlockedLater: boolean, signal?: AbortSignal): Promise<void> {
     const stored = this.#cache.outcomeOf(command.commandId);
     if (stored) {
       await this.#send(command.commandId, receiptOf(stored), signal);
@@ -77,12 +82,12 @@ export class CommandProcessor {
     }
     // Ack avval: hub qabul qilmasa (masalan bekor qilingan) buyruq bajarilmaydi.
     if ((await this.#send(command.commandId, { status: 'acknowledged' }, signal)) === 'refused') return;
-    const outcome = this.#execute(command);
+    const outcome = this.#execute(command, unlockedLater);
     this.#cache.recordOutcome(command.commandId, outcome, this.#now());
     await this.#send(command.commandId, receiptOf(outcome), signal);
   }
 
-  #execute(command: Command): CommandOutcome {
+  #execute(command: Command, unlockedLater: boolean): CommandOutcome {
     try {
       switch (command.type) {
         case 'message.show': {
@@ -94,7 +99,8 @@ export class CommandProcessor {
         case 'overlay.lock': {
           const payload = lockPayload.safeParse(command.payload);
           if (!payload.success) return ERROR;
-          this.#applyOverlay(command, payload.data.message);
+          // Eskirgan overlay buyrug'i ham `succeeded` (qurilma yangiroq holatga o'tadi).
+          if (!unlockedLater) this.#applyOverlay(command, payload.data.message);
           return { status: 'succeeded' };
         }
         case 'overlay.unlock': {

@@ -47,7 +47,8 @@ function setup(failures: { path: RegExp; times: number; error: HubError }[] = []
   };
   const cache = StateCache.open(':memory:');
   const clock = createClock({ perfNowMs: () => 0, uptimeSeconds: () => 5_000, wallMs: () => 1_800_000_000_000 });
-  const overlay = new OverlayController(clock, cache, () => {});
+  const changes: boolean[] = [];
+  const overlay = new OverlayController(clock, cache, (view) => changes.push(view.locked));
   const messages: string[] = [];
   const processor = new CommandProcessor({
     hub,
@@ -57,7 +58,7 @@ function setup(failures: { path: RegExp; times: number; error: HubError }[] = []
     now: () => 1_800_000_000_000,
     retryDelayMs: 1,
   });
-  return { processor, receipts, attempts, overlay, cache, messages };
+  return { processor, receipts, attempts, overlay, changes, cache, messages };
 }
 
 const statusesOf = (receipts: Receipt[], id: string) =>
@@ -73,6 +74,23 @@ describe('command processor', () => {
     expect(t.messages).toEqual(['Daftarlarni oching']);
     expect(statusesOf(t.receipts, cmd.commandId)).toEqual(['acknowledged', 'succeeded']);
     expect(t.cache.outcomeOf(cmd.commandId)).toEqual({ status: 'succeeded' });
+  });
+
+  // Qayta ulanishda hub eski lock'ni ham, uni bekor qilgan unlock'ni ham bir paketda beradi.
+  test('a lock cancelled by a later unlock in the same batch never shows', async () => {
+    const t = setup();
+    const lock = command('overlay.lock', '9', { message: 'eski' });
+    const unlock = command('overlay.unlock', '10');
+    await t.processor.handleBatch([unlock, lock]);
+    expect(t.changes).not.toContain(true);
+    expect(statusesOf(t.receipts, lock.commandId)).toEqual(['acknowledged', 'succeeded']);
+    expect(statusesOf(t.receipts, unlock.commandId)).toEqual(['acknowledged', 'succeeded']);
+  });
+
+  test('a lock issued after the unlock in the same batch still locks', async () => {
+    const t = setup();
+    await t.processor.handleBatch([command('overlay.unlock', '9'), command('overlay.lock', '10')]);
+    expect(t.overlay.view().locked).toBe(true);
   });
 
   test('a redelivered command is not executed twice', async () => {
