@@ -278,6 +278,25 @@ importers:
         specifier: workspace:*
         version: link:../../packages/test-support
 
+  tests/e2e:
+    dependencies:
+      '@netschool/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@netschool/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@netschool/meshcentral-adapter':
+        specifier: workspace:*
+        version: link:../../packages/meshcentral-adapter
+      '@netschool/session-gateway':
+        specifier: workspace:*
+        version: link:../../packages/session-gateway
+    devDependencies:
+      '@netschool/test-support':
+        specifier: workspace:*
+        version: link:../../packages/test-support
+
 packages:
 
   '@asamuzakjp/css-color@7.1.9':

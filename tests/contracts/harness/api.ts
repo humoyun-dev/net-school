@@ -46,8 +46,14 @@ export interface ApiInstance {
   gatewayOrigin: string;
   ca: string; // API va gateway TLS sertifikati (brauzer o'rni shu CA'ga ishonadi)
   db: TestDb;
+  orgId: string;
+  siteId: string; // teacher1 va admin1 shu binoda, MeshCentral default domain'i
   request(method: string, path: string, init?: { cookie?: string; body?: unknown; key?: string }): Promise<ApiReply>;
-  login(username: 'teacher1' | 'admin1'): Promise<string>;
+  // `seedUser` bilan yaratilgan istalgan foydalanuvchi (parol: PASSWORD).
+  login(username: string): Promise<string>;
+  // MeshCentral'da agentsiz node; "agent online" deb ko'rsatiladi. meshNodeId qaytaradi.
+  addMeshNode(name: string): Promise<string>;
+  setAgentOnline(meshNodeId: string, online: boolean): void;
   // Yangi xona, unda bog'langan qurilma (MeshCentral'da agentsiz node) va teacher1 boshlagan dars.
   seedLessonWithBoundDevice(): Promise<SeededLesson>;
   browser(): Browser;
@@ -56,6 +62,10 @@ export interface ApiInstance {
   // Yiqilish o'rnida: app revoke qilmasdan yopiladi, `whileDown` bajariladi, keyin shu DB, MeshCentral va portlar
   // bilan yangi app ishga tushadi (reconciliation'ning DB qismi app.listen ichida tugaydi).
   restart(whileDown?: () => Promise<void>): Promise<void>;
+  // `restart`ning ikki yarmi. Agent ulanishlari ochiq bo'lsa `halt` va'dasi ular to'xtaguncha tugamaydi (hub esa
+  // yangi so'rovlarga javob bermaydi).
+  halt(): Promise<void>;
+  relaunch(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -172,13 +182,32 @@ export async function startApi(mc: MeshCentralInstance): Promise<ApiInstance> {
   let seq = 0;
   const principals = new MeshCentralPrincipals(admin);
 
+  const addMeshNode = async (name: string): Promise<string> => {
+    await admin.request('addlocaldevice', { meshid, devicename: name, hostname: `${name}.lan`, type: 4 });
+    const node = (await inventory.listDevices(siteId)).find((d) => d.name === name);
+    if (!node) throw new Error(`${name} not found in MeshCentral`);
+    online.add(node.upstream.meshNodeId);
+    return node.upstream.meshNodeId;
+  };
+  const stop = () => halt(running);
+  const relaunch = async () => {
+    running = await launch();
+  };
+
   return {
     baseUrl,
     gatewayOrigin,
     ca: tls.cert,
     db,
+    orgId,
+    siteId,
     request,
     login,
+    addMeshNode,
+    setAgentOnline(meshNodeId, up) {
+      if (up) online.add(meshNodeId);
+      else online.delete(meshNodeId);
+    },
     async seedLessonWithBoundDevice() {
       const n = ++seq;
       const roomId = await seedRoom(db.db, orgId, siteId, `room-${n}`);
@@ -187,13 +216,8 @@ export async function startApi(mc: MeshCentralInstance): Promise<ApiInstance> {
         roomId,
         hostname: `pc-${n}`,
       });
-      const name = `pc-${n}`;
-      await admin.request('addlocaldevice', { meshid, devicename: name, hostname: `${name}.lan`, type: 4 });
-      const node = (await inventory.listDevices(siteId)).find((d) => d.name === name);
-      if (!node) throw new Error(`${name} not found in MeshCentral`);
-      const { meshNodeId } = node.upstream;
+      const meshNodeId = await addMeshNode(`pc-${n}`);
       await seedBinding(db.db, { orgId, siteId, deviceId, meshDomainId: MESH_DOMAIN_ID, meshNodeId, boundBy: adminId });
-      online.add(meshNodeId);
       const teacher = await login('teacher1');
       const lesson = await request('POST', `/api/v1/rooms/${roomId}/lessons`, {
         cookie: teacher,
@@ -208,10 +232,12 @@ export async function startApi(mc: MeshCentralInstance): Promise<ApiInstance> {
       return (await principals.listSessionPrincipals()).map((p) => p.sessionId);
     },
     async restart(whileDown) {
-      await halt(running);
+      await stop();
       await whileDown?.();
-      running = await launch();
+      await relaunch();
     },
+    halt: stop,
+    relaunch,
     async close() {
       await halt(running);
       await admin.close();

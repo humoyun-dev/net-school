@@ -35,6 +35,16 @@ export default defineConfig({
         },
       },
       {
+        // Spec §15.1 qabul mezonlari: real MeshCentral + hub + Companion yadrosi (`pnpm test:e2e`).
+        test: {
+          name: 'e2e',
+          include: ['tests/e2e/**/*.e2e.ts'],
+          testTimeout: 90_000,
+          hookTimeout: 180_000,
+          fileParallelism: false,
+        },
+      },
+      {
         test: {
           name: 'contract',
           include: ['tests/contracts/**/*.test.ts'],

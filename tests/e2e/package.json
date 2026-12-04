@@ -1,0 +1,15 @@
+{
+  "name": "@netschool/e2e-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netschool/contracts": "workspace:*",
+    "@netschool/domain": "workspace:*",
+    "@netschool/meshcentral-adapter": "workspace:*",
+    "@netschool/session-gateway": "workspace:*"
+  },
+  "devDependencies": {
+    "@netschool/test-support": "workspace:*"
+  }
+}

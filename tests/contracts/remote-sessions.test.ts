@@ -1,11 +1,9 @@
-import type { IncomingMessage } from 'node:http';
 import { tick } from '@netschool/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type WebSocket from 'ws';
 import { remoteSessions } from '../../apps/api/src/db/schema.ts';
 import { type ApiInstance, newKey, type SeededLesson, startApi } from './harness/api.ts';
-import type { Browser } from './harness/gateway.ts';
 import { type MeshCentralInstance, startMeshCentral } from './harness/meshcentral.ts';
+import { attachViewer, closeBy, waitFor } from './harness/viewer.ts';
 
 // Revoke chegarasi (global constraints): yopilish commit'idan keyin soketlar va principal ≤ 2 s.
 const REVOKE_BUDGET_MS = 2_000;
@@ -27,61 +25,6 @@ afterAll(async () => {
 
 const openSession = (cookie: string, lessonId: string, body: { deviceId: string; mode: 'view' | 'control' }) =>
   api.request('POST', `/api/v1/lessons/${lessonId}/remote-sessions`, { cookie, body, key: newKey() });
-
-interface Viewer {
-  browser: Browser;
-  control: WebSocket;
-  frames: string[];
-}
-
-// Brauzer yo'li: ticket → redeem (303) → kirish sahifasi → gateway orqali control.ashx, MeshCentral serverinfo'si bilan.
-async function attachViewer(cookie: string, sessionId: string): Promise<Viewer> {
-  const issued = await api.request('POST', `/api/v1/remote-sessions/${sessionId}/ticket`, { cookie });
-  expect(issued.status).toBe(200);
-  const url = new URL(issued.json.url);
-  expect(url.origin).toBe(api.gatewayOrigin);
-  expect(url.pathname).toBe('/rs/redeem');
-  const browser = api.browser();
-  const redeemed = await browser.redeem(url.searchParams.get('ticket') ?? '');
-  expect(redeemed.status).toBe(303);
-  const entry = await browser.get(String(redeemed.headers.location));
-  expect(entry.status).toBe(200);
-
-  const control = browser.socket('/control.ashx');
-  const frames: string[] = [];
-  control.on('message', (data) => frames.push(data.toString()));
-  control.on('error', () => {});
-  await new Promise<void>((resolve, reject) => {
-    control.once('open', () => resolve());
-    control.once('error', reject);
-    control.once('unexpected-response', (_req, res: IncomingMessage) => reject(new Error(`upgrade ${res.statusCode}`)));
-  });
-  await waitFor(() => frames.some((f) => f.includes('"serverinfo"')), 8_000, 'serverinfo through the gateway');
-  return { browser, control, frames };
-}
-
-async function waitFor(check: () => boolean | Promise<boolean>, ms: number, what: string): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`${what}: not within ${ms} ms`);
-    await tick(25);
-  }
-}
-
-// Soket yopilgan payt; `deadline`gacha yopilmasa undefined. Tinglovchi yopishdan OLDIN o'rnatiladi.
-function closeBy(ws: WebSocket, deadline: () => number): Promise<{ code: number; at: number } | undefined> {
-  return new Promise((resolve) => {
-    let timer: NodeJS.Timeout | undefined;
-    const watch = () => {
-      timer = setTimeout(() => (Date.now() > deadline() ? resolve(undefined) : watch()), 25);
-    };
-    watch();
-    ws.once('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, at: Date.now() });
-    });
-  });
-}
 
 // Principal yo'qligi kuzatilgan payt — ro'yxat javobi kelgan vaqt (konservativ); `deadline`dan keyin xato.
 async function principalGoneAt(id: string, deadline: number): Promise<number> {
@@ -112,7 +55,7 @@ describe('remote sessions through the API against pinned MeshCentral', () => {
     // MeshCentral'da shu sessiyaning principal'i: ns-sess-<id>.
     expect(await api.principalSessionIds()).toContain(id);
 
-    const viewer = await attachViewer(teacher, id);
+    const viewer = await attachViewer(api, teacher, id);
     expect(viewer.control.readyState).toBe(viewer.control.OPEN);
 
     let deadline = Number.POSITIVE_INFINITY;
@@ -129,7 +72,7 @@ describe('remote sessions through the API against pinned MeshCentral', () => {
     const lesson = await api.seedLessonWithBoundDevice();
     const teacher = await api.login('teacher1');
     const id = await openControl(lesson, teacher);
-    const viewer = await attachViewer(teacher, id);
+    const viewer = await attachViewer(api, teacher, id);
     // 2 s chegarasi `POST …/end` javobidan boshlanadi; yopilish undan oldin bo'lishi ham mumkin.
     let deadline = Number.POSITIVE_INFINITY;
     const closed = closeBy(viewer.control, () => deadline);
