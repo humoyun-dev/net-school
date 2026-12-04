@@ -6,7 +6,8 @@ $ErrorActionPreference = "Stop"
 $statePath = Join-Path $PSScriptRoot "state.json"
 # state.json yo'q: apply.ps1 hech narsa o'zgartirmagan, demak mavjud siyosat bizniki emas va unga tegilmaydi.
 if (-not (Test-Path $statePath)) { Write-Host "state.json yo'q: qaytaradigan narsa yo'q, hech narsa o'zgartirilmadi."; exit 0 }
-$state = Get-Content $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
+# state.json faqat xizmat sozlamasi uchun o'qiladi va siyosat tozalangandan KEYIN: bo'sh yoki buzuq bo'lsa ham
+# siyosat baribir tozalanadi.
 
 $clearPath = Join-Path $PSScriptRoot "clear.xml"
 Set-Content -Path $clearPath -Encoding UTF8 -Value @"
@@ -34,6 +35,13 @@ catch {
 $local = [xml]((Get-AppLockerPolicy -Local -Xml) -join "`n")
 if (@($local.SelectNodes("//RuleCollection/*") | Where-Object { $_.LocalName -like "*Rule" }).Count -gt 0) {
     Write-Host "XATO: lokal siyosatda qoidalar qoldi. Xizmat sozlamasiga tegilmadi, state.json saqlandi. Qayta ishga tushiring." -ForegroundColor Red
+    exit 1
+}
+
+$state = $null
+try { $state = Get-Content $statePath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Write-Warning "state.json o'qilmadi: $($_.Exception.Message)" }
+if ($null -eq $state -or [string]::IsNullOrWhiteSpace([string]$state.appIdStartType)) {
+    Write-Host "XATO: state.json bo'sh yoki buzuq. Siyosat tozalandi, AppIDSvc sozlamasi qaytarilmadi: 1-qadamdagi 'sc.exe qc appidsvc' natijasi bo'yicha qo'lda 'sc.exe config appidsvc start= <avvalgi>' bajaring, keyin state.json'ni o'chiring." -ForegroundColor Red
     exit 1
 }
 

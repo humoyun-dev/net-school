@@ -51,7 +51,7 @@ Hammasi **Windows PowerShell 5.1**da (`powershell.exe`, `pwsh` emas). Pro va Hom
 4. **O'quvchi**ga qayting: kuzatuv oynasidagi `bloklandi` vaqti − "Siyosat yozildi" vaqti = qo'llashdan blokgacha. Keyin ikkinchi oynada (`-Watch`siz) `verify.ps1`, so'ng qo'lda qatorlar (5–11).
 5. **Admin:** `powershell -ExecutionPolicy Bypass -File .\restore.ps1`. "Siyosat tozalandi" vaqtini yozing. Enter so'ralganda o'quvchiga o'ting, kuzatuvda `ishga tushdi` chiqqanini ko'ring (kompyuter qayta yuklanmaydi), qaytib Enter bosing.
 6. **O'quvchi:** `verify.ps1` yana bir marta. Keyin reboot va yana bir marta.
-7. Tozalash: `%ProgramFiles%\NetSchool-spike`dagi `*.xml` va `state.restored.json`ni dalil sifatida nusxalang, so'ng papkani va o'quvchining `Downloads\ns-spike-watch.exe` (hamda qolgan bo'lsa `ns-spike-whoami.exe`) faylini o'chiring.
+7. Tozalash: `%ProgramFiles%\NetSchool-spike`dagi `*.xml`, `state.restored.json` va `writable-windir.txt`ni (18-qator dalili) nusxalang, so'ng papkani va o'quvchining `Downloads\ns-spike-watch.exe` (hamda qolgan bo'lsa `ns-spike-whoami.exe`) faylini o'chiring.
 
 AppLocker jurnali (admin):
 
