@@ -284,6 +284,36 @@ func TestPolicyReceiptWaitsForConsoleCheck(t *testing.T) {
 	}
 }
 
+// Yangi revision: konsol tekshiruvi worker'da ekan siyosat qo'llanmagan, demak uning receipt'i (`applied`) ham
+// yuborilmaydi.
+func TestNewRevisionIsNotReportedBeforeItIsApplied(t *testing.T) {
+	w := &policyWorld{raw: rawPolicy(1, true, chromeID)}
+	a := w.agent()
+	worker := NewWorker()
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
+		return hub.ConsoleUser{SID: sidA}, nil
+	}, worker, func(string, ...any) {})
+	s := Session{ID: 1, UserSID: sidA}
+	a.Hint(&hub.Revision{Org: 1})
+	a.Step(context.Background(), 0, s, true, true)
+	worker.settle()
+	a.Step(context.Background(), 0, s, true, true)
+	if w.applies != 1 || len(w.receipts) != 1 {
+		t.Fatalf("applies=%d receipts=%d", w.applies, len(w.receipts))
+	}
+	w.raw = rawPolicy(2, true, chromeID)
+	a.Hint(&hub.Revision{Org: 2})
+	a.Step(context.Background(), time.Second, s, true, true)
+	if w.applies != 1 || len(w.receipts) != 1 {
+		t.Fatalf("qo'llanmagan revision yuborildi: applies=%d receipt=%+v", w.applies, w.receipts[len(w.receipts)-1])
+	}
+	worker.settle()
+	a.Step(context.Background(), time.Second, s, true, true)
+	if r := w.receipts[len(w.receipts)-1]; w.applies != 2 || r.Revision != (hub.Revision{Org: 2}) {
+		t.Fatalf("applies=%d receipt=%+v", w.applies, r)
+	}
+}
+
 // Faol sessiya hali aniqlanmagan: "hech kim kirmagan" deyilmaydi, OS qoidalari detect_failed, konsol so'ralmaydi.
 func TestUnknownSessionIsDetectFailed(t *testing.T) {
 	calls := 0

@@ -167,8 +167,9 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 	if now >= a.nextApply {
 		a.apply(now, s, hasSession, known, sid)
 	}
-	// Yangi foydalanuvchi hali tekshirilmagan: os.* natijasi oldingisiniki, receipt yuborilmaydi.
-	if sid != a.osSID {
+	// Qo'llash navbati keldi-yu konsol tekshiruvi hali worker'da (yangi foydalanuvchi yoki yangi revision):
+	// qo'llanmagan siyosat yoki boshqa foydalanuvchining natijasi `applied` deb yuborilmaydi.
+	if now >= a.nextApply {
 		return
 	}
 	a.report(ctx, now, s, hasSession)
