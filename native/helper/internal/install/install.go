@@ -133,8 +133,8 @@ type HelperKeyResult struct {
 
 // purgeHelperData uninstall oxirida helper katalogini o'chiradi. O'tkazilgan hisoblar bo'lsa ularni chiqaradi va
 // faqat jurnalini qoldiradi (kalit va boshqa hamma narsa o'chadi): hisoblar o'zi qaytarilmaydi, qayta
-// o'rnatilgach `restore` ishlaydi. O'qilmagan jurnal ham saqlanadi. restored false (siyosat yoki Ctrl+Alt+Del
-// qaytmadi) — hech narsa o'chirilmaydi.
+// o'rnatilgach `restore` ishlaydi. O'qilmagan jurnal ham saqlanadi. restored false (xizmat to'xtamadi yoki siyosat
+// yoki Ctrl+Alt+Del qaytmadi) — hech narsa o'chirilmaydi.
 func purgeHelperData(dir, journal string, restored bool, remove func(string) error, out io.Writer) error {
 	j, err := accounts.OpenJournal(journal)
 	keep := err != nil

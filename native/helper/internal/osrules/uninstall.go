@@ -14,7 +14,8 @@ import (
 type Hives interface {
 	// Loaded `HKU\<sid>` hozir yuklanganmi.
 	Loaded(sid string) (bool, error)
-	// Profile sid'ning NTUSER.DAT yo'li; ok false — profil yo'q (ProfileList yozuvi yoki fayl o'chirilgan).
+	// Profile sid'ning NTUSER.DAT yo'li; ok false — profil yo'q (ProfileList kaliti ham, `<SID>.bak` ham yo'q).
+	// Noaniqlik (`.bak`, NTUSER.DAT yo'q yoki tarmoq yo'li yetmadi) xato: jurnal qoladi.
 	Profile(sid string) (path string, ok bool, err error)
 	// Load faylni `HKU\<sid>`ga yuklaydi; unload uni tushiradi.
 	Load(sid, path string) (unload func() error, err error)

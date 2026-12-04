@@ -461,8 +461,9 @@ func removeRunValue() error {
 }
 
 // Uninstall xizmatni to'xtatadi va o'chiradi. Xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi; jurnal
-// qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa helper
-// ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat bilan qolmasin.
+// qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa yoki xizmat
+// to'xtamasa helper ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat
+// bilan qolmasin.
 // O'tkazilgan hisoblar qaytarilmaydi: ularning jurnali qoladi (purgeHelperData).
 // Companion enrollment'i (`%ProgramData%\NetSchool\companion`) tegilmaydi. Paket katalogidan ishga tushiriladi.
 func Uninstall(out io.Writer) error {
@@ -484,10 +485,14 @@ func Uninstall(out io.Writer) error {
 	defer m.Disconnect()
 
 	var errs []error
+	// stopped false — xizmat to'xtaganiga ishonch yo'q: u jurnallarga hali yozayotgan bo'lishi mumkin, helper
+	// katalogi o'chirilmaydi.
+	stopped := true
 	if s, err := m.OpenService(service.Name); err == nil {
 		fmt.Fprintln(out, "NetSchool Helper xizmati to'xtatilmoqda")
 		if _, err := stopAndWait(s, out); err != nil {
 			errs = append(errs, err)
+			stopped = false
 		}
 		if err := s.Delete(); err != nil {
 			errs = append(errs, fmt.Errorf("xizmat o'chirilmadi: %w", err))
@@ -514,7 +519,7 @@ func Uninstall(out io.Writer) error {
 	if err := retry(func() error { return fsacl.RemoveTree(p.InstallRoot) }); err != nil {
 		errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.InstallRoot, err))
 	}
-	if err := purgeHelperData(p.HelperData, p.AccountsJournal, restoreErr == nil, fsacl.RemoveTree, out); err != nil {
+	if err := purgeHelperData(p.HelperData, p.AccountsJournal, stopped && restoreErr == nil, fsacl.RemoveTree, out); err != nil {
 		errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.HelperData, err))
 	}
 	if len(errs) == 0 {

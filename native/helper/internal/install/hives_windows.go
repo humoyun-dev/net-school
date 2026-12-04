@@ -5,7 +5,6 @@ package install
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -39,8 +38,25 @@ func (userHives) Loaded(sid string) (bool, error) {
 	return true, nil
 }
 
-func (userHives) Profile(sid string) (string, bool, error) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKey+sid, registry.QUERY_VALUE|registry.WOW64_64KEY)
+func (userHives) Profile(sid string) (string, bool, error) { return resolveProfile(profileList{}, sid) }
+
+// profileList profileStore'ning Windows realizatsiyasi.
+type profileList struct{}
+
+func (profileList) Exists(key string) (bool, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKey+key, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	k.Close()
+	return true, nil
+}
+
+func (profileList) ImagePath(key string) (string, bool, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKey+key, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if errors.Is(err, registry.ErrNotExist) {
 		return "", false, nil
 	}
@@ -57,13 +73,12 @@ func (userHives) Profile(sid string) (string, bool, error) {
 	if err != nil || !filepath.IsAbs(dir) {
 		return "", false, fmt.Errorf("ProfileImagePath yaroqsiz: %q (%v)", raw, err)
 	}
-	path := filepath.Join(dir, "NTUSER.DAT")
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return "", false, nil
-	} else if err != nil {
-		return "", false, fmt.Errorf("%s tekshirilmadi: %w", path, err)
-	}
-	return path, true, nil
+	return dir, true, nil
+}
+
+func (profileList) Stat(path string) error {
+	_, err := os.Stat(path)
+	return err
 }
 
 func (userHives) Load(sid, path string) (func() error, error) {
