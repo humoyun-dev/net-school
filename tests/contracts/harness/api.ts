@@ -134,6 +134,8 @@ export async function startApi(mc: MeshCentralInstance): Promise<ApiInstance> {
       db: db.db,
       deviceManagement: (scopes) => withSeededAgents(new MeshCentralDeviceManagement(mesh, scopes)),
       remote: buildRemoteUpstream(mesh, config),
+      // Quvvat workeri faqat ulanish bor bo'lsa yuboradi (main.ts shu klientni beradi).
+      mesh,
       workers: true,
       logger: false,
     });
