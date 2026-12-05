@@ -163,6 +163,9 @@ jobs:
       # Windows build-tag'li testlar (registry, xizmat, ACL) faqat shu yerda ishlaydi.
       - run: go vet ./...
       - run: go test ./...
+        env:
+          # Runner bir martalik: vaqtinchalik lokal hisob yaratib o'tkazish/qaytarish testlari faqat shu yerda.
+          NETSCHOOL_ACCOUNT_TESTS: "1"
 
   compose-smoke:
     runs-on: ubuntu-latest

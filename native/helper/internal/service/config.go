@@ -133,6 +133,40 @@ func (l *lazyHub) ReportPolicyReceipt(ctx context.Context, r hub.Receipt) error 
 	return ph.ReportPolicyReceipt(ctx, r)
 }
 
+// AccountHub P2h hisob amali yo'llari (hub.Client va lazyHub).
+type AccountHub interface {
+	AccountAction(ctx context.Context) (*hub.AccountAction, error)
+	ReportAccountResult(ctx context.Context, id string, r []hub.AccountResult) error
+}
+
+func (l *lazyHub) accountHub() (AccountHub, error) {
+	h, err := l.get()
+	if err != nil {
+		return nil, err
+	}
+	ah, ok := h.(AccountHub)
+	if !ok {
+		return nil, errors.New("hub mijozi hisob amallarini qo'llab-quvvatlamaydi")
+	}
+	return ah, nil
+}
+
+func (l *lazyHub) AccountAction(ctx context.Context) (*hub.AccountAction, error) {
+	h, err := l.accountHub()
+	if err != nil {
+		return nil, err
+	}
+	return h.AccountAction(ctx)
+}
+
+func (l *lazyHub) ReportAccountResult(ctx context.Context, id string, r []hub.AccountResult) error {
+	h, err := l.accountHub()
+	if err != nil {
+		return err
+	}
+	return h.ReportAccountResult(ctx, id, r)
+}
+
 // ErrUntrustedConfigDir helper katalogi himoyalanmadi yoki tekshiruvdan o'tmadi (egasi Administrators/SYSTEM va
 // himoyalangan DACL emas). Bunday katalogdagi device.json, hub-ca.pem, helper.key va lock.json'ga ishonilmaydi:
 // xizmat hub'siz va ochiq holatda ishlaydi, DirGate esa VerifyRetry oralig'ida qayta uradi.

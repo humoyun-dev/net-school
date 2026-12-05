@@ -26,6 +26,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/policy"
 	"github.com/humoyun-dev/net-school/native/helper/internal/service"
 )
@@ -212,7 +213,7 @@ func Install(companionSrc string, out io.Writer) (err error) {
 		// Majburan tugatilgan xizmat siyosat/CAD'ni qaytarmagan: katalog tozalanishidan (ishonchsiz bo'lsa)
 		// OLDIN jurnal bo'yicha qaytariladi. Jurnal faqat bloklash siyosatining qiymatlarini qabul qiladi.
 		if terminated {
-			if rerr := restoreLeftovers(p, out); rerr != nil {
+			if rerr := restoreLeftovers(p, out, osrules.NewWallpaper(policy.NewRegistry(), p.HelperData).UnlockAll); rerr != nil {
 				fmt.Fprintf(out, "ogohlantirish: %v\n", rerr)
 			}
 		}
@@ -460,8 +461,10 @@ func removeRunValue() error {
 }
 
 // Uninstall xizmatni to'xtatadi va o'chiradi. Xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi; jurnal
-// qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa helper
-// ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat bilan qolmasin.
+// qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa yoki xizmat
+// to'xtamasa helper ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat
+// bilan qolmasin.
+// O'tkazilgan hisoblar qaytarilmaydi: ularning jurnali qoladi (purgeHelperData).
 // Companion enrollment'i (`%ProgramData%\NetSchool\companion`) tegilmaydi. Paket katalogidan ishga tushiriladi.
 func Uninstall(out io.Writer) error {
 	p, err := Paths()
@@ -482,10 +485,14 @@ func Uninstall(out io.Writer) error {
 	defer m.Disconnect()
 
 	var errs []error
+	// stopped false — xizmat to'xtaganiga ishonch yo'q: u jurnallarga hali yozayotgan bo'lishi mumkin, helper
+	// katalogi o'chirilmaydi.
+	stopped := true
 	if s, err := m.OpenService(service.Name); err == nil {
 		fmt.Fprintln(out, "NetSchool Helper xizmati to'xtatilmoqda")
 		if _, err := stopAndWait(s, out); err != nil {
 			errs = append(errs, err)
+			stopped = false
 		}
 		if err := s.Delete(); err != nil {
 			errs = append(errs, fmt.Errorf("xizmat o'chirilmadi: %w", err))
@@ -495,7 +502,11 @@ func Uninstall(out io.Writer) error {
 		return fmt.Errorf("xizmat ochilmadi: %w", err)
 	}
 
-	restoreErr := restoreLeftovers(p, out)
+	// Xizmatdan farqli, uninstall kirmagan foydalanuvchilarning hive'ini ham yuklaydi: keyin ularni ochadigan yo'q.
+	restoreErr := restoreLeftovers(p, out, func() error {
+		return osrules.UnlockForUninstall(policy.NewRegistry(), p.HelperData, userHives{},
+			func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) })
+	})
 	if restoreErr != nil {
 		errs = append(errs, restoreErr)
 	}
@@ -508,12 +519,8 @@ func Uninstall(out io.Writer) error {
 	if err := retry(func() error { return fsacl.RemoveTree(p.InstallRoot) }); err != nil {
 		errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.InstallRoot, err))
 	}
-	if restoreErr == nil {
-		if err := fsacl.RemoveTree(p.HelperData); err != nil {
-			errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.HelperData, err))
-		}
-	} else {
-		fmt.Fprintf(out, "jurnallar %s da saqlandi: tiklash uchun uninstall'ni qayta ishga tushiring\n", p.HelperData)
+	if err := purgeHelperData(p.HelperData, p.AccountsJournal, stopped && restoreErr == nil, fsacl.RemoveTree, out); err != nil {
+		errs = append(errs, fmt.Errorf("%s o'chirilmadi: %w", p.HelperData, err))
 	}
 	if len(errs) == 0 {
 		fmt.Fprintln(out, "NetSchool Helper olib tashlandi")
@@ -521,9 +528,9 @@ func Uninstall(out io.Writer) error {
 	return errors.Join(errs...)
 }
 
-// restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat va Ctrl+Alt+Del jurnallarini qaytaradi (xizmatdagi
-// bilan bir xil kod: policy.Restore, cad.Guard.Retry).
-func restoreLeftovers(p layout.Paths, out io.Writer) error {
+// restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat, oboi qulfi va Ctrl+Alt+Del jurnallarini qaytaradi
+// (policy.Restore, cad.Guard.Retry — xizmatdagi bilan bir xil kod; unlockWallpaper chaqiruvchiga bog'liq).
+func restoreLeftovers(p layout.Paths, out io.Writer, unlockWallpaper func() error) error {
 	var errs []error
 	pol := policy.NewPolicy(policy.NewRegistry(), p.PolicyJournal)
 	if pol.Pending() {
@@ -531,6 +538,9 @@ func restoreLeftovers(p layout.Paths, out io.Writer) error {
 		if err := pol.Restore(); err != nil {
 			errs = append(errs, fmt.Errorf("siyosat qaytarilmadi: %w", err))
 		}
+	}
+	if err := unlockWallpaper(); err != nil {
+		errs = append(errs, fmt.Errorf("oboi qulfi qaytarilmadi: %w", err))
 	}
 	g := cad.NewGuard(cad.NewKeyboardFilter(), p.CADJournal)
 	if g.Pending() {

@@ -326,10 +326,12 @@ func newHarnessWith(t *testing.T, setup func(*harness)) *harness {
 	return h
 }
 
-// step bir soniya o'tkazib Step'ni chaqiradi (birinchisi vaqtni surmaydi).
+// step bir soniya o'tkazib Step'ni chaqiradi (birinchisi vaqtni surmaydi). Worker'ga berilgan ish shu soniya ichida
+// tugaydi: natijasi keyingi Step'da qo'llanadi.
 func (h *harness) steps(n int) {
 	for range n {
 		h.svc.Step(h.ctx)
+		h.svc.d.Worker.wait()
 		h.clock.t += time.Second
 	}
 }
@@ -815,5 +817,54 @@ func TestShellCheckErrorStartsProcGuardNow(t *testing.T) {
 	}
 	if h.logs.count("snapshot yiqildi") != 1 {
 		t.Fatal("tekshiruv xatosi jurnalga yozilmadi")
+	}
+}
+
+func TestInventoryIsCollectedPeriodicallyAndResentOnChange(t *testing.T) {
+	calls, admins := 0, 1
+	h := newHarnessWith(t, func(h *harness) {
+		h.svc.d.Inventory = func(Session, bool) (*hub.Inventory, error) {
+			calls++
+			// Har chaqiruvda yangi pointer: solishtirish qiymat bo'yicha.
+			return &hub.Inventory{Admins: make([]hub.AdminMember, admins), Build: 19045}, nil
+		}
+	})
+	// Inventar worker'da yig'iladi: natija keyingi Step'da hisobotga tushadi.
+	h.steps(2)
+	if calls != 1 || h.lastReport().Inventory == nil {
+		t.Fatalf("calls=%d status=%+v", calls, h.lastReport())
+	}
+	h.steps(int(InventoryInterval/time.Second) - 2)
+	if calls != 1 {
+		t.Fatalf("inventar muddatidan oldin olindi: %d", calls)
+	}
+	sent := len(h.hub.reports)
+	h.steps(2)
+	// 60 s: StatusInterval ham o'tgan, lekin o'zgarmagan inventar ortiqcha hisobot bermaydi.
+	if calls != 2 || len(h.hub.reports) > sent+1 {
+		t.Fatalf("calls=%d reports=%d (oldin %d)", calls, len(h.hub.reports), sent)
+	}
+	sent = len(h.hub.reports)
+	h.steps(5)
+	if len(h.hub.reports) != sent {
+		t.Fatalf("o'zgarmagan inventar bilan status qayta yuborildi: %d -> %d", sent, len(h.hub.reports))
+	}
+	// Sessiya almashdi: inventar darhol yangilanadi va o'zgargani uchun status qayta yuboriladi.
+	admins = 2
+	h.sessions.s = Session{ID: 3, UserSID: sidB}
+	h.svc.NotifySessionChange()
+	h.steps(2)
+	if calls != 3 || len(h.hub.reports) == sent || len(h.lastReport().Inventory.Admins) != 2 {
+		t.Fatalf("calls=%d reports=%d (oldin %d)", calls, len(h.hub.reports), sent)
+	}
+}
+
+func TestInventoryErrorOmitsIt(t *testing.T) {
+	h := newHarnessWith(t, func(h *harness) {
+		h.svc.d.Inventory = func(Session, bool) (*hub.Inventory, error) { return nil, errors.New("netapi yiqildi") }
+	})
+	h.steps(2)
+	if h.lastReport().Inventory != nil || h.logs.count("netapi yiqildi") != 1 {
+		t.Fatalf("status=%+v logs=%d", h.lastReport(), h.logs.count("netapi yiqildi"))
 	}
 }

@@ -2,14 +2,17 @@ package service
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 )
 
 // P2c: bazaviy siyosat agenti. Siyosatni Companion'dan emas, hub'dan o'z kaliti bilan oladi, helper katalogida
-// keshlaydi (oflayn ham amalda), brauzer siyosatlarini qo'llaydi va PolicyDriftInterval'da drift'ni tuzatadi.
+// keshlaydi (oflayn ham amalda), brauzer siyosatlarini va OS cheklovlarini (P2h) qo'llaydi va
+// PolicyDriftInterval'da drift'ni tuzatadi.
 const (
 	// PolicyDriftInterval qo'llangan qiymatlarni qayta tekshirish (o'quvchi/admin registrni o'zgartirgan bo'lsa).
 	PolicyDriftInterval = 60 * time.Second
@@ -30,7 +33,64 @@ type PolicyDeps struct {
 	// Apply rejani qo'llaydi va o'zgargan qoidalarni qaytaradi.
 	Apply     func(p hub.BaselinePolicy) ([]string, error)
 	Unmanaged func(session uint32) ([]string, error)
-	Log       func(format string, args ...any)
+	// OS `os.*` qoidalarini qo'llaydi: yoqilganlarining natijasi, qayta yozilgan kalitlar, konsol foydalanuvchisi
+	// tekshirilgani (false — aniqlash xatosi, foydalanuvchi hive'iga tegilmagan) va ready (false — tekshiruv hali
+	// worker'da, hech narsa qo'llanmagan: keyingi Step'da qayta chaqiriladi). known false — faol sessiya hali bir
+	// marta ham aniqlanmagan.
+	OS  func(r hub.OSRules, s Session, hasSession, known bool) (rules map[string]hub.RuleResult, repaired []string, verified, ready bool)
+	Log func(format string, args ...any)
+}
+
+// unknownSID PolicyAgent.osSID'da: faol sessiya hali aniqlanmagan (haqiqiy SID ham, "" — hech kim — ham emas).
+const unknownSID = "?"
+
+// osPort osrules.Engine'ni PolicyDeps.OS'ga ulaydi. Konsol foydalanuvchisi (console — DC'ni kutishi mumkin) worker'da
+// aniqlanadi; natija kelguncha ready false. Aniqlanmasa yoki sessiya noma'lum bo'lsa `detect_failed`. Holat (gen,
+// got) faqat Step goroutine'ida: finish ham u yerda bajariladi.
+func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, error), w *Worker,
+	log func(string, ...any)) func(hub.OSRules, Session, bool, bool) (map[string]hub.RuleResult, []string, bool, bool) {
+	type result struct {
+		s   Session
+		u   hub.ConsoleUser
+		err error
+	}
+	// gen oshsa worker'dagi eski so'rov natijasi tashlanadi; got — so'nggi so'rov natijasi, bir marta ishlatiladi.
+	var gen int
+	var got *result
+	return func(r hub.OSRules, s Session, hasSession, known bool) (map[string]hub.RuleResult, []string, bool, bool) {
+		if !known || !hasSession {
+			gen, got = gen+1, nil
+			if !known {
+				rules, repaired := e.DetectFailed("", r, false)
+				return rules, repaired, false, true
+			}
+			rules, repaired := e.Apply(r, nil, false)
+			return rules, repaired, true, true
+		}
+		if got == nil || got.s != s {
+			my := gen + 1
+			if w.Go(func() func() {
+				u, err := console(s.ID)
+				return func() {
+					if my == gen {
+						got = &result{s, u, err}
+					}
+				}
+			}) {
+				gen, got = my, nil
+			}
+			return nil, nil, false, false
+		}
+		res := *got
+		got = nil
+		if res.err != nil {
+			log("konsol foydalanuvchisi aniqlanmadi: %v", res.err)
+			rules, repaired := e.DetectFailed(s.UserSID, r, false)
+			return rules, repaired, false, true
+		}
+		rules, repaired := e.Apply(r, &res.u, false)
+		return rules, repaired, true, true
+	}
 }
 
 type PolicyAgent struct {
@@ -48,6 +108,11 @@ type PolicyAgent struct {
 	applyErr                                  error
 	repaired                                  []string
 	lastSent                                  *hub.Receipt
+	// oxirgi OS qo'llash: natijasi, qaysi siyosat va qaysi konsol foydalanuvchisi ("" — hech kim) uchun.
+	osRules       map[string]hub.RuleResult
+	osHash, osSID string
+	// osVerified shu siyosat va foydalanuvchi kamida bir marta tekshirib qo'llangan.
+	osVerified bool
 }
 
 func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
@@ -68,8 +133,8 @@ func (a *PolicyAgent) Hint(rev *hub.Revision) {
 	}
 }
 
-// Step har xizmat Step'ida.
-func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, hasSession bool) {
+// Step har xizmat Step'ida. known false — faol sessiya hali aniqlanmagan: OS qoidalari `detect_failed`.
+func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, hasSession, known bool) {
 	if !a.loaded {
 		a.loaded = true
 		if raw, err := a.d.LoadCache(); err == nil && len(raw) > 0 {
@@ -88,22 +153,59 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 	if a.current == nil {
 		return
 	}
+	sid := ""
+	switch {
+	case !known:
+		sid = unknownSID
+	case hasSession:
+		sid = s.UserSID
+	}
+	// Konsol foydalanuvchisi almashdi: os.* natijasi eskisiniki, drift oralig'i kutilmaydi.
+	if sid != a.osSID {
+		a.nextApply = now
+	}
 	if now >= a.nextApply {
-		a.nextApply = now + PolicyDriftInterval
-		changed, err := a.d.Apply(*a.current)
-		a.applyErr = err
-		if err != nil {
-			a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
-		}
-		if err == nil && a.appliedHash == a.current.Hash && len(changed) > 0 {
-			a.repaired = changed
-			a.d.Log("brauzer siyosati drift'i tuzatildi: %v", changed)
-		}
-		if err == nil {
-			a.appliedHash = a.current.Hash
-		}
+		a.apply(now, s, hasSession, known, sid)
+	}
+	// Qo'llash navbati keldi-yu konsol tekshiruvi hali worker'da (yangi foydalanuvchi yoki yangi revision):
+	// qo'llanmagan siyosat yoki boshqa foydalanuvchining natijasi `applied` deb yuborilmaydi.
+	if now >= a.nextApply {
+		return
 	}
 	a.report(ctx, now, s, hasSession)
+}
+
+// apply brauzer siyosatini va os.* qoidalarini qo'llaydi. Konsol tekshiruvi worker'da bo'lsa hech narsa
+// qilinmaydi (nextApply surilmaydi: keyingi Step'da qayta).
+func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool, sid string) {
+	osRules, osChanged, verified, ready := a.d.OS(a.current.OS, s, hasSession, known)
+	if !ready {
+		return
+	}
+	a.nextApply = now + PolicyDriftInterval
+	changed, err := a.d.Apply(*a.current)
+	a.applyErr = err
+	if err != nil {
+		a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
+	}
+	var repaired []string
+	if err == nil && a.appliedHash == a.current.Hash {
+		repaired = changed
+	}
+	if err == nil {
+		a.appliedHash = a.current.Hash
+	}
+	// Yangi siyosat yoki foydalanuvchidagi birinchi yozuv drift emas, aniqlash xatolaridan keyingisi ham.
+	same := a.osHash == a.current.Hash && a.osSID == sid
+	if same && (a.osVerified || !verified) {
+		repaired = append(repaired, osChanged...)
+	}
+	a.osVerified = verified || same && a.osVerified
+	a.osRules, a.osHash, a.osSID = osRules, a.current.Hash, sid
+	if len(repaired) > 0 {
+		a.repaired = repaired
+		a.d.Log("siyosat drift'i tuzatildi: %v", repaired)
+	}
 }
 
 func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
@@ -161,15 +263,7 @@ func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResul
 	if p.Browser.DevTools == "disabled" {
 		rules["browser.devTools"] = result()
 	}
-	for name, on := range map[string]bool{
-		"os.standardUser":    p.OS.StandardUser,
-		"os.blockAppInstall": p.OS.BlockAppInstall,
-		"os.lockWallpaper":   p.OS.LockWallpaper,
-	} {
-		if on {
-			rules[name] = hub.RuleResult{State: hub.RuleUnsupported}
-		}
-	}
+	maps.Copy(rules, a.osRules)
 	return rules
 }
 

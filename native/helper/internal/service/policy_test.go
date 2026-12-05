@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 )
 
 const h1 = "1111111111111111111111111111111111111111111111111111111111111111"
@@ -36,6 +38,8 @@ type policyWorld struct {
 	changed   []string
 	applies   int
 	unmanaged []string
+	osCalls   []string // OS chaqirilgan sessiya SID'lari ("" — sessiya yo'q)
+	osRepair  []string
 }
 
 func (w *policyWorld) agent() *PolicyAgent {
@@ -57,6 +61,20 @@ func (w *policyWorld) agent() *PolicyAgent {
 			return c, nil
 		},
 		Unmanaged: func(uint32) ([]string, error) { return w.unmanaged, nil },
+		OS: func(r hub.OSRules, s Session, hasSession, _ bool) (map[string]hub.RuleResult, []string, bool, bool) {
+			sid := ""
+			if hasSession {
+				sid = s.UserSID
+			}
+			w.osCalls = append(w.osCalls, sid)
+			rules := map[string]hub.RuleResult{}
+			if r.StandardUser {
+				rules["os.standardUser"] = hub.RuleResult{State: hub.RuleApplied}
+			}
+			c := w.osRepair
+			w.osRepair = nil
+			return rules, c, true, true
+		},
 	})
 }
 
@@ -66,7 +84,7 @@ func TestPolicyAgentFetchesOnHintAndCaches(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, true, chromeID), changed: []string{"browser.incognito", "browser.managed"}}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), 0, Session{ID: 1}, true)
+	a.Step(context.Background(), 0, Session{ID: 1}, true, true)
 	if w.fetches != 1 || string(w.cache) != string(w.raw) || w.applies != 1 {
 		t.Fatalf("fetches=%d applies=%d cache=%q", w.fetches, w.applies, w.cache)
 	}
@@ -75,14 +93,14 @@ func TestPolicyAgentFetchesOnHintAndCaches(t *testing.T) {
 		"browser.managed":     {State: hub.RuleApplied},
 		"browser.onlyManaged": {State: hub.RuleApplied},
 		"browser.incognito":   {State: hub.RuleApplied},
-		"os.standardUser":     {State: hub.RuleUnsupported},
+		"os.standardUser":     {State: hub.RuleApplied},
 	}
 	if !reflect.DeepEqual(r.Rules, want) || r.Repaired != nil || r.Revision != (hub.Revision{Org: 1}) {
 		t.Fatalf("receipt = %+v", r)
 	}
 	// Bir xil ishora: qayta olinmaydi.
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), time.Second, Session{ID: 1}, true)
+	a.Step(context.Background(), time.Second, Session{ID: 1}, true, true)
 	if w.fetches != 1 {
 		t.Fatalf("fetches = %d", w.fetches)
 	}
@@ -92,15 +110,15 @@ func TestPolicyLoopRepairsDriftAndReportsIt(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, true, chromeID), changed: []string{"browser.managed"}}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), 0, Session{ID: 1}, true)
+	a.Step(context.Background(), 0, Session{ID: 1}, true, true)
 	w.changed = []string{"browser.incognito"}
-	a.Step(context.Background(), PolicyDriftInterval, Session{ID: 1}, true)
+	a.Step(context.Background(), PolicyDriftInterval, Session{ID: 1}, true, true)
 	r := w.receipts[len(w.receipts)-1]
 	if !reflect.DeepEqual(r.Repaired, []string{"browser.incognito"}) {
 		t.Fatalf("repaired = %v", r.Repaired)
 	}
 	n := len(w.receipts)
-	a.Step(context.Background(), 2*PolicyDriftInterval, Session{ID: 1}, true)
+	a.Step(context.Background(), 2*PolicyDriftInterval, Session{ID: 1}, true, true)
 	if len(w.receipts) != n {
 		t.Fatal("o'zgarishsiz receipt qayta yuborildi")
 	}
@@ -109,7 +127,7 @@ func TestPolicyLoopRepairsDriftAndReportsIt(t *testing.T) {
 func TestPolicyLoopUsesCacheOffline(t *testing.T) {
 	w := &policyWorld{cache: rawPolicy(2, true, chromeID), fetchErr: errors.New("offline")}
 	a := w.agent()
-	a.Step(context.Background(), 0, Session{ID: 1}, true)
+	a.Step(context.Background(), 0, Session{ID: 1}, true, true)
 	if w.applies != 1 {
 		t.Fatalf("keshdagi siyosat qo'llanmadi: applies=%d", w.applies)
 	}
@@ -119,7 +137,7 @@ func TestPolicyLoopReportsUnmanagedBrowser(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, true, chromeID), unmanaged: []string{"firefox.exe"}}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), 0, Session{ID: 1}, true)
+	a.Step(context.Background(), 0, Session{ID: 1}, true, true)
 	got := w.receipts[len(w.receipts)-1].Rules["browser.onlyManaged"]
 	if got != (hub.RuleResult{State: hub.RuleFailed, Code: "unmanaged_browser"}) {
 		t.Fatalf("onlyManaged = %+v", got)
@@ -130,21 +148,195 @@ func TestPolicyMissingExtensionIDFailsManaged(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, true, "")}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), 0, Session{}, false)
+	a.Step(context.Background(), 0, Session{}, false, true)
 	got := w.receipts[len(w.receipts)-1].Rules["browser.managed"]
 	if got != (hub.RuleResult{State: hub.RuleFailed, Code: "extension_unpublished"}) {
 		t.Fatalf("managed = %+v", got)
 	}
 }
 
-func TestOSRulesUnsupported(t *testing.T) {
+func TestOSResultsAreAddedToTheReceipt(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, false, "")}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), 0, Session{}, false)
+	a.Step(context.Background(), 0, Session{}, false, true)
 	rules := w.receipts[len(w.receipts)-1].Rules
-	if len(rules) != 2 || rules["os.standardUser"].State != hub.RuleUnsupported || rules["browser.incognito"].State != hub.RuleApplied {
+	if len(rules) != 2 || rules["os.standardUser"].State != hub.RuleApplied || rules["browser.incognito"].State != hub.RuleApplied {
 		t.Fatalf("rules = %+v", rules)
+	}
+}
+
+func TestOSRunsOnlyWhenApplying(t *testing.T) {
+	w := &policyWorld{raw: rawPolicy(1, false, ""), osRepair: []string{"os.lockWallpaper"}}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1})
+	s := Session{ID: 1, UserSID: sidA}
+	for i := range 60 {
+		a.Step(context.Background(), time.Duration(i)*time.Second, s, true, true)
+	}
+	if len(w.osCalls) != 1 {
+		t.Fatalf("OS %d marta chaqirildi", len(w.osCalls))
+	}
+	// Birinchi qo'llashdagi o'zgarish drift emas.
+	if r := w.receipts[0]; r.Repaired != nil {
+		t.Fatalf("repaired = %v", r.Repaired)
+	}
+	w.osRepair = []string{"os.lockWallpaper"}
+	a.Step(context.Background(), PolicyDriftInterval, s, true, true)
+	r := w.receipts[len(w.receipts)-1]
+	if len(w.osCalls) != 2 || !reflect.DeepEqual(r.Repaired, []string{"os.lockWallpaper"}) {
+		t.Fatalf("calls=%d repaired=%v", len(w.osCalls), r.Repaired)
+	}
+}
+
+func TestOSRunsImmediatelyWhenConsoleUserChanges(t *testing.T) {
+	w := &policyWorld{raw: rawPolicy(1, false, "")}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1})
+	a.Step(context.Background(), 0, Session{ID: 1, UserSID: sidA}, true, true)
+	// Yangi foydalanuvchida birinchi yozuv drift emas.
+	w.osRepair = []string{"os.lockWallpaper"}
+	a.Step(context.Background(), time.Second, Session{ID: 2, UserSID: sidB}, true, true)
+	a.Step(context.Background(), 2*time.Second, Session{}, false, true)
+	a.Step(context.Background(), 3*time.Second, Session{}, false, true)
+	if !reflect.DeepEqual(w.osCalls, []string{sidA, sidB, ""}) {
+		t.Fatalf("OS = %q", w.osCalls)
+	}
+	for _, r := range w.receipts {
+		if r.Repaired != nil {
+			t.Fatalf("repaired = %v", r.Repaired)
+		}
+	}
+}
+
+// readyPort osPort'ni chaqiradi; konsol tekshiruvi worker'ga ketgan bo'lsa u tugagach qayta chaqiradi.
+func readyPort(t *testing.T, w *Worker, port func(hub.OSRules, Session, bool, bool) (map[string]hub.RuleResult, []string, bool, bool),
+	r hub.OSRules, s Session, has bool) (map[string]hub.RuleResult, bool) {
+	t.Helper()
+	rules, _, ok, ready := port(r, s, has, true)
+	if !ready {
+		w.settle()
+		rules, _, ok, ready = port(r, s, has, true)
+	}
+	if !ready {
+		t.Fatal("konsol tekshiruvi tugamadi")
+	}
+	return rules, ok
+}
+
+func TestOSPortReportsDetectFailure(t *testing.T) {
+	var consoleErr error
+	w := NewWorker()
+	port := osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
+		return hub.ConsoleUser{SID: sidA}, consoleErr
+	}, w, func(string, ...any) {})
+	on := hub.OSRules{StandardUser: true}
+	if rules, ok := readyPort(t, w, port, on, Session{ID: 1}, true); !ok || rules["os.standardUser"] != (hub.RuleResult{State: hub.RuleApplied}) {
+		t.Fatalf("rules = %+v", rules)
+	}
+	consoleErr = errors.New("token yo'q")
+	want := hub.RuleResult{State: hub.RuleFailed, Code: "detect_failed"}
+	if rules, ok := readyPort(t, w, port, on, Session{ID: 2, UserSID: sidB}, true); ok || rules["os.standardUser"] != want {
+		t.Fatalf("rules = %+v", rules)
+	}
+	// sidB tekshirilmadi: u chiqqach sidA'ning `applied`i qaytmaydi.
+	if rules, ok := readyPort(t, w, port, on, Session{}, false); !ok || rules["os.standardUser"] != want {
+		t.Fatalf("rules = %+v", rules)
+	}
+}
+
+// Konsol tekshiruvi worker'da: natija kelguncha OS qo'llanmaydi va oldingi foydalanuvchining natijasi yangi
+// foydalanuvchi uchun yuborilmaydi.
+func TestPolicyReceiptWaitsForConsoleCheck(t *testing.T) {
+	admin := false
+	calls := 0
+	w := &policyWorld{raw: rawPolicy(1, false, "")}
+	a := w.agent()
+	worker := NewWorker()
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
+		calls++
+		return hub.ConsoleUser{SID: sidA, Admin: admin}, nil
+	}, worker, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1})
+	step := func(now time.Duration, s Session) {
+		a.Step(context.Background(), now, s, true, true)
+	}
+	step(0, Session{ID: 1, UserSID: sidA})
+	if len(w.receipts) != 0 || w.applies != 0 {
+		t.Fatalf("tekshiruvsiz qo'llandi: receipts=%d applies=%d", len(w.receipts), w.applies)
+	}
+	worker.settle()
+	step(time.Second, Session{ID: 1, UserSID: sidA})
+	if got := w.receipts[len(w.receipts)-1].Rules["os.standardUser"]; got.State != hub.RuleApplied || w.applies != 1 {
+		t.Fatalf("standardUser = %+v applies=%d", got, w.applies)
+	}
+	// Admin kirdi, receipt'ni yangilash vaqti ham keldi: tekshiruv tugaguncha eski `applied` yuborilmaydi.
+	admin = true
+	n := len(w.receipts)
+	step(PolicyReceiptRefresh, Session{ID: 2, UserSID: sidB})
+	if len(w.receipts) != n {
+		t.Fatalf("tekshiruvsiz receipt: %+v", w.receipts[len(w.receipts)-1])
+	}
+	worker.settle()
+	step(PolicyReceiptRefresh+time.Second, Session{ID: 2, UserSID: sidB})
+	if got := w.receipts[len(w.receipts)-1].Rules["os.standardUser"]; got.Code != "user_is_admin" || calls != 2 {
+		t.Fatalf("standardUser = %+v calls=%d", got, calls)
+	}
+}
+
+// Yangi revision: konsol tekshiruvi worker'da ekan siyosat qo'llanmagan, demak uning receipt'i (`applied`) ham
+// yuborilmaydi.
+func TestNewRevisionIsNotReportedBeforeItIsApplied(t *testing.T) {
+	w := &policyWorld{raw: rawPolicy(1, true, chromeID)}
+	a := w.agent()
+	worker := NewWorker()
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
+		return hub.ConsoleUser{SID: sidA}, nil
+	}, worker, func(string, ...any) {})
+	s := Session{ID: 1, UserSID: sidA}
+	a.Hint(&hub.Revision{Org: 1})
+	a.Step(context.Background(), 0, s, true, true)
+	worker.settle()
+	a.Step(context.Background(), 0, s, true, true)
+	if w.applies != 1 || len(w.receipts) != 1 {
+		t.Fatalf("applies=%d receipts=%d", w.applies, len(w.receipts))
+	}
+	w.raw = rawPolicy(2, true, chromeID)
+	a.Hint(&hub.Revision{Org: 2})
+	a.Step(context.Background(), time.Second, s, true, true)
+	if w.applies != 1 || len(w.receipts) != 1 {
+		t.Fatalf("qo'llanmagan revision yuborildi: applies=%d receipt=%+v", w.applies, w.receipts[len(w.receipts)-1])
+	}
+	worker.settle()
+	a.Step(context.Background(), time.Second, s, true, true)
+	if r := w.receipts[len(w.receipts)-1]; w.applies != 2 || r.Revision != (hub.Revision{Org: 2}) {
+		t.Fatalf("applies=%d receipt=%+v", w.applies, r)
+	}
+}
+
+// Faol sessiya hali aniqlanmagan: "hech kim kirmagan" deyilmaydi, OS qoidalari detect_failed, konsol so'ralmaydi.
+func TestUnknownSessionIsDetectFailed(t *testing.T) {
+	calls := 0
+	w := &policyWorld{raw: rawPolicy(1, false, "")}
+	a := w.agent()
+	worker := NewWorker()
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
+		calls++
+		return hub.ConsoleUser{SID: sidA}, nil
+	}, worker, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1})
+	a.Step(context.Background(), 0, Session{}, false, false)
+	got := w.receipts[len(w.receipts)-1].Rules["os.standardUser"]
+	if got != (hub.RuleResult{State: hub.RuleFailed, Code: "detect_failed"}) || calls != 0 {
+		t.Fatalf("standardUser = %+v calls=%d", got, calls)
+	}
+	// Sessiya aniqlandi: drift oralig'i kutilmaydi, konsol foydalanuvchisi tekshiriladi.
+	a.Step(context.Background(), time.Second, Session{ID: 1, UserSID: sidA}, true, true)
+	worker.settle()
+	a.Step(context.Background(), time.Second, Session{ID: 1, UserSID: sidA}, true, true)
+	got = w.receipts[len(w.receipts)-1].Rules["os.standardUser"]
+	if calls != 1 || got.State != hub.RuleApplied {
+		t.Fatalf("calls=%d standardUser=%+v", calls, got)
 	}
 }
 
@@ -152,23 +344,76 @@ func TestPolicyAgentFetchesNewRevisionPromptly(t *testing.T) {
 	w := &policyWorld{raw: rawPolicy(1, false, "")}
 	a := w.agent()
 	a.Hint(&hub.Revision{Org: 1})
-	a.Step(context.Background(), 0, Session{}, false)
+	a.Step(context.Background(), 0, Session{}, false, true)
 	w.raw = rawPolicy(2, false, "")
 	a.Hint(&hub.Revision{Org: 2})
-	a.Step(context.Background(), 5*time.Second, Session{}, false)
+	a.Step(context.Background(), 5*time.Second, Session{}, false, true)
 	if w.fetches != 2 {
 		t.Fatalf("yangi revision olinmadi: fetches=%d", w.fetches)
 	}
 	// Xatodan keyin darhol qayta urinmaydi (PolicyFetchRetry).
 	w.fetchErr = errors.New("offline")
 	a.Hint(&hub.Revision{Org: 3})
-	a.Step(context.Background(), 10*time.Second, Session{}, false)
-	a.Step(context.Background(), 11*time.Second, Session{}, false)
+	a.Step(context.Background(), 10*time.Second, Session{}, false, true)
+	a.Step(context.Background(), 11*time.Second, Session{}, false, true)
 	if w.fetches != 3 {
 		t.Fatalf("fetches=%d", w.fetches)
 	}
-	a.Step(context.Background(), 10*time.Second+PolicyFetchRetry, Session{}, false)
+	a.Step(context.Background(), 10*time.Second+PolicyFetchRetry, Session{}, false, true)
 	if w.fetches != 4 {
 		t.Fatalf("retry yo'q: fetches=%d", w.fetches)
 	}
+}
+
+type changingWallpaper struct{ changed bool }
+
+func (w *changingWallpaper) Lock(string) (bool, error) { return w.changed, nil }
+func (*changingWallpaper) Unlock(string) error         { return nil }
+func (*changingWallpaper) UnlockAll() error            { return nil }
+
+type changingApps struct{ changed bool }
+
+func (a *changingApps) Apply() (hub.RuleResult, bool) {
+	return hub.RuleResult{State: hub.RuleApplied}, a.changed
+}
+func (*changingApps) Suspend() error { return nil }
+func (*changingApps) Restore() error { return nil }
+
+// Aniqlash xatosidan keyingi birinchi qulf drift emas; tekshirilgan foydalanuvchidagi vaqtinchalik xato esa
+// keyingi haqiqiy drift'ni yashirmaydi. Mashina darajasidagi drift xato paytida ham xabar qilinadi.
+func TestOSFirstWriteAfterDetectFailureIsNotDrift(t *testing.T) {
+	wall, apps := &changingWallpaper{}, &changingApps{}
+	var consoleErr error
+	w := &policyWorld{raw: []byte(strings.Replace(string(rawPolicy(1, false, "")),
+		`"blockAppInstall":false,"lockWallpaper":false`, `"blockAppInstall":true,"lockWallpaper":true`, 1))}
+	a := w.agent()
+	worker := NewWorker()
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{Wallpaper: wall, AppBlock: apps}),
+		func(uint32) (hub.ConsoleUser, error) { return hub.ConsoleUser{SID: sidA}, consoleErr }, worker, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1})
+	step := 0
+	run := func(detect error, wallChanged, appsChanged bool, want ...string) {
+		t.Helper()
+		consoleErr, wall.changed, apps.changed = detect, wallChanged, appsChanged
+		n := len(w.receipts)
+		now := time.Duration(step) * PolicyDriftInterval
+		a.Step(context.Background(), now, Session{ID: 1, UserSID: sidA}, true, true)
+		worker.settle()
+		a.Step(context.Background(), now, Session{ID: 1, UserSID: sidA}, true, true)
+		step++
+		var got []string
+		if len(w.receipts) > n {
+			got = w.receipts[len(w.receipts)-1].Repaired
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%d-qadam: repaired = %v, kutilgan %v", step, got, want)
+		}
+	}
+	lost := errors.New("token yo'q")
+	run(lost, false, true)
+	run(lost, false, true, "os.blockAppInstall")
+	run(nil, true, false) // birinchi qulf
+	run(nil, true, false, "os.lockWallpaper")
+	run(lost, false, false)
+	run(nil, true, false, "os.lockWallpaper")
 }

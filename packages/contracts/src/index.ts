@@ -1,3 +1,4 @@
+export * from './api/v1/accounts.ts';
 export * from './api/v1/audit.ts';
 export * from './api/v1/auth.ts';
 export * from './api/v1/commands.ts';

@@ -13,7 +13,9 @@ export interface ScopeDevice {
   bound: boolean;
 }
 
-// Ko'lamning har site'i uchun power.manage; organization — faqat org-wide admin. Noma'lum yoki begona id —
+type ScopeAction = 'power.manage' | 'policy.manage';
+
+// Ko'lamning har site'i uchun `action`; organization — faqat org-wide admin. Noma'lum yoki begona id —
 // xuddi ruxsatsizlik kabi audit qilingan 403. Ko'lam site'larini qaytaradi.
 export async function authorizeScope(
   db: Db,
@@ -21,11 +23,12 @@ export async function authorizeScope(
   ctx: RequestContext,
   scope: PowerScope,
   on: { targetType: string; targetId: string },
+  action: ScopeAction = 'power.manage',
 ): Promise<string[]> {
   const actor = access.actor(ctx);
   const org = actor.organizationId;
   if (scope.kind === 'organization') {
-    await access.require(ctx, 'power.manage', { organizationId: org }, on);
+    await access.require(ctx, action, { organizationId: org }, on);
     return (await db.select({ id: sites.id }).from(sites).where(eq(sites.organizationId, org))).map((s) => s.id);
   }
   let found: Map<string, string>; // id → siteId
@@ -57,19 +60,25 @@ export async function authorizeScope(
     found = new Map(rows.map((r) => [r.id, r.siteId]));
   }
   const missing = wanted.find((id) => !found.has(id));
-  if (missing) return access.deny(ctx, 'power.manage', { targetType, targetId: missing });
+  if (missing) return access.deny(ctx, action, { targetType, targetId: missing });
   const siteIds = [...new Set(found.values())].sort();
   for (const siteId of siteIds) {
-    await access.require(ctx, 'power.manage', { organizationId: org, siteId }, on);
+    await access.require(ctx, action, { organizationId: org, siteId }, on);
   }
   return siteIds;
 }
 
 // Amal yoki jadvalni ko'rish/o'zgartirish: ko'lamning hamma site'iga ruxsat (organization — org admin).
-export function canManage(actor: Actor, organizationId: string, scope: PowerScope, siteIds: string[]): boolean {
+export function canManage(
+  actor: Actor,
+  organizationId: string,
+  scope: PowerScope,
+  siteIds: string[],
+  action: ScopeAction = 'power.manage',
+): boolean {
   if (actor.organizationId !== organizationId) return false;
-  if (scope.kind === 'organization') return authorize(actor, 'power.manage', { organizationId }).allowed;
-  return siteIds.every((siteId) => authorize(actor, 'power.manage', { organizationId, siteId }).allowed);
+  if (scope.kind === 'organization') return authorize(actor, action, { organizationId }).allowed;
+  return siteIds.every((siteId) => authorize(actor, action, { organizationId, siteId }).allowed);
 }
 
 // Joriy holat bo'yicha qurilmalar (retired chiqariladi); bound — mesh binding bor.

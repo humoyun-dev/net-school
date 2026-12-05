@@ -1,6 +1,5 @@
-import type { PowerPreview } from '@netschool/contracts';
 import { TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useT } from '../i18n/i18n.tsx';
 import { Button } from '../ui/button.tsx';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '../ui/dialog.tsx';
@@ -9,7 +8,9 @@ import { Field, Input } from '../ui/input.tsx';
 // Ko'p qurilmali amal: admin sonni qo'lda yozadi, faqat aynan teng bo'lsa tasdiqlash yoqiladi (spec §7.1).
 export function ConfirmDialog(props: {
   title: string;
-  preview: PowerPreview;
+  preview: { deviceCount: number };
+  // Sondan keyingi qo'shimcha qatorlar (<li>).
+  facts: ReactNode;
   pending: boolean;
   error: string | null;
   onConfirm: (count: number) => void;
@@ -40,14 +41,7 @@ export function ConfirmDialog(props: {
             <li>
               <strong className="tabular font-semibold">{t('power.confirm.count', { n: preview.deviceCount })}</strong>
             </li>
-            {preview.unbound > 0 && (
-              <li className="text-muted-foreground">{t('power.confirm.unbound', { n: preview.unbound })}</li>
-            )}
-            <li className="text-muted-foreground">
-              {preview.agentOnline === null || preview.agentOffline === null
-                ? t('power.confirm.noMesh')
-                : t('power.confirm.agents', { on: preview.agentOnline, off: preview.agentOffline })}
-            </li>
+            {props.facts}
           </ul>
         )}
         {many && (

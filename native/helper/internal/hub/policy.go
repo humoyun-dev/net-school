@@ -28,7 +28,7 @@ type BrowserRules struct {
 	DevTools  string `json:"devTools"`
 }
 
-// OSRules — `os` bo'limi (P2h qo'llaydi; P2c'da `unsupported`).
+// OSRules — `os` bo'limi (P2h: `osrules.Engine` qo'llaydi).
 type OSRules struct {
 	StandardUser    bool `json:"standardUser"`
 	BlockAppInstall bool `json:"blockAppInstall"`

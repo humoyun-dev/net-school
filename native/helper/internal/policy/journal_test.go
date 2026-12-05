@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -620,6 +621,73 @@ func TestEmptyJournalFileMeansNothingPending(t *testing.T) {
 		t.Errorf("reyestrga tegilmasligi kerak: %v", reg.ops)
 	}
 	assertNoJournal(t, path)
+}
+
+// wallpaperKeys sid uchun kutilgan oboi qiymatlari (qo'lda yozilgan, userKeys kabi).
+func wallpaperKeys(sid string) []regKey {
+	root, base := userRootOf(sid), `Software\Microsoft\Windows\CurrentVersion\Policies\`
+	return []regKey{
+		{root, base + "ActiveDesktop", "NoChangingWallPaper"},
+		{root, base + "System", "NoDispBackgroundPage"},
+		{root, base + "Explorer", "NoThemesTab"},
+	}
+}
+
+func TestWallpaperPolicyWritesExactValues(t *testing.T) {
+	reg := newFakeRegistry()
+	p := NewWallpaperPolicy(reg, filepath.Join(t.TempDir(), "wallpaper.json"))
+	if ok, err := p.Applied(sidA); ok || err != nil {
+		t.Fatalf("Applied = (%v, %v), kutilgan (false, nil)", ok, err)
+	}
+	if err := p.Apply(sidA); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	var written []regKey
+	for _, op := range reg.opsOfKind("write") {
+		written = append(written, op.k)
+	}
+	if got, want := sortedKeys(written), sortedKeys(wallpaperKeys(sidA)); !slices.Equal(got, want) {
+		t.Fatalf("yozilgan qiymatlar:\n got  %v\n want %v", got, want)
+	}
+	if ok, err := p.Applied(sidA); !ok || err != nil {
+		t.Fatalf("Applied = (%v, %v), kutilgan (true, nil)", ok, err)
+	}
+	reg.values[wallpaperKeys(sidA)[1]] = 0
+	if ok, _ := p.Applied(sidA); ok {
+		t.Fatal("bitta qiymat 1 emas: Applied false bo'lishi kerak")
+	}
+	reg.failRead = func(regKey) error { return errBoom }
+	if ok, err := p.Applied(sidA); ok || !errors.Is(err, errBoom) {
+		t.Fatalf("Applied = (%v, %v), kutilgan (false, errBoom)", ok, err)
+	}
+	if _, err := p.Applied(`..\x`); err == nil {
+		t.Fatal("yaroqsiz SID qabul qilindi")
+	}
+}
+
+func TestWallpaperValuesDoNotOverlapLockValues(t *testing.T) {
+	for _, w := range wallpaperValues {
+		for _, l := range lockValues {
+			if w.machine == l.machine && strings.EqualFold(w.key, l.key) && strings.EqualFold(w.name, l.name) {
+				t.Errorf("%s\\%s ikkala ro'yxatda", w.key, w.name)
+			}
+		}
+	}
+}
+
+func TestWallpaperJournalRejectsLockValue(t *testing.T) {
+	reg := newFakeRegistry()
+	path := filepath.Join(t.TempDir(), "wallpaper.json")
+	if err := NewPolicy(reg, path).Apply(sidA); err != nil {
+		t.Fatal(err)
+	}
+	reg.ops = nil
+	if err := NewWallpaperPolicy(reg, path).Restore(); err == nil {
+		t.Fatal("wallpaper jurnali bloklash qiymatini qabul qildi")
+	}
+	if len(reg.ops) != 0 {
+		t.Errorf("reyestrga tegilmasligi kerak: %v", reg.ops)
+	}
 }
 
 func TestParseRoot(t *testing.T) {
