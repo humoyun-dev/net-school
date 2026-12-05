@@ -83,7 +83,11 @@ func (w wallpaper) UnlockAll() error {
 func (w wallpaper) journals() ([]string, error) {
 	entries, err := os.ReadDir(w.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		// Windows'da katalog o'rnidagi fayl ham ErrNotExist beradi (ENOTDIR = ERROR_PATH_NOT_FOUND), shuning uchun
+		// "yo'q" ekani alohida tekshiriladi.
+		if _, statErr := os.Stat(w.dir); errors.Is(statErr, fs.ErrNotExist) {
+			return nil, nil
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("oboi qulfi jurnallari o'qilmadi: %w", err)
