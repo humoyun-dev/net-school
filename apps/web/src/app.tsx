@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
 import { AccountsPage } from './accounts/accounts-page.tsx';
+import { AuditPage } from './admin/audit-page.tsx';
 import { DevicesPage } from './admin/devices-page.tsx';
 import { EnrollmentsPage } from './admin/enrollments-page.tsx';
 import { SitesPage } from './admin/sites-page.tsx';
@@ -49,6 +50,7 @@ function Pages() {
                 { path: '/accounts', element: <AccountsPage /> },
                 { path: '/admin/sites', element: <SitesPage /> },
                 { path: '/admin/users', element: <UsersPage /> },
+                { path: '/admin/audit', element: <AuditPage /> },
                 { path: '/admin/devices', element: <DevicesPage /> },
                 { path: '/admin/devices/enrollments', element: <EnrollmentsPage /> },
                 { path: '*', element: <Navigate to="/rooms" replace /> },
