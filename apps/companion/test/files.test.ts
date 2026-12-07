@@ -3,15 +3,21 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { z } from 'zod';
+import { commandTargets } from '../../api/src/db/schema.ts';
 import { startTestApp, type TestApp } from '../../api/test/support/app.ts';
 import { setCapabilities, setHeartbeat } from '../../api/test/support/caps.ts';
 import { seedDevice } from '../../api/test/support/device.ts';
 import { startLesson } from '../../api/test/support/lesson.ts';
 import { loginAs } from '../../api/test/support/login.ts';
 import { seedOrg, seedRoom, seedUser } from '../../api/test/support/seed.ts';
+import { StateCache } from '../src/core/cache.ts';
+import { createClock } from '../src/core/clock.ts';
+import { CommandProcessor } from '../src/core/commands.ts';
 import { LessonFiles, safeName } from '../src/core/files.ts';
-import { HubClient } from '../src/core/hub-client.ts';
+import { HubClient, HubError } from '../src/core/hub-client.ts';
 import { generateDeviceKey, RequestSigner } from '../src/core/identity.ts';
+import { OverlayController } from '../src/core/overlay.ts';
 
 const temp = (name: string) => mkdtempSync(join(tmpdir(), name));
 
@@ -44,10 +50,14 @@ describe('with a hub', () => {
   let lessonId: string;
   let files: LessonFiles;
   let hub: HubClient;
+  // Qayta yetkazish daqiqadan keyin: hub soati testda suriladi.
+  let skew = 0;
+  let signer: RequestSigner;
   const folder = join(temp('ns-companion-'), 'NetSchool');
 
   beforeAll(async () => {
     app = await startTestApp({
+      now: () => Date.now() + skew,
       files: { dir: temp('ns-hub-files-'), maxBytes: 5_000_000, quotaBytes: 50_000_000, retentionDays: 30 },
     });
     const { orgId, siteId } = await seedOrg(app.db.db);
@@ -59,15 +69,8 @@ describe('with a hub', () => {
     await setCapabilities(app.db.db, orgId, deviceId, { 'classroom.files': { state: 'available' } });
     await setHeartbeat(app.db.db, deviceId, Date.now());
     lessonId = (await startLesson(app, teacher, roomId)).json.id;
-    hub = new HubClient({
-      origin: app.origin,
-      ca: app.ca,
-      signer: new RequestSigner({
-        deviceId,
-        publicKey: key.publicKey,
-        privateKey: createPrivateKey(key.privateKeyPem),
-      }),
-    });
+    signer = new RequestSigner({ deviceId, publicKey: key.publicKey, privateKey: createPrivateKey(key.privateKeyPem) });
+    hub = new HubClient({ origin: app.origin, ca: app.ca, signer });
     files = new LessonFiles({ hub, folder });
   });
   afterAll(async () => {
@@ -104,6 +107,48 @@ describe('with a hub', () => {
       files.receive({ fileId: id, name: 'x.bin', size: body.length, sha256: '0'.repeat(64) }),
     ).rejects.toThrow();
     expect(readdirSync(folder)).toEqual(before);
+  });
+
+  // Uchdan-uchgacha: birinchi yuklash uzildi → hub bir daqiqadan keyin qayta beradi → fayl tushadi, natija
+  // `succeeded`.
+  test('a delivery interrupted by the network arrives on redelivery', async () => {
+    let fail = true;
+    const flaky = {
+      receive: async (payload: unknown) => {
+        if (!fail) return files.receive(payload);
+        fail = false;
+        throw new HubError('network', 'down');
+      },
+    };
+    const cache = StateCache.open(':memory:');
+    const clock = createClock({ perfNowMs: () => 0, uptimeSeconds: () => 1, wallMs: Date.now });
+    const saved: string[] = [];
+    const processor = new CommandProcessor({
+      hub,
+      cache,
+      overlay: new OverlayController(clock, cache, () => {}),
+      ui: { showMessage: () => {}, showFile: (name) => saved.push(name) },
+      files: flaky,
+    });
+    const pull = async () =>
+      (await hub.json('GET', '/api/v1/device/commands?wait=0', undefined, z.object({ commands: z.array(z.unknown()) })))
+        .commands;
+    const body = randomBytes(5000);
+    await share(body, 'qayta.bin');
+    // Oldingi testlarning buyruqlari ham navbatda: faqat shu faylnikini olamiz.
+    const mine = async () =>
+      (await pull()).filter((c) => (c as { payload: { name?: string } }).payload.name === 'qayta.bin');
+    await processor.handleBatch(await mine());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(saved).toEqual([]);
+    skew += 61_000;
+    signer.syncClock(Date.now() + skew);
+    await processor.handleBatch(await mine());
+    await expect.poll(() => saved).toEqual(['qayta.bin']);
+    expect(readFileSync(join(folder, 'qayta.bin')).equals(body)).toBe(true);
+    await expect
+      .poll(async () => (await app.db.db.select().from(commandTargets)).map((t) => t.status))
+      .toContain('succeeded');
   });
 
   test('submitted work reaches the teacher', async () => {
