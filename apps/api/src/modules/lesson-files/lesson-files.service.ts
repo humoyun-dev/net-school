@@ -26,6 +26,11 @@ const DELIVER_TTL_SECONDS = 600;
 // E'lon qilingan, lekin baytlari kelmagan yozuv.
 const PENDING_TTL_MS = 60 * 60_000;
 const MAX_FILES_PER_LESSON = 500;
+// Bitta kompyuter omborni to'ldira olmasin: har darsda shuncha fayl, jami 3 ta eng katta fayl hajmi va bir vaqtda
+// ko'pi bilan 2 ta yuklanmagan e'lon. O'quvchi ishlari kvotaning 80%idan oshmaydi — o'qituvchi materialiga joy qoladi.
+const MAX_SUBMISSIONS = 20;
+const MAX_OPEN_DECLARATIONS = 2;
+const SUBMISSION_QUOTA_SHARE = 0.8;
 
 type FileRow = typeof lessonFiles.$inferSelect;
 type LessonRow = typeof lessons.$inferSelect;
@@ -39,6 +44,16 @@ const view = (f: FileRow, hostname: string | null): LessonFile => ({
   createdAt: f.createdAt.toISOString(),
   hostname,
 });
+
+// Kvota tekshiruvlari navbatlanadi. `no key update`: audit yozuvlarining tashkilot FK'si kutmaydi (aks holda dars
+// tugashi bilan deadlock).
+export async function lockQuota(tx: Db, organizationId: string): Promise<void> {
+  await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId))
+    .for('no key update');
+}
 
 @Injectable()
 export class LessonFilesService {
@@ -143,6 +158,36 @@ export class LessonFilesService {
     return this.#open(file);
   }
 
+  async remove(ctx: RequestContext, fileId: string): Promise<void> {
+    const actor = this.access.actor(ctx);
+    const [file] = isUuid(fileId)
+      ? await this.db
+          .select()
+          .from(lessonFiles)
+          .where(and(eq(lessonFiles.id, fileId), eq(lessonFiles.organizationId, actor.organizationId)))
+      : [];
+    if (!file) return this.access.deny(ctx, 'command.issue', { targetType: 'lesson_file', targetId: fileId });
+    await this.#owned(ctx, file.lessonId);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(lessonFiles).where(eq(lessonFiles.id, file.id));
+      await this.audit.write(
+        tx,
+        {
+          organizationId: file.organizationId,
+          siteId: file.siteId,
+          actorUserId: actor.userId,
+          action: 'lesson.file_delete',
+          targetType: 'lesson',
+          targetId: file.lessonId,
+          result: 'succeeded',
+          details: { fileId: file.id, name: file.name, kind: file.kind },
+        },
+        ctx.correlationId,
+      );
+    });
+    await rm(join(this.#store().dir, file.id), { force: true });
+  }
+
   // Qurilma: faqat o'zi qatnashayotgan faol darsning materiali.
   async deviceDownload(device: AuthenticatedDevice, fileId: string) {
     const lessonId = await this.#activeLesson(device.id);
@@ -243,28 +288,35 @@ export class LessonFilesService {
     return removed.length;
   }
 
-  // Kvota tashkilot qatori qulflangan holda tekshiriladi: parallel yuklashlar uni oshirib yubormaydi.
+  // Kvota qulf ostida tekshiriladi: parallel yuklashlar uni oshirib yubormaydi.
   async #insert(
     tx: Db,
     lesson: LessonRow,
     values: Pick<FileRow, 'id' | 'kind' | 'name' | 'size' | 'sha256' | 'status'> & { deviceId?: string },
   ): Promise<FileRow> {
-    const { quotaBytes } = this.#store();
-    await tx
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.id, lesson.organizationId))
-      .for('update');
+    const { quotaBytes, maxBytes } = this.#store();
+    await lockQuota(tx, lesson.organizationId);
+    const inLesson = sql`${lessonFiles.lessonId} = ${lesson.id}`;
+    const mine = values.deviceId ? sql`${inLesson} and ${lessonFiles.deviceId} = ${values.deviceId}` : sql`false`;
     const [used] = await tx
       .select({
         bytes: sum(lessonFiles.size),
-        count: sql<number>`count(*) filter (where ${lessonFiles.lessonId} = ${lesson.id})::int`,
+        materials: sql<number>`count(*) filter (where ${inLesson} and ${lessonFiles.kind} = 'material')::int`,
+        mineCount: sql<number>`count(*) filter (where ${mine})::int`,
+        mineOpen: sql<number>`count(*) filter (where ${mine} and ${lessonFiles.status} = 'pending')::int`,
+        mineBytes: sql<string | null>`sum(${lessonFiles.size}) filter (where ${mine})`,
       })
       .from(lessonFiles)
       .where(eq(lessonFiles.organizationId, lesson.organizationId));
-    if (Number(used?.bytes ?? 0) + values.size > quotaBytes || (used?.count ?? 0) >= MAX_FILES_PER_LESSON) {
-      throw new ApiError('conflict', 'File storage quota exceeded', 'quota_exceeded');
-    }
+    const total = Number(used?.bytes ?? 0) + values.size;
+    const over =
+      values.kind === 'material'
+        ? total > quotaBytes || (used?.materials ?? 0) >= MAX_FILES_PER_LESSON
+        : total > quotaBytes * SUBMISSION_QUOTA_SHARE ||
+          (used?.mineCount ?? 0) >= MAX_SUBMISSIONS ||
+          (used?.mineOpen ?? 0) >= MAX_OPEN_DECLARATIONS ||
+          Number(used?.mineBytes ?? 0) + values.size > 3 * maxBytes;
+    if (over) throw new ApiError('conflict', 'File storage quota exceeded', 'quota_exceeded');
     const [row] = await tx
       .insert(lessonFiles)
       .values({

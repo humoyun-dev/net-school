@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -47,6 +48,12 @@ export class LessonFilesController {
   @Get('rooms/:roomId/lesson-files')
   list(@Param('roomId') roomId: string, @Req() req: Request) {
     return this.files.ofRoom(requestContext(req), roomId);
+  }
+
+  @Delete('lesson-files/:fileId')
+  @HttpCode(204)
+  async remove(@Param('fileId') fileId: string, @Req() req: Request): Promise<void> {
+    await this.files.remove(requestContext(req), fileId);
   }
 
   @Get('lesson-files/:fileId/content')

@@ -106,11 +106,13 @@ export class CommandProcessor {
       let outcome: CommandOutcome = { status: 'succeeded' };
       try {
         this.#ui.showFile?.(await files.receive(command.payload));
-      } catch {
+      } catch (err) {
+        // Vaqtinchalik xato: natija yozilmaydi, hub buyruqni bir daqiqadan keyin qayta beradi.
+        if (transient(err)) return;
         outcome = ERROR;
       }
       this.#cache.recordOutcome(command.commandId, outcome, this.#now());
-      // Receipt yetmasa hub buyruqni qayta yetkazadi va saqlangan natija yuboriladi.
+      // Receipt yetmasa hub buyruqni keyinroq qayta beradi va saqlangan natija yuboriladi.
       await this.#send(command.commandId, receiptOf(outcome)).catch(() => undefined);
     } finally {
       this.#downloading.delete(command.commandId);
@@ -175,3 +177,6 @@ export class CommandProcessor {
 function receiptOf(outcome: CommandOutcome): Receipt {
   return outcome.status === 'succeeded' ? { status: 'succeeded' } : { status: 'failed', reason: outcome.reason };
 }
+
+const transient = (err: unknown) =>
+  err instanceof HubError && (err.kind !== 'http' || err.status === 401 || (err.status ?? 0) >= 500);

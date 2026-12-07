@@ -45,6 +45,16 @@ describe('lesson files', () => {
     });
   });
 
+  test('a file is deleted after confirmation', async () => {
+    const { sent } = renderPage(<LessonFilesPanel roomId={ROOM} lessonId={null} canShare={false} />, orgAdmin, {
+      get: () => ({ lessonId: LESSON, files: [file(1)] }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: "ish-1.zipni o'chirish" }));
+    expect(sent).toEqual([]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tasdiqlash' }));
+    await waitFor(() => expect(sent[0]).toMatchObject({ method: 'DELETE', path: `/api/v1/lesson-files/${id(101)}` }));
+  });
+
   test('stays out of the way when there is nothing to show', async () => {
     const { gets, container } = renderPage(
       <LessonFilesPanel roomId={ROOM} lessonId={null} canShare={false} />,

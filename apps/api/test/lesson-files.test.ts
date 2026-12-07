@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, lessonFiles } from '../src/db/schema.ts';
+import { lockQuota } from '../src/modules/lesson-files/lesson-files.service.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { setCapabilities, setHeartbeat } from './support/caps.ts';
@@ -176,5 +177,63 @@ describe('a computer submits work', () => {
     await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
     expect(await app.db.db.select().from(lessonFiles)).toEqual([]);
     expect(readdirSync(dir)).not.toContain(json.id);
+  });
+});
+
+describe('review fixes', () => {
+  // Faqat haqiqiy PostgreSQL'da (CI): PGlite bitta ulanishda tranzaksiyalarni ketma-ket bajaradi.
+  test.skipIf(!process.env.TEST_DATABASE_URL)('the quota lock does not block audit writes (no deadlock)', async () => {
+    await app.db.db.transaction(async (tx) => {
+      await lockQuota(tx, orgId);
+      const insert = app.db.db
+        .insert(auditEvents)
+        .values({ organizationId: orgId, action: 'x.y', result: 'succeeded', correlationId: 'c', details: {} })
+        .then(() => 'written');
+      const timeout = new Promise((resolve) => setTimeout(() => resolve('blocked'), 3000));
+      expect(await Promise.race([insert, timeout])).toBe('written');
+    });
+  });
+
+  test('an acknowledged delivery is offered again only after a minute without a result', async () => {
+    await share(randomBytes(10));
+    const pull = async () => (await asDevice(pc, 'GET', '/api/v1/device/commands?wait=0')).json.commands;
+    const [command] = await pull();
+    await asDevice(pc, 'POST', `/api/v1/device/commands/${command.commandId}/receipt`, { status: 'acknowledged' });
+    expect(await pull()).toEqual([]);
+    now += 61_000;
+    expect(await pull()).toHaveLength(1);
+    // Long-poll aylanib qolmaydi: yana bir daqiqa jim.
+    expect(await pull()).toEqual([]);
+  });
+
+  test('one computer cannot fill the storage', async () => {
+    const body = randomBytes(1000);
+    const first = await declare(pc, body);
+    expect((await declare(pc, body)).status).toBe(201);
+    // Bir vaqtda ko'pi bilan ikkita ochiq e'lon.
+    expect((await declare(pc, body)).json.error.reason).toBe('quota_exceeded');
+    expect(await put(pc, first.json.id, body)).toBe(204);
+    expect((await declare(pc, body)).status).toBe(201);
+  });
+
+  test('submissions leave room for the teacher', async () => {
+    const body = randomBytes(5000);
+    expect((await declare(pc, body)).status).toBe(201);
+    expect((await declare(pc, body)).json.error.reason).toBe('quota_exceeded');
+    expect((await share(randomBytes(5000))).status).toBe(201);
+  });
+
+  test('the teacher can delete a file', async () => {
+    const { json } = await share(randomBytes(100));
+    const other = await loginAs(app, 'teacher2');
+    const remove = (cookie: string) => app.request('DELETE', `/api/v1/lesson-files/${json.id}`, { cookie });
+    expect((await remove(other)).status).toBe(403);
+    expect((await remove(teacher)).status).toBe(204);
+    expect((await list()).json.files).toEqual([]);
+    expect(readdirSync(dir)).not.toContain(json.id);
+  });
+
+  test('names with direction-override characters are refused', async () => {
+    expect((await share(randomBytes(10), teacher, 'hisobot\u202excod.exe')).status).toBe(400);
   });
 });

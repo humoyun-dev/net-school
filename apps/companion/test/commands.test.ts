@@ -239,6 +239,23 @@ describe('file delivery', () => {
     expect(calls).toBe(1);
   });
 
+  // Tarmoq uzilishi yakuniy emas: hub buyruqni qayta beradi va yuklash takrorlanadi.
+  test('a network failure is retried on redelivery, not reported as failed', async () => {
+    let calls = 0;
+    const { processor, receipts } = setup([], async () => {
+      if (++calls === 1) throw new HubError('network', 'down');
+      return 'a.txt';
+    });
+    const file = command('file.deliver', '1', { fileId: 'x' });
+    await processor.handleBatch([file]);
+    await settle();
+    expect(statusesOf(receipts, file.commandId)).toEqual(['acknowledged']);
+    await processor.handleBatch([file]);
+    await settle();
+    expect(calls).toBe(2);
+    expect(statusesOf(receipts, file.commandId).at(-1)).toBe('succeeded');
+  });
+
   test('a failed download is reported', async () => {
     const { processor, receipts } = setup([], async () => {
       throw new Error('checksum');

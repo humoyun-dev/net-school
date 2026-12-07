@@ -124,11 +124,29 @@ export class HubClient {
     body: { from: string; size: number } | null,
     consume: (res: IncomingMessage) => Promise<void>,
   ): Promise<void> {
+    let res = await this.#open(method, path, body);
+    // 401: parallel so'rov imzo tartibini buzgan bo'lishi mumkin (JSON yo'lidagi kabi bir marta qayta imzolanadi).
+    if (res.statusCode === 401 && this.#signer) {
+      res.resume();
+      const hubTime = res.headers.date ? Date.parse(res.headers.date) : Number.NaN;
+      if (Number.isFinite(hubTime)) this.#signer.syncClock(hubTime);
+      await sleep(RETRY_DELAY_MS);
+      res = await this.#open(method, path, body);
+    }
+    const status = res.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      res.resume();
+      throw new HubError('http', `hub answered ${status}`, status);
+    }
+    await consume(res);
+  }
+
+  #open(method: 'GET' | 'PUT', path: string, body: { from: string; size: number } | null): Promise<IncomingMessage> {
     const headers: Record<string, string | number> = {
       ...(body ? { 'content-type': 'application/octet-stream', 'content-length': body.size } : {}),
       ...this.#signer?.sign(method, path, Buffer.alloc(0)),
     };
-    const res = await new Promise<IncomingMessage>((resolve, reject) => {
+    return new Promise<IncomingMessage>((resolve, reject) => {
       const req = request(
         {
           agent: this.agent,
@@ -145,12 +163,6 @@ export class HubClient {
       if (!body) req.end();
       else pipeline(createReadStream(body.from), req).catch((err) => reject(toHubError(err)));
     });
-    const status = res.statusCode ?? 0;
-    if (status < 200 || status >= 300) {
-      res.resume();
-      throw new HubError('http', `hub answered ${status}`, status);
-    }
-    await consume(res);
   }
 
   async #exchange<T>(

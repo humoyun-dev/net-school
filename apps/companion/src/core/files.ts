@@ -68,7 +68,8 @@ export class LessonFiles {
       }
       throw new Error('too many files with the same name');
     } finally {
-      await rm(temp, { force: true });
+      // Tozalash xatosi (skaner faylni ushlab turishi) saqlangan faylni "yiqildi" qilmaydi.
+      await rm(temp, { force: true }).catch(() => undefined);
     }
   }
 

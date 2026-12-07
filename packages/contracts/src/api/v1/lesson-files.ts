@@ -5,7 +5,8 @@ export const fileNameSchema = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^[^\p{Cc}]+$/u);
+  // Cf: yo'nalishni almashtiruvchi belgilar `.exe`ni `.docx` qilib ko'rsata oladi.
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
 export const shareFileQuerySchema = z.object({ name: fileNameSchema });
 export const declareFileRequestSchema = z.strictObject({
   name: fileNameSchema,

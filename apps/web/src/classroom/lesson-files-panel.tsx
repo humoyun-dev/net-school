@@ -1,9 +1,10 @@
 import { type LessonFile, lessonFileSchema } from '@netschool/contracts';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
-import { useLoad } from '../admin/common.tsx';
+import { FormDialog, useLoad } from '../admin/common.tsx';
 import { useApi } from '../api/api-context.tsx';
 import { useErrorText, useI18n } from '../i18n/i18n.tsx';
+import { Button } from '../ui/button.tsx';
 
 const filesSchema = z.object({ lessonId: z.uuid().nullable(), files: z.array(lessonFileSchema) });
 const REFRESH_MS = 10_000;
@@ -17,6 +18,7 @@ export function LessonFilesPanel(props: { roomId: string; lessonId: string | nul
   const [failed, setFailed] = useState<string | null>(null);
   // Fayl tanlagich boshqarilmaydi: yuborilgach qayta yaratiladi (o'sha faylni yana tanlash mumkin).
   const [round, setRound] = useState(0);
+  const [removing, setRemoving] = useState<LessonFile | null>(null);
   const url = `/api/v1/rooms/${props.roomId}/lesson-files`;
   const list = useLoad(`${props.roomId}:${props.lessonId}`, (signal) => api.get(url, filesSchema, signal));
   const { reload } = list;
@@ -80,9 +82,24 @@ export function LessonFilesPanel(props: { roomId: string; lessonId: string | nul
             <span className="text-muted-foreground">{f.kind === 'material' ? t('files.shared') : f.hostname}</span>
             <span className="tabular text-muted-foreground">{(f.size / 1_000_000).toFixed(1)} MB</span>
             <span className="tabular text-muted-foreground">{new Date(f.createdAt).toLocaleTimeString(locale)}</span>
+            <Button variant="ghost" size="sm" onClick={() => setRemoving(f)}>
+              {t('files.delete', { name: f.name })}
+            </Button>
           </li>
         ))}
       </ul>
+      {removing && (
+        <FormDialog
+          title={t('files.delete', { name: removing.name })}
+          submitLabel={t('common.confirm')}
+          destructive
+          onSubmit={async () => {
+            await api.send('DELETE', `/api/v1/lesson-files/${removing.id}`, undefined, null);
+            reload();
+          }}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </section>
   );
 }

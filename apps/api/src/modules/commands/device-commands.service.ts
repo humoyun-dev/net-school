@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { DeviceCommand, ReceiptRequest } from '@netschool/contracts';
 import { applyReceipt, type CommandType, type TargetStatus } from '@netschool/domain';
-import { and, asc, eq, gt, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lte, or } from 'drizzle-orm';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
@@ -12,6 +12,9 @@ import { EventLog, Outbox } from '../events/event-log.ts';
 import { DEVICE_NOTIFIER, type Notifier } from '../events/notifier.ts';
 
 export const MAX_WAIT_SECONDS = 25;
+// Tasdiqlangan fayl yetkazish shuncha vaqt natijasiz qolsa qayta beriladi (Companion qayta ishga tushgan yoki tarmoq
+// uzilgan bo'lishi mumkin). Yuklab turgan Companion takrorni e'tiborsiz qoldiradi.
+const REDELIVER_AFTER_MS = 60_000;
 
 @Injectable()
 export class DeviceCommandsService {
@@ -43,7 +46,14 @@ export class DeviceCommandsService {
         .where(
           and(
             eq(commandTargets.deviceId, device.id),
-            inArray(commandTargets.status, ['pending', 'sent']),
+            or(
+              inArray(commandTargets.status, ['pending', 'sent']),
+              and(
+                eq(commandTargets.status, 'acknowledged'),
+                eq(commands.type, 'file.deliver'),
+                lte(commandTargets.updatedAt, new Date(now.getTime() - REDELIVER_AFTER_MS)),
+              ),
+            ),
             gt(commands.expiresAt, now),
             // Yopilgan darsda ochiq qolgan yagona buyruq — qayta yuklash ogohlantirishi (qolganlari dars bilan bekor).
             or(eq(lessons.status, 'active'), eq(commands.type, 'message.show')),
@@ -52,6 +62,14 @@ export class DeviceCommandsService {
         .orderBy(asc(commands.seq))
         // Dars tugashi/expiry bilan poyga: lock'dan keyin shart qayta tekshiriladi, bekor qilingan target yetkazilmaydi.
         .for('update', { of: commandTargets });
+      // Qayta berilgan yetkazish keyingi daqiqagacha jim: long-poll aylanib qolmaydi.
+      const redelivered = rows.filter((r) => r.target.status === 'acknowledged').map((r) => r.command.id);
+      if (redelivered.length > 0) {
+        await tx
+          .update(commandTargets)
+          .set({ updatedAt: now })
+          .where(and(eq(commandTargets.deviceId, device.id), inArray(commandTargets.commandId, redelivered)));
+      }
       const fresh = rows.filter((r) => r.target.status === 'pending');
       if (fresh.length > 0) {
         await this.events.lockRooms(

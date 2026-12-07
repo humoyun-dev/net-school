@@ -520,6 +520,8 @@ export const uz = {
   'error.conflict.lesson_ended': 'Dars tugagan',
   'audit.a.lesson.file_share': 'Darsga fayl yuborildi',
   'audit.a.lesson.file_submit': 'Ish topshirildi',
+  'files.delete': "{name}ni o'chirish",
+  'audit.a.lesson.file_delete': "Dars fayli o'chirildi",
 };
 
 export type StringKey = keyof typeof uz;
@@ -1046,6 +1048,8 @@ const ru: Strings = {
   'error.conflict.lesson_ended': 'Урок завершён',
   'audit.a.lesson.file_share': 'Файл отправлен на урок',
   'audit.a.lesson.file_submit': 'Работа сдана',
+  'files.delete': 'Удалить {name}',
+  'audit.a.lesson.file_delete': 'Файл урока удалён',
 };
 
 const en: Strings = {
@@ -1568,6 +1572,8 @@ const en: Strings = {
   'error.conflict.lesson_ended': 'The lesson has ended',
   'audit.a.lesson.file_share': 'File shared with a lesson',
   'audit.a.lesson.file_submit': 'Work submitted',
+  'files.delete': 'Delete {name}',
+  'audit.a.lesson.file_delete': 'Lesson file deleted',
 };
 
 export type Locale = 'uz' | 'ru' | 'en';
