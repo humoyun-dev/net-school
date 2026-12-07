@@ -5,6 +5,8 @@ import type { OverlayController } from './overlay.ts';
 
 export interface CommandUi {
   showMessage(text: string): void;
+  // P2b: o'qituvchi yuborgan fayl saqlandi.
+  showFile?(name: string): void;
 }
 
 // Noma'lum `type` ham o'qiladi: yangi hub eski Companion'ga yangi buyruq yuborsa `unsupported` deb javob beriladi.
@@ -36,12 +38,16 @@ export class CommandProcessor {
   readonly #ui: CommandUi;
   readonly #now: () => number;
   readonly #retryDelayMs: number;
+  readonly #files: { receive(payload: unknown): Promise<string> } | null;
+  // Hozir yuklanayotgan fayl buyruqlari: qayta yetkazilsa ikkinchi marta boshlanmaydi.
+  readonly #downloading = new Set<string>();
 
   constructor(deps: {
     hub: Pick<HubClient, 'json'>;
     cache: StateCache;
     overlay: OverlayController;
     ui: CommandUi;
+    files?: { receive(payload: unknown): Promise<string> };
     now?: () => number;
     retryDelayMs?: number;
   }) {
@@ -49,6 +55,7 @@ export class CommandProcessor {
     this.#cache = deps.cache;
     this.#overlay = deps.overlay;
     this.#ui = deps.ui;
+    this.#files = deps.files ?? null;
     this.#now = deps.now ?? Date.now;
     this.#retryDelayMs = deps.retryDelayMs ?? 250;
   }
@@ -80,11 +87,34 @@ export class CommandProcessor {
       await this.#send(command.commandId, receiptOf(stored), signal);
       return;
     }
+    if (this.#downloading.has(command.commandId)) return;
     // Ack avval: hub qabul qilmasa (masalan bekor qilingan) buyruq bajarilmaydi.
     if ((await this.#send(command.commandId, { status: 'acknowledged' }, signal)) === 'refused') return;
+    if (command.type === 'file.deliver' && this.#files) {
+      // Fonda: katta fayl yuklanayotganda keyingi buyruqlar (bloklash) kutmaydi.
+      void this.#deliver(command, this.#files);
+      return;
+    }
     const outcome = this.#execute(command, unlockedLater);
     this.#cache.recordOutcome(command.commandId, outcome, this.#now());
     await this.#send(command.commandId, receiptOf(outcome), signal);
+  }
+
+  async #deliver(command: Command, files: { receive(payload: unknown): Promise<string> }): Promise<void> {
+    this.#downloading.add(command.commandId);
+    try {
+      let outcome: CommandOutcome = { status: 'succeeded' };
+      try {
+        this.#ui.showFile?.(await files.receive(command.payload));
+      } catch {
+        outcome = ERROR;
+      }
+      this.#cache.recordOutcome(command.commandId, outcome, this.#now());
+      // Receipt yetmasa hub buyruqni qayta yetkazadi va saqlangan natija yuboriladi.
+      await this.#send(command.commandId, receiptOf(outcome)).catch(() => undefined);
+    } finally {
+      this.#downloading.delete(command.commandId);
+    }
   }
 
   #execute(command: Command, unlockedLater: boolean): CommandOutcome {

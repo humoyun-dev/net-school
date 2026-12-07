@@ -66,6 +66,17 @@ function render(): void {
       ask.addEventListener('click', () => void run(() => window.netschool.raiseHelp()));
       nodes.push(ask);
     }
+    const submit = el('button', strings.fileSubmit);
+    submit.addEventListener('click', async () => {
+      submit.disabled = true;
+      try {
+        if (await window.netschool.submitWork()) notice = strings.fileSubmitted;
+      } catch {
+        notice = strings.fileSubmitFailed;
+      }
+      render();
+    });
+    nodes.push(submit);
   }
   if (notice) nodes.push(el('p', notice, 'muted'));
   root.replaceChildren(...nodes);
