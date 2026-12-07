@@ -97,6 +97,8 @@ services:
       NETSCHOOL_EXTENSION_ID_EDGE: ${NETSCHOOL_EXTENSION_ID_EDGE:-}
       # P2g: markaziy dastur katalogi (oflayn kesh).
       PACKAGES_DIR: /var/lib/netschool/packages
+      # P2b: dars fayllari (30 kundan keyin o'chiriladi).
+      FILES_DIR: /var/lib/netschool/files
     secrets: [api_tls_cert, api_tls_key, netschool_database_url, meshcentral_service_password]
     networks:
       hub:
@@ -105,6 +107,7 @@ services:
     volumes:
       - meshcentral-ca:/run/meshcentral-ca:ro
       - packages:/var/lib/netschool/packages
+      - lesson-files:/var/lib/netschool/files
     ports:
       - "443:8443"
       - "8444:8444"
@@ -149,3 +152,4 @@ volumes:
   meshcentral-files:
   meshcentral-ca:
   packages:
+  lesson-files:

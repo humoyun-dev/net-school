@@ -15,7 +15,8 @@ export const targetStatusSchema = z.enum([
   'cancelled',
 ]);
 export const failureReasonSchema = z.enum(['unsupported', 'permission_required', 'error']);
-export const commandTypeSchema = z.enum(['message.show', 'overlay.lock', 'overlay.unlock']);
+// `file.deliver` faqat hub yaratadi (dars fayli yuklanganda): issueCommandRequestSchema'da yo'q.
+export const commandTypeSchema = z.enum(['message.show', 'overlay.lock', 'overlay.unlock', 'file.deliver']);
 
 // Barcha turlarga umumiy: kimga va qancha muddat.
 const targeting = {

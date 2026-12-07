@@ -1,10 +1,11 @@
 // Spec §9: typed buyruqlar va har qurilma uchun alohida natija.
-export type CommandType = 'message.show' | 'overlay.lock' | 'overlay.unlock';
+export type CommandType = 'message.show' | 'overlay.lock' | 'overlay.unlock' | 'file.deliver';
 
 export const COMMAND_CAPABILITY: Record<CommandType, string> = {
   'message.show': 'classroom.message',
   'overlay.lock': 'classroom.overlay',
   'overlay.unlock': 'classroom.overlay',
+  'file.deliver': 'classroom.files',
 };
 
 export type TargetStatus = 'pending' | 'sent' | 'acknowledged' | 'succeeded' | 'failed' | 'expired' | 'cancelled';

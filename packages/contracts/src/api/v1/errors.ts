@@ -35,6 +35,8 @@ export const CONFLICT_REASONS = [
   'package_exists',
   'action_not_paused',
   'action_finished',
+  'quota_exceeded',
+  'lesson_ended',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 

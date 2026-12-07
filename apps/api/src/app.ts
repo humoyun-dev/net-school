@@ -21,6 +21,7 @@ import { EventsApiModule } from './modules/events/events-api.module.ts';
 import { HealthController, MESH_LINK, type MeshLink } from './modules/health/health.controller.ts';
 import { HelpRequestsModule } from './modules/help-requests/help-requests.module.ts';
 import { IdentityModule } from './modules/identity/identity.module.ts';
+import { LessonFilesModule } from './modules/lesson-files/lesson-files.module.ts';
 import { LessonsModule } from './modules/lessons/lessons.module.ts';
 import { OrganizationModule } from './modules/organization/organization.module.ts';
 import { PolicyModule } from './modules/policy/policy.module.ts';
@@ -97,6 +98,7 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       PolicyModule,
       AccountsModule,
       SoftwareModule,
+      LessonFilesModule,
       WorkersModule,
       EventsApiModule,
     ],

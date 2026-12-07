@@ -141,6 +141,57 @@ export class CommandsService {
     });
   }
 
+  // Hub'ning o'zi yaratadigan buyruq (`file.deliver`): chaqiruvchi ruxsat va dars holatini tekshirgan, tranzaksiya
+  // uniki. Qodir bo'lmagan qurilma `failed` bo'ladi.
+  async dispatch(
+    tx: Db,
+    lesson: { id: string; organizationId: string; siteId: string; roomId: string },
+    type: CommandType,
+    payload: Record<string, unknown>,
+    issuedBy: string,
+    ttlSeconds: number,
+  ): Promise<void> {
+    const now = this.now();
+    const gates = await this.#gate(tx, type, await this.#members(tx, lesson.id), now);
+    const [command] = await tx
+      .insert(commands)
+      .values({
+        organizationId: lesson.organizationId,
+        siteId: lesson.siteId,
+        lessonId: lesson.id,
+        issuedBy,
+        type,
+        payload,
+        issuedAt: new Date(now),
+        expiresAt: new Date(now + ttlSeconds * 1000),
+      })
+      .returning();
+    if (!command) throw new Error('command insert failed');
+    if (gates.length === 0) return;
+    await tx.insert(commandTargets).values(
+      gates.map((g) => ({
+        commandId: command.id,
+        deviceId: g.deviceId,
+        organizationId: lesson.organizationId,
+        status: g.status,
+        reason: g.status === 'failed' ? g.reason : null,
+        updatedAt: new Date(now),
+        finishedAt: g.status === 'failed' ? new Date(now) : null,
+      })),
+    );
+    const pending = gates.filter((g) => g.status === 'pending').map((g) => g.deviceId);
+    await this.events.append(tx, {
+      organizationId: lesson.organizationId,
+      siteId: lesson.siteId,
+      roomId: lesson.roomId,
+      lessonId: lesson.id,
+      type: 'command.created',
+      data: { commandId: command.id, type, targets: gates.length, pending: pending.length },
+    });
+    await this.outbox.enqueue(tx, lesson.organizationId, 'notify.devices', { deviceIds: pending });
+    await this.outbox.enqueue(tx, lesson.organizationId, 'notify.rooms', { roomIds: [lesson.roomId] });
+  }
+
   async get(ctx: RequestContext, commandId: string): Promise<Command> {
     const actor = this.access.actor(ctx);
     const [command] = isUuid(commandId)

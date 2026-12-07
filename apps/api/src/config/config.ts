@@ -20,6 +20,8 @@ export interface ApiConfig {
   extensionIds?: { chrome: string | null; edge: string | null };
   // P2g: paketlar katalogi (PACKAGES_DIR) va bitta paket chegarasi; null — katalog o'chiq.
   software?: { dir: string; maxBytes: number } | null;
+  // P2b: dars fayllari (FILES_DIR); null — o'chiq.
+  files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
 }
 
 export interface GatewayConfig {
@@ -113,6 +115,18 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
   if (!Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > 2 ** 31)
     problems.push('SOFTWARE_MAX_BYTES must be a positive integer up to 2147483648');
 
+  const filesDir = read(env, 'FILES_DIR') || null;
+  const number = (name: string, fallback: number, max: number) => {
+    const value = Number(env[name] || fallback);
+    if (!Number.isInteger(value) || value <= 0 || value > max) problems.push(`${name} must be a positive integer`);
+    return value;
+  };
+  const fileLimits = {
+    maxBytes: number('FILES_MAX_BYTES', 100 * 1024 ** 2, 2 ** 31 - 1),
+    quotaBytes: number('FILES_QUOTA_BYTES', 20 * 1024 ** 3, Number.MAX_SAFE_INTEGER),
+    retentionDays: number('FILES_RETENTION_DAYS', 30, 3650),
+  };
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -127,6 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     webDistDir,
     extensionIds,
     software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1) } : null,
+    files: filesDir ? { dir: filesDir, ...fileLimits } : null,
   };
 }
 

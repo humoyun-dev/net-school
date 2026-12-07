@@ -48,3 +48,17 @@ export class HelperAuthGuard implements CanActivate {
     return authenticate(this.verifier, context, 'helper');
   }
 }
+
+// P2b: ikkilik yuklash (`PUT .../content`). Imzo bo'sh tana ustida — yo'lda yozuv id'si bor, tana esa handler'da
+// oldin imzolangan e'londagi o'lcham va SHA-256 bilan solishtiriladi. Faqat shunday handler'da ishlatiladi.
+@Injectable()
+export class DeviceUploadGuard implements CanActivate {
+  constructor(@Inject(DeviceVerifier) private readonly verifier: DeviceVerifier) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<Request>();
+    const device = await this.verifier.verify(req.method, req.originalUrl, req.headers, Buffer.alloc(0), 'companion');
+    authenticated.set(req, device);
+    return true;
+  }
+}

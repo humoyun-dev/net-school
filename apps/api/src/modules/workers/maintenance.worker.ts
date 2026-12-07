@@ -8,6 +8,7 @@ import { commands, commandTargets, events, idempotencyKeys, lessons, outbox } fr
 import { AccountsService } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
+import { LessonFilesService } from '../lesson-files/lesson-files.service.ts';
 import { LessonsService } from '../lessons/lessons.service.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
 import { RolloutService } from '../software/rollout.service.ts';
@@ -37,6 +38,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     @Inject(AuditWriter) private readonly audit: AuditWriter,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(RolloutService) private readonly rollout: RolloutService,
+    @Inject(LessonFilesService) private readonly files: LessonFilesService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -65,7 +67,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     // Soat orqaga ketsa (now < oxirgi) ham tozalash to'xtab qolmaydi.
     const last = this.#lastPurge;
     if (last === undefined || now < last || now - last >= PURGE_EVERY_MS) {
-      purged = await this.#purge(now);
+      purged = (await this.#purge(now)) + (await this.files.purge(now));
       this.#lastPurge = now;
     }
     return { expiredTargets, expiredAccountTargets, endedLessons, expiredSessions, purged };

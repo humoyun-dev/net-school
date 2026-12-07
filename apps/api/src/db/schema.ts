@@ -402,7 +402,7 @@ export const commands = pgTable(
       columns: [t.organizationId, t.issuedBy],
       foreignColumns: [users.organizationId, users.id],
     }),
-    check('commands_type', sql`${t.type} in ('message.show', 'overlay.lock', 'overlay.unlock')`),
+    check('commands_type', sql`${t.type} in ('message.show', 'overlay.lock', 'overlay.unlock', 'file.deliver')`),
     index('commands_lesson_issued').on(t.lessonId, t.issuedAt.desc()),
     index('commands_expires_at').on(t.expiresAt),
   ],
@@ -1019,5 +1019,36 @@ export const softwareActionTargets = pgTable(
       sql`${t.status} in ('queued', 'pending', 'done', 'failed', 'expired', 'cancelled')`,
     ),
     index('software_action_targets_pending').on(t.deviceId).where(sql`${t.status} = 'pending'`),
+  ],
+);
+
+// P2b: dars fayllari. Mazmun diskda (`FILES_DIR/<id>`), bu yerda faqat metadata.
+export const lessonFiles = pgTable(
+  'lesson_files',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    lessonId: uuid('lesson_id').notNull(),
+    kind: text('kind').notNull(),
+    deviceId: uuid('device_id'),
+    name: text('name').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    // pending — qurilma e'lon qilgan, baytlar hali kelmagan.
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'lesson_files_lesson_fk',
+      columns: [t.organizationId, t.lessonId],
+      foreignColumns: [lessons.organizationId, lessons.id],
+    }),
+    check('lesson_files_kind', sql`${t.kind} in ('material', 'submission')`),
+    check('lesson_files_status', sql`${t.status} in ('pending', 'ready')`),
+    index('lesson_files_lesson').on(t.lessonId, t.createdAt),
+    index('lesson_files_org').on(t.organizationId),
+    index('lesson_files_created').on(t.createdAt),
   ],
 );

@@ -1,9 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Readable, Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import type { SoftwarePackage } from '@netschool/contracts';
 import { authorize } from '@netschool/domain';
@@ -12,6 +10,7 @@ import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
+import { receiveFile } from '../../common/receive-file.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
@@ -71,7 +70,9 @@ export class CatalogService {
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `.upload-${randomUUID()}`);
     try {
-      const { size, sha256 } = await this.#receive(body, temp, maxBytes);
+      const { size, sha256, head, tooLarge } = await receiveFile(body, temp, maxBytes, OLE_MAGIC.length);
+      if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
+      if (!head.equals(OLE_MAGIC)) throw new ApiError('validation_failed', 'File is not a Windows Installer package');
       return await this.db.transaction(async (tx) => {
         // Takror (parallel yuklash ham) qisman unique indeks bilan rad etiladi.
         const [row] = await tx
@@ -135,30 +136,6 @@ export class CatalogService {
   #store() {
     if (!this.config.software) throw new ApiError('capability_unavailable', 'Package storage is not configured');
     return this.config.software;
-  }
-
-  // Oqim diskka yoziladi va shu paytda hash'lanadi. pipeline: yozish xatosi (disk to'la, huquq yo'q) so'rovning
-  // xatosi bo'ladi, butun jarayonni yiqitmaydi.
-  async #receive(body: Readable, path: string, maxBytes: number) {
-    const hash = createHash('sha256');
-    let size = 0;
-    let head = Buffer.alloc(0);
-    let tooLarge = false;
-    const inspect = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        size += chunk.length;
-        if (head.length < OLE_MAGIC.length) head = Buffer.concat([head, chunk]).subarray(0, OLE_MAGIC.length);
-        // Chegaradan keyin ham tana oxirigacha o'qiladi (mijoz javobni olsin), lekin diskka yozilmaydi.
-        tooLarge ||= size > maxBytes;
-        if (tooLarge) return done();
-        hash.update(chunk);
-        done(null, chunk);
-      },
-    });
-    await pipeline(body, inspect, createWriteStream(path, { flags: 'wx' }));
-    if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
-    if (!head.equals(OLE_MAGIC)) throw new ApiError('validation_failed', 'File is not a Windows Installer package');
-    return { size, sha256: hash.digest('hex') };
   }
 
   #ok(tx: Db, ctx: RequestContext, action: string, id: string, details: Record<string, unknown>) {
