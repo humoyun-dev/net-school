@@ -4,6 +4,13 @@ export const auditQuerySchema = z.object({
   siteId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   before: z.string().max(200).optional(),
+  actorUserId: z.uuid().optional(),
+  // Aniq amal (`power.request`) yoki guruh (`power.*`).
+  action: z
+    .string()
+    .max(64)
+    .regex(/^[a-z_]+\.([a-z_]+|\*)$/)
+    .optional(),
 });
 
 export const auditEventSchema = z.object({
@@ -11,6 +18,7 @@ export const auditEventSchema = z.object({
   at: z.string(),
   siteId: z.uuid().nullable(),
   actorUserId: z.uuid().nullable(),
+  actorName: z.string().nullable(),
   action: z.string(),
   targetType: z.string().nullable(),
   targetId: z.string().nullable(),

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, users } from '../src/db/schema.ts';
+import { auditEvents, enrollments, users } from '../src/db/schema.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { loginAs } from './support/login.ts';
 import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
@@ -169,5 +169,58 @@ describe('user audit carries the site', () => {
     expect((await audit('role.assign')).map((e) => e.siteId)).toEqual([otherSiteId]);
     expect((await audit('role.remove')).map((e) => e.siteId)).toEqual([otherSiteId]);
     expect((await audit('user.disable')).map((e) => e.siteId)).toEqual([siteId]);
+  });
+});
+
+describe('batch enrollment tokens', () => {
+  const batch = (cookie: string, body: unknown) => call('POST', '/enrollments/batch', cookie, body);
+
+  test('creates many single-use tokens in one audited step', async () => {
+    const res = await batch(it, { siteId, roomId, count: 3 });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const list = res.json.enrollments as { token: string; roomId: string; expiresAt: string }[];
+    expect(new Set(list.map((e) => e.token)).size).toBe(3);
+    expect(list.every((e) => e.roomId === roomId)).toBe(true);
+    // Default muddat bir sutka.
+    expect(Date.parse(list[0]?.expiresAt ?? '')).toBe(now + 1440 * 60_000);
+    const rows = await audit('enrollment.create_batch');
+    expect(rows).toMatchObject([{ siteId, details: { count: 3, roomId } }]);
+    expect(JSON.stringify(rows)).not.toContain(list[0]?.token);
+    expect(await audit('enrollment.create')).toEqual([]);
+  });
+
+  test('is all or nothing and limited', async () => {
+    const foreign = await seedRoom(app.db.db, orgId, otherSiteId, '201');
+    expect((await batch(boss, { siteId, roomId: foreign, count: 2 })).status).toBe(403);
+    expect((await batch(boss, { siteId, count: 0 })).status).toBe(400);
+    expect((await batch(boss, { siteId, count: 61 })).status).toBe(400);
+    expect((await batch(teacher, { siteId, count: 1 })).status).toBe(403);
+    expect(await app.db.db.select().from(enrollments)).toEqual([]);
+  });
+});
+
+describe('audit filters', () => {
+  const events = async (query: string, cookie = boss) =>
+    (await call('GET', `/audit-events?${query}`, cookie)).json.events as {
+      action: string;
+      actorName: string | null;
+      actorUserId: string | null;
+    }[];
+
+  test('by actor, exact action and group, with actor names', async () => {
+    await call('PATCH', `/sites/${siteId}`, boss, { name: 'Yangi nom' });
+    await call('POST', `/sites/${siteId}/rooms`, siteAdmin, { name: '102' });
+    const bossId = (await call('GET', '/me', boss)).json.user.id as string;
+    expect((await events(`actorUserId=${bossId}&action=site.update`)).map((e) => e.actorName)).toEqual(['boss']);
+    expect((await events('action=room.*')).map((e) => e.action)).toEqual(['room.create']);
+    expect(await events('action=roo.*')).toEqual([]);
+    expect(await events(`actorUserId=${bossId}&action=room.*`)).toEqual([]);
+  });
+
+  test('rejects pattern characters', async () => {
+    for (const action of ['%', 'role_%', '*', 'role.*x']) {
+      expect((await call('GET', `/audit-events?action=${encodeURIComponent(action)}`, boss)).status).toBe(400);
+    }
   });
 });

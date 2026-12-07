@@ -1,5 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
-import { claimRequestSchema, createEnrollmentRequestSchema } from '@netschool/contracts';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
+import {
+  claimRequestSchema,
+  createEnrollmentBatchRequestSchema,
+  createEnrollmentRequestSchema,
+} from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';
 import { DeviceRoute } from '../../common/route-flags.ts';
@@ -10,7 +14,14 @@ import { EnrollmentsService } from './enrollments.service.ts';
 export class EnrollmentsController {
   constructor(@Inject(EnrollmentsService) private readonly enrollments: EnrollmentsService) {}
 
+  @Post('enrollments/batch')
+  @Header('Cache-Control', 'no-store')
+  createBatch(@Body() body: unknown, @Req() req: Request) {
+    return this.enrollments.createBatch(requestContext(req), parseBody(createEnrollmentBatchRequestSchema, body));
+  }
+
   @Post('enrollments')
+  @Header('Cache-Control', 'no-store')
   create(@Body() body: unknown, @Req() req: Request) {
     return this.enrollments.create(requestContext(req), parseBody(createEnrollmentRequestSchema, body));
   }

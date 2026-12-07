@@ -1,4 +1,17 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { createUserRequestSchema, roleInputSchema, updateUserRequestSchema } from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';

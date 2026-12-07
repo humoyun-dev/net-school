@@ -1,6 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { ClaimRequest, CreateEnrollmentRequest, Enrollment } from '@netschool/contracts';
+import type {
+  ClaimRequest,
+  CreateEnrollmentBatchRequest,
+  CreateEnrollmentRequest,
+  Enrollment,
+} from '@netschool/contracts';
 import { HEARTBEAT_INTERVAL_MS } from '@netschool/domain';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
@@ -16,6 +21,8 @@ import { keyFingerprint, parseDevicePublicKey, verifyClaimProof } from './device
 
 export const CLAIM_THROTTLE = Symbol('CLAIM_THROTTLE');
 const DEFAULT_TTL_MINUTES = 60;
+// Xonani aylanib chiqish vaqt oladi: batch tokenlari bir sutka yashaydi.
+const BATCH_TTL_MINUTES = 1440;
 
 type EnrollmentRow = typeof enrollments.$inferSelect;
 
@@ -32,7 +39,55 @@ export class EnrollmentsService {
   ) {}
 
   async create(ctx: RequestContext, input: CreateEnrollmentRequest) {
-    const actor = this.access.actor(ctx);
+    const site = await this.#target(ctx, input);
+    return this.db.transaction(async (tx) => {
+      const { row, token } = await this.#insert(
+        tx,
+        ctx,
+        site,
+        input.roomId,
+        input.expiresInMinutes ?? DEFAULT_TTL_MINUTES,
+      );
+      await this.#ok(tx, ctx, 'enrollment.create', row, { roomId: row.roomId, expiresAt: row.expiresAt.toISOString() });
+      return { ...this.#view(row), token };
+    });
+  }
+
+  async createBatch(ctx: RequestContext, input: CreateEnrollmentBatchRequest) {
+    const site = await this.#target(ctx, input);
+    return this.db.transaction(async (tx) => {
+      const made: Awaited<ReturnType<EnrollmentsService['create']>>[] = [];
+      const ttl = input.expiresInMinutes ?? BATCH_TTL_MINUTES;
+      for (let i = 0; i < input.count; i++) {
+        const { row, token } = await this.#insert(tx, ctx, site, input.roomId, ttl);
+        made.push({ ...this.#view(row), token });
+      }
+      await this.audit.write(
+        tx,
+        {
+          organizationId: site.organizationId,
+          siteId: site.id,
+          actorUserId: this.access.actor(ctx).userId,
+          action: 'enrollment.create_batch',
+          targetType: 'site',
+          targetId: site.id,
+          result: 'succeeded',
+          // 60 ta id audit chegarasiga (4 KB) sig'adi.
+          details: {
+            count: made.length,
+            roomId: input.roomId ?? null,
+            expiresAt: made[0]?.expiresAt,
+            enrollmentIds: made.map((e) => e.id),
+          },
+        },
+        ctx.correlationId,
+      );
+      return { enrollments: made };
+    });
+  }
+
+  // Site, xona va ruxsat — tranzaksiyadan oldin.
+  async #target(ctx: RequestContext, input: CreateEnrollmentRequest) {
     const site = await this.#site(ctx, input.siteId);
     if (input.roomId !== undefined) {
       const [room] = await this.db
@@ -47,25 +102,31 @@ export class EnrollmentsService {
       { organizationId: site.organizationId, siteId: site.id },
       { targetType: 'site', targetId: site.id },
     );
+    return site;
+  }
+
+  async #insert(
+    tx: Db,
+    ctx: RequestContext,
+    site: { id: string; organizationId: string },
+    roomId: string | undefined,
+    ttlMinutes: number,
+  ) {
     const token = `nse_${randomBytes(32).toString('base64url')}`;
-    const expiresAt = new Date(this.now() + (input.expiresInMinutes ?? DEFAULT_TTL_MINUTES) * 60_000);
-    return this.db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(enrollments)
-        .values({
-          organizationId: site.organizationId,
-          siteId: site.id,
-          roomId: input.roomId ?? null,
-          tokenHash: hashToken(token),
-          createdBy: actor.userId,
-          createdAt: new Date(this.now()),
-          expiresAt,
-        })
-        .returning();
-      if (!row) throw new Error('enrollment insert failed');
-      await this.#ok(tx, ctx, 'enrollment.create', row, { roomId: row.roomId, expiresAt: expiresAt.toISOString() });
-      return { ...this.#view(row), token };
-    });
+    const [row] = await tx
+      .insert(enrollments)
+      .values({
+        organizationId: site.organizationId,
+        siteId: site.id,
+        roomId: roomId ?? null,
+        tokenHash: hashToken(token),
+        createdBy: this.access.actor(ctx).userId,
+        createdAt: new Date(this.now()),
+        expiresAt: new Date(this.now() + ttlMinutes * 60_000),
+      })
+      .returning();
+    if (!row) throw new Error('enrollment insert failed');
+    return { row, token };
   }
 
   async list(ctx: RequestContext, siteId: string): Promise<Enrollment[]> {

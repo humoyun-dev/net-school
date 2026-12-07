@@ -69,9 +69,11 @@ export class MeshBindingService {
         return { id: site.id, meshDomainId };
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Mesh domain is used by another site', 'mesh_domain_taken');
+      if (isUniqueViolation(err))
+        throw new ApiError('conflict', 'Mesh domain is used by another site', 'mesh_domain_taken');
       // Parallel bog'lash commit bo'lgan: FK (site_id, mesh_domain_id) domain almashtirishni to'xtatdi.
-      if (isForeignKeyViolation(err)) throw new ApiError('conflict', 'Site has bound devices', 'site_has_bound_devices');
+      if (isForeignKeyViolation(err))
+        throw new ApiError('conflict', 'Site has bound devices', 'site_has_bound_devices');
       throw err;
     }
   }
@@ -115,7 +117,8 @@ export class MeshBindingService {
     const result = await upstream(() =>
       port.reconcileEnrollment({ siteId: site.id, deviceId: device.id, upstream: { ...scope, meshNodeId } }),
     );
-    if (result.status === 'node_not_found') throw new ApiError('conflict', 'Mesh node not found in this site', 'mesh_node_not_found');
+    if (result.status === 'node_not_found')
+      throw new ApiError('conflict', 'Mesh node not found in this site', 'mesh_node_not_found');
     const agent = result.snapshot.agentOnline ? 'online' : 'offline';
     const [caps] = await this.db.select().from(deviceCapabilities).where(eq(deviceCapabilities.deviceId, device.id));
     const locked = await this.devices.lockedDevices(this.db, [device.id]);
@@ -149,7 +152,8 @@ export class MeshBindingService {
         await this.devices.ok(tx, ctx, 'device.bind', device, { meshNodeId });
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Mesh node or device is already bound', 'device_bound_elsewhere');
+      if (isUniqueViolation(err))
+        throw new ApiError('conflict', 'Mesh node or device is already bound', 'device_bound_elsewhere');
       if (isForeignKeyViolation(err)) throw new ApiError('conflict', 'Site mesh domain changed');
       throw err;
     }

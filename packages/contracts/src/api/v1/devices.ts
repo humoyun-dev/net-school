@@ -12,6 +12,11 @@ export const createEnrollmentRequestSchema = z.strictObject({
 });
 export type CreateEnrollmentRequest = z.infer<typeof createEnrollmentRequestSchema>;
 
+export const createEnrollmentBatchRequestSchema = createEnrollmentRequestSchema.extend({
+  count: z.int().min(1).max(60),
+});
+export type CreateEnrollmentBatchRequest = z.infer<typeof createEnrollmentBatchRequestSchema>;
+
 export const enrollmentSchema = z.object({
   id: z.uuid(),
   siteId: z.uuid(),
@@ -26,6 +31,10 @@ export type Enrollment = z.infer<typeof enrollmentSchema>;
 // Token faqat shu javobda, bir marta qaytadi.
 export const createEnrollmentResponseSchema = enrollmentSchema.extend({ token: z.string() });
 export type CreateEnrollmentResponse = z.infer<typeof createEnrollmentResponseSchema>;
+
+export const createEnrollmentBatchResponseSchema = z.object({
+  enrollments: z.array(createEnrollmentResponseSchema),
+});
 
 export const claimRequestSchema = z
   .strictObject({
