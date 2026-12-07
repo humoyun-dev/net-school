@@ -77,7 +77,8 @@ export const uz = {
   'lesson.end': 'Darsni tugatish',
   'lesson.endRestart': 'Tugatish va qayta yuklash',
   'lesson.endOnly': 'Faqat tugatish',
-  'restart.pending': '{n} ta kompyuter soat {time} da qayta yuklanadi. Fayllar saqlanib qoladi.',
+  'restart.pending':
+    "{n} ta kompyuter soat {time} da qayta yuklanadi. Saqlangan fayllar qoladi, saqlanmagan ish yo'qoladi.",
   'restart.now': 'Hozir qayta yuklash',
   'restart.cancel': 'Qayta yuklanmasin',
   'lesson.ended': 'Dars tugadi',
@@ -349,7 +350,8 @@ const ru: Strings = {
   'lesson.end': 'Завершить урок',
   'lesson.endRestart': 'Завершить и перезагрузить',
   'lesson.endOnly': 'Только завершить',
-  'restart.pending': 'Компьютеры ({n}) перезагрузятся в {time}. Файлы сохранятся.',
+  'restart.pending':
+    'Компьютеры ({n}) перезагрузятся в {time}. Сохранённые файлы останутся, несохранённая работа пропадёт.',
   'restart.now': 'Перезагрузить сейчас',
   'restart.cancel': 'Не перезагружать',
   'lesson.ended': 'Урок завершён',
@@ -618,7 +620,7 @@ const en: Strings = {
   'lesson.end': 'End lesson',
   'lesson.endRestart': 'End and restart',
   'lesson.endOnly': 'End only',
-  'restart.pending': '{n} computers restart at {time}. Files are kept.',
+  'restart.pending': '{n} computers restart at {time}. Saved files are kept; unsaved work is lost.',
   'restart.now': 'Restart now',
   'restart.cancel': 'Do not restart',
   'lesson.ended': 'The lesson has ended',

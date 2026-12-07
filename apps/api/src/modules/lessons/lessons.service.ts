@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { EndLessonRequest, Lesson, RoomRestart, StartLessonRequest } from '@netschool/contracts';
+import { authorize } from '@netschool/domain';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
@@ -13,12 +14,13 @@ import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
-import { cancelRoomRestarts, scheduleRestart, warnRestart } from './lesson-restart.ts';
+import { cancelRestarts, scheduleRestart, warnRestart, withdrawWarnings } from './lesson-restart.ts';
 
 export type LessonRow = typeof lessons.$inferSelect;
 export type EndReason = 'teacher' | 'admin' | 'timeout';
 
 const DEFAULT_DURATION_MINUTES = 90;
+const TIMEOUT_RESTART_WINDOW_MS = 5 * 60_000;
 const OPEN_STATUSES = ['pending', 'sent', 'acknowledged'];
 
 @Injectable()
@@ -70,8 +72,6 @@ export class LessonsService {
         throw err;
       }
       if (!lesson) throw new Error('lesson insert failed');
-      // Dars paytida kompyuter o'z-o'zidan qayta yuklanmasin.
-      await cancelRoomRestarts(tx, room.id, now);
       const inRoom = await tx
         .select({ id: devices.id })
         .from(devices)
@@ -93,6 +93,13 @@ export class LessonsService {
             .returning({ deviceId: lessonDevices.deviceId })
         : [];
       const deviceIds = joined.map((j) => j.deviceId).sort();
+      // Dars paytida kompyuter o'z-o'zidan qayta yuklanmasin.
+      await cancelRestarts(
+        tx,
+        room,
+        inRoom.map((d) => d.id),
+        now,
+      );
       await this.events.append(tx, {
         organizationId: lesson.organizationId,
         siteId: lesson.siteId,
@@ -163,13 +170,21 @@ export class LessonsService {
       { targetType: 'room', targetId: room.id },
     );
     const [row] = await this.db
-      .select({ action: powerActions })
+      .select({ action: powerActions, teacherUserId: lessons.teacherUserId })
       .from(powerActions)
       .innerJoin(lessons, eq(lessons.id, powerActions.lessonId))
       .where(and(eq(lessons.roomId, room.id), eq(powerActions.status, 'scheduled')))
       .orderBy(desc(powerActions.runAt))
       .limit(1);
-    return { restart: row ? restartView(row.action) : null };
+    if (!row) return { restart: null };
+    // Rad etishni auditga yozmaydigan tekshiruv: tugmalarni ko'rsatish uchun.
+    const { allowed } = authorize(actor, 'lesson.restart', {
+      organizationId: room.organizationId,
+      siteId: room.siteId,
+      roomId: room.id,
+      ownerUserId: row.teacherUserId,
+    });
+    return { restart: restartView(row.action, allowed) };
   }
 
   async restartNow(ctx: RequestContext, lessonId: string, key: string) {
@@ -184,12 +199,13 @@ export class LessonsService {
         .returning();
       if (!action) throw new ApiError('conflict', 'No pending restart');
       const { deviceIds } = action.scope as { deviceIds: string[] };
+      await withdrawWarnings(tx, [lesson.id], now);
       await warnRestart(tx, lesson, deviceIds, now, 1, actor.userId);
       await this.outbox.enqueue(tx, lesson.organizationId, 'notify.devices', { deviceIds });
       await this.#audit(tx, lesson, actor.userId, 'lesson.restart', ctx.correlationId, {
         deviceCount: deviceIds.length,
       });
-      return { restart: restartView(action) };
+      return { restart: restartView(action, true) };
     });
     this.outbox.kick();
     return result;
@@ -204,6 +220,7 @@ export class LessonsService {
         .where(and(eq(powerActions.lessonId, lesson.id), eq(powerActions.status, 'scheduled')))
         .returning({ id: powerActions.id });
       if (!action) throw new ApiError('conflict', 'No pending restart');
+      await withdrawWarnings(tx, [lesson.id], this.now());
       await this.#audit(tx, lesson, actor.userId, 'lesson.restart_cancel', ctx.correlationId, {});
     });
   }
@@ -276,7 +293,9 @@ export class LessonsService {
       data: { reason, cancelledTargets: cancelled.length },
     });
     // Vaqt tugab yopilsa o'qituvchiga qaror uchun 10 daqiqa beriladi; o'zi tanlasa 1 daqiqa.
-    const restartInMinutes = reason === 'timeout' ? 10 : restart ? 1 : null;
+    // Kech topilgan dars (hub o'chiq turgan) qayta yuklanmaydi: o'sha paytda xonada boshqa dars bo'lishi mumkin.
+    const fresh = this.now() - lesson.scheduledEndAt.getTime() <= TIMEOUT_RESTART_WINDOW_MS;
+    const restartInMinutes = reason === 'timeout' ? (fresh ? 10 : null) : restart ? 1 : null;
     if (restartInMinutes) {
       await scheduleRestart(tx, lesson, deviceIds, this.now(), restartInMinutes, endedBy ?? lesson.teacherUserId);
     }
@@ -373,8 +392,13 @@ export class LessonsService {
   }
 }
 
-function restartView(action: typeof powerActions.$inferSelect) {
+function restartView(action: typeof powerActions.$inferSelect, canManage: boolean) {
   const { deviceIds } = action.scope as { deviceIds: string[] };
   // Dars-tugashi amalida lessonId doim bor (shart bilan tanlanadi).
-  return { lessonId: action.lessonId as string, runAt: action.runAt.toISOString(), deviceCount: deviceIds.length };
+  return {
+    lessonId: action.lessonId as string,
+    runAt: action.runAt.toISOString(),
+    deviceCount: deviceIds.length,
+    canManage,
+  };
 }

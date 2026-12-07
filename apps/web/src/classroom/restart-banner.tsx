@@ -52,14 +52,16 @@ export function RestartBanner({ roomId, lessonStatus }: { roomId: string; lesson
       <p className="text-[13px]">
         {t('restart.pending', { n: restart.deviceCount, time: new Date(restart.runAt).toLocaleTimeString() })}
       </p>
-      <div className="flex gap-2">
-        <Button disabled={now.pending} onClick={() => void now.run()}>
-          {t('restart.now')}
-        </Button>
-        <Button variant="secondary" disabled={cancel.pending} onClick={() => void cancel.run()}>
-          {t('restart.cancel')}
-        </Button>
-      </div>
+      {restart.canManage && (
+        <div className="flex gap-2">
+          <Button disabled={now.pending} onClick={() => void now.run()}>
+            {t('restart.now')}
+          </Button>
+          <Button variant="secondary" disabled={cancel.pending} onClick={() => void cancel.run()}>
+            {t('restart.cancel')}
+          </Button>
+        </div>
+      )}
       {error ? (
         <p className="text-[12px] text-destructive" role="alert">
           {errorText(error)}

@@ -70,6 +70,8 @@ const ownSite: [Action, Target, Who[]][] = [
   ['policy.read', site(SITE, room), ['orgAdmin', 'siteAdmin', 'itSupport', 'teacher']],
   ['lesson.policy', site(SITE, { ...room, ownerUserId: 'u' }), ['orgAdmin', 'siteAdmin', 'teacher']],
   ['lesson.policy', site(SITE, { ...room, ownerUserId: 'someone-else' }), ['orgAdmin', 'siteAdmin']],
+  ['lesson.restart', site(SITE, { ...room, ownerUserId: 'u' }), ['orgAdmin', 'siteAdmin', 'teacher']],
+  ['lesson.restart', site(SITE, { ...room, ownerUserId: 'someone-else' }), ['orgAdmin', 'siteAdmin']],
 ];
 
 const cases = ownSite.flatMap(([action, target, allowed]) =>

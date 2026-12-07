@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { commands, powerActions } from '../src/db/schema.ts';
+import { commands, devices, powerActions, powerActionTargets } from '../src/db/schema.ts';
 import { PowerWorker } from '../src/modules/power/power.worker.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
@@ -79,7 +79,7 @@ describe('lesson-end restart', () => {
 
   test('an overdue lesson schedules a reboot in 10 minutes', async () => {
     const lessonId = await start();
-    now += 24 * 3_600_000;
+    now += 90 * 60_000 + 1_000;
     await setHeartbeat(app.db.db, a.id, now);
     await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
     const [action] = await actions();
@@ -131,7 +131,7 @@ describe('pending restart', () => {
     app.request('DELETE', `/api/v1/lessons/${lessonId}/restart`, { cookie });
   const overdue = async () => {
     const lessonId = await start();
-    now += 24 * 3_600_000;
+    now += 90 * 60_000 + 1_000;
     await setHeartbeat(app.db.db, a.id, now);
     await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
     teacher = await loginAs(app, 'teacher1');
@@ -141,7 +141,7 @@ describe('pending restart', () => {
   test('the owner sees it and can run it in 1 minute', async () => {
     const lessonId = await overdue();
     expect(await state()).toEqual({
-      restart: { lessonId, runAt: new Date(now + 600_000).toISOString(), deviceCount: 1 },
+      restart: { lessonId, runAt: new Date(now + 600_000).toISOString(), deviceCount: 1, canManage: true },
     });
     await pull();
     expect((await runNow(lessonId)).status).toBe(200);
@@ -171,5 +171,100 @@ describe('pending restart', () => {
     await app.get<PowerWorker>(PowerWorker).tick(now);
     expect((await runNow(lessonId)).status).toBe(409);
     expect((await cancel(lessonId)).status).toBe(409);
+  });
+});
+
+describe('no unintended reboot', () => {
+  const tick = () => app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
+  const endRestart = async () => {
+    const lessonId = await start();
+    await end(lessonId, { restart: true });
+    return lessonId;
+  };
+  const timedOut = async () => {
+    const lessonId = await start();
+    now += 90 * 60_000 + 1_000;
+    await setHeartbeat(app.db.db, a.id, now);
+    await tick();
+    teacher = await loginAs(app, 'teacher1');
+    return lessonId;
+  };
+  const cancel = (lessonId: string) =>
+    app.request('DELETE', `/api/v1/lessons/${lessonId}/restart`, { cookie: teacher });
+
+  test('a lesson found long after its end (hub was down) is not rebooted', async () => {
+    await start();
+    now += 15 * 3_600_000;
+    await setHeartbeat(app.db.db, a.id, now);
+    await tick();
+    expect(await actions()).toEqual([]);
+    expect(await pull()).toEqual([]);
+  });
+
+  test('a lesson reboot missed by more than 2 minutes does not run', async () => {
+    await endRestart();
+    now += 60_000 + 121_000;
+    await app.get<PowerWorker>(PowerWorker).tick(now);
+    expect((await actions())[0]?.status).toBe('missed');
+  });
+
+  test('a new lesson stops a reboot that started but was not sent', async () => {
+    await endRestart();
+    const [action] = await actions();
+    if (!action) throw new Error('no action');
+    await app.db.db.update(powerActions).set({ status: 'running' }).where(eq(powerActions.id, action.id));
+    await app.db.db.insert(powerActionTargets).values({
+      actionId: action.id,
+      deviceId: a.id,
+      organizationId: orgId,
+      siteId,
+      status: 'pending',
+      updatedAt: new Date(now),
+    });
+    await start();
+    const [target] = await app.db.db.select().from(powerActionTargets);
+    expect(target?.status).toBe('cancelled');
+  });
+
+  test('a device moved to another room is not rebooted during that lesson', async () => {
+    await endRestart();
+    const other = await seedRoom(app.db.db, orgId, siteId, '102');
+    await seedUser(app.db.db, orgId, 'teacher2', [{ role: 'teacher', siteId }], { roomIds: [other] });
+    await app.db.db.update(devices).set({ roomId: other }).where(eq(devices.id, a.id));
+    teacher = await loginAs(app, 'teacher2');
+    await start(other);
+    expect((await actions())[0]?.status).toBe('cancelled');
+  });
+
+  test('cancelling withdraws the undelivered warning', async () => {
+    const lessonId = await timedOut();
+    await cancel(lessonId);
+    expect(await pull()).toEqual([]);
+  });
+
+  test('a new lesson withdraws the undelivered warning', async () => {
+    await endRestart();
+    await start();
+    expect(await pull()).toEqual([]);
+  });
+
+  test('"run now" replaces the earlier warning', async () => {
+    const lessonId = await timedOut();
+    await app.request('POST', `/api/v1/lessons/${lessonId}/restart`, { body: {}, cookie: teacher, headers: idem() });
+    expect((await pull()).map((c) => c.payload.text)).toEqual([warning(1)]);
+  });
+
+  test('a warning older than a minute is not delivered', async () => {
+    await timedOut();
+    now += 61_000;
+    expect(await pull()).toEqual([]);
+  });
+
+  test('another teacher of the room sees the restart but cannot manage it', async () => {
+    await timedOut();
+    await seedUser(app.db.db, orgId, 'teacher3', [{ role: 'teacher', siteId }], { roomIds: [roomId] });
+    const other = await loginAs(app, 'teacher3');
+    const res = await app.request('GET', `/api/v1/rooms/${roomId}/restart`, { cookie: other });
+    expect(res.json.restart.canManage).toBe(false);
   });
 });

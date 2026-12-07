@@ -17,7 +17,12 @@ export type EndLessonRequest = z.infer<typeof endLessonRequestSchema>;
 // Xonada hali boshlanmagan dars-tugashi qayta yuklashi.
 export const roomRestartSchema = z.object({
   restart: z
-    .object({ lessonId: z.uuid(), runAt: z.iso.datetime({ offset: true }), deviceCount: z.int().min(0) })
+    .object({
+      lessonId: z.uuid(),
+      runAt: z.iso.datetime({ offset: true }),
+      deviceCount: z.int().min(0),
+      canManage: z.boolean(),
+    })
     .nullable(),
 });
 export type RoomRestart = z.infer<typeof roomRestartSchema>;

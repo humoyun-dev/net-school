@@ -47,7 +47,7 @@ const me = {
 
 function fakeApi(opts: {
   activeLesson: Lesson | null;
-  restart?: { lessonId: string; runAt: string; deviceCount: number };
+  restart?: { lessonId: string; runAt: string; deviceCount: number; canManage: boolean };
 }) {
   let current = opts.activeLesson;
   const sent: { method: string; path: string; body: unknown; key?: string }[] = [];
@@ -206,13 +206,23 @@ describe('lesson-end restart', () => {
   ])('a pending restart offers "%s"', async (name, method) => {
     const { api, sent } = fakeApi({
       activeLesson: null,
-      restart: { lessonId: lesson.id, runAt: AT, deviceCount: 2 },
+      restart: { lessonId: lesson.id, runAt: AT, deviceCount: 2, canManage: true },
     });
     renderRoom(api);
     fireEvent.click(await screen.findByRole('button', { name }));
     await waitFor(() =>
       expect(sent.some((s) => s.method === method && s.path === `/api/v1/lessons/${lesson.id}/restart`)).toBe(true),
     );
+  });
+
+  test('someone who cannot manage it sees the time but no buttons', async () => {
+    const { api } = fakeApi({
+      activeLesson: null,
+      restart: { lessonId: lesson.id, runAt: AT, deviceCount: 2, canManage: false },
+    });
+    renderRoom(api);
+    expect(await screen.findByText(/saqlanmagan ish yo'qoladi/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Qayta yuklanmasin' })).toBeNull();
   });
 
   test('no banner without a pending restart', async () => {

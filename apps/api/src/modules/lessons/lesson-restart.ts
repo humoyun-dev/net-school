@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.ts';
-import { commands, commandTargets, lessons, powerActions } from '../../db/schema.ts';
+import { commands, commandTargets, lessons, powerActions, powerActionTargets } from '../../db/schema.ts';
 
 const MINUTE = 60_000;
 
@@ -26,7 +26,8 @@ export async function warnRestart(
       type: 'message.show',
       payload: { text: `Dars tugadi. Ishingizni saqlang: kompyuter ${delayMinutes} daqiqadan keyin qayta yuklanadi.` },
       issuedAt: at,
-      expiresAt: new Date(now + delayMinutes * MINUTE),
+      // Matn nisbiy ("N daqiqadan keyin"): kech yetsa yolg'on bo'ladi, shuning uchun 1 daqiqa yashaydi.
+      expiresAt: new Date(now + MINUTE),
     })
     .returning({ id: commands.id });
   if (!command) throw new Error('command insert failed');
@@ -65,15 +66,62 @@ export async function scheduleRestart(
   await warnRestart(tx, lesson, deviceIds, now, delayMinutes, requestedBy);
 }
 
-// Faqat hali boshlanmagan amallar: PowerWorker olib ketgani `scheduled` emas va "bekor" deb belgilanmaydi.
-export async function cancelRoomRestarts(tx: Db, roomId: string, now: number): Promise<void> {
+// Yetib bormagan ogohlantirishlar: yopilgan darsda ochiq `message.show` faqat shular.
+export async function withdrawWarnings(tx: Db, lessonIds: string[], now: number): Promise<void> {
+  if (lessonIds.length === 0) return;
+  const at = new Date(now);
   await tx
-    .update(powerActions)
-    .set({ status: 'cancelled', completedAt: new Date(now) })
+    .update(commandTargets)
+    .set({ status: 'cancelled', updatedAt: at, finishedAt: at })
     .where(
       and(
-        eq(powerActions.status, 'scheduled'),
-        inArray(powerActions.lessonId, tx.select({ id: lessons.id }).from(lessons).where(eq(lessons.roomId, roomId))),
+        inArray(commandTargets.status, ['pending', 'sent']),
+        inArray(
+          commandTargets.commandId,
+          tx
+            .select({ id: commands.id })
+            .from(commands)
+            .where(and(inArray(commands.lessonId, lessonIds), eq(commands.type, 'message.show'))),
+        ),
       ),
     );
+}
+
+// Yangi dars: shu xonaning va shu qurilmalarning (boshqa xonadan ko'chirilgan) dars-tugashi qayta yuklashi to'xtaydi.
+// Boshlanmagan amal bekor qilinadi; boshlanganida hali yuborilmagan target'lar. Yuborilgan buyruqni qaytarib bo'lmaydi.
+export async function cancelRestarts(
+  tx: Db,
+  room: { id: string; organizationId: string },
+  deviceIds: string[],
+  now: number,
+): Promise<void> {
+  const rows = await tx
+    .select({ action: powerActions, roomId: lessons.roomId })
+    .from(powerActions)
+    .innerJoin(lessons, eq(lessons.id, powerActions.lessonId))
+    .where(
+      and(eq(powerActions.organizationId, room.organizationId), inArray(powerActions.status, ['scheduled', 'running'])),
+    )
+    // PowerWorker shu qatorni qulflagan bo'lsa kutiladi va yangi holati ko'riladi.
+    .for('update', { of: powerActions });
+  const incoming = new Set(deviceIds);
+  const hit = rows.filter(
+    (r) => r.roomId === room.id || (r.action.scope as { deviceIds: string[] }).deviceIds.some((d) => incoming.has(d)),
+  );
+  const at = new Date(now);
+  for (const { action } of hit) {
+    if (action.status === 'scheduled') {
+      await tx.update(powerActions).set({ status: 'cancelled', completedAt: at }).where(eq(powerActions.id, action.id));
+    } else {
+      await tx
+        .update(powerActionTargets)
+        .set({ status: 'cancelled', finishedAt: at, updatedAt: at })
+        .where(and(eq(powerActionTargets.actionId, action.id), eq(powerActionTargets.status, 'pending')));
+    }
+  }
+  await withdrawWarnings(
+    tx,
+    hit.flatMap((r) => (r.action.lessonId ? [r.action.lessonId] : [])),
+    now,
+  );
 }
