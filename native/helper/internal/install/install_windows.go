@@ -226,15 +226,15 @@ func Install(companionSrc string, out io.Writer) (err error) {
 	if err != nil {
 		return fmt.Errorf("helper katalogi himoyalanmadi: %w", err)
 	}
-	if !data.HelperTrusted {
+	if data.HelperReplaced {
 		fmt.Fprintf(out, "ogohlantirish: %s ishonchsiz edi (egasi yoki DACL boshqa), tozalandi\n", p.HelperData)
 	}
 	warnIfNotEnrolled(p, out)
 
 	fmt.Fprintf(out, "fayllar: %s\n", p.InstallRoot)
-	if t, err := fsacl.HardenDir(p.InstallRoot, fsacl.Readable); err != nil {
+	if replaced, err := fsacl.HardenDir(p.InstallRoot, fsacl.Readable); err != nil {
 		return fmt.Errorf("%s himoyalanmadi: %w", p.InstallRoot, err)
-	} else if !t {
+	} else if replaced {
 		fmt.Fprintf(out, "ogohlantirish: %s ishonchsiz edi, tozalandi\n", p.InstallRoot)
 	}
 	plan := []swap{

@@ -162,24 +162,25 @@ func listNames(dir windows.Handle) ([]string, error) {
 // Harden dir katalogini va ichidagi hamma narsani rule bo'yicha himoyalaydi. Ota katalog chaqiruvchi tomonidan
 // oldin himoyalangan va tekshirilgan bo'lishi kerak.
 //
-// trusted — o'zgartirishdan OLDINGI holat: katalog bor edi, reparse point emas edi, egasi Administrators yoki SYSTEM
-// va DACL himoyalangan edi (oddiy foydalanuvchi egani Administrators'ga o'zgartira olmaydi).
-//   - trusted: katalog va har bola handle orqali qayta o'rnatiladi; reparse point'lar va hard link'li fayllar
+// Ishonchli — katalog bor edi, reparse point emas edi, egasi Administrators yoki SYSTEM va DACL himoyalangan edi
+// (oddiy foydalanuvchi egani Administrators'ga o'zgartira olmaydi).
+// replaced — katalog bor edi, lekin ishonchsiz edi (yangi yaratilgan katalog uchun false).
+//   - ishonchli: katalog va har bola handle orqali qayta o'rnatiladi; reparse point'lar va hard link'li fayllar
 //     o'chiriladi (havolaning o'zi, nishoni emas);
 //   - aks holda: ichidagilar joyida ACL qilinmaydi — havolalarni kuzatmasdan o'chiriladi, katalog o'chiriladi va
 //     himoyalangan DACL bilan yangidan yaratiladi (eski katalogga ochilgan begona handle'lar ham kuchsiz qoladi).
-func Harden(dir string, rule Rule) (trusted bool, err error) {
+func Harden(dir string, rule Rule) (replaced bool, err error) {
 	defer EnablePrivileges()()
 	st, err := secure(dir, rule, true)
-	return st == stateTrusted, err
+	return st == stateReplaced, err
 }
 
 // HardenDir Harden kabi, lekin ishonchli katalogning faqat o'zini qayta o'rnatadi (bolalariga boshqa qoida
 // qo'llanadi). Ishonchsiz katalog baribir tozalanib, yangidan yaratiladi.
-func HardenDir(dir string, rule Rule) (trusted bool, err error) {
+func HardenDir(dir string, rule Rule) (replaced bool, err error) {
 	defer EnablePrivileges()()
 	st, err := secure(dir, rule, false)
-	return st == stateTrusted, err
+	return st == stateReplaced, err
 }
 
 // HardenHelperData xizmat (ishga tushishda va tekshirilmagan bo'lsa davriy), install, helper-key va set-hub
@@ -200,7 +201,7 @@ func HardenHelperData(dataRoot, helperData string) (DataResult, error) {
 		return res, fmt.Errorf("%s himoyalangandan keyin ham ishonchli emas (%v)", dataRoot, err)
 	}
 	st, err = secure(helperData, Private, true)
-	res.HelperTrusted = st == stateTrusted
+	res.HelperReplaced = st == stateReplaced
 	return res, err
 }
 
