@@ -1,4 +1,15 @@
-import { ChevronsUpDown, DoorOpen, LogOut, Power, ShieldCheck, Users } from 'lucide-react';
+import {
+  Building2,
+  ChevronsUpDown,
+  DoorOpen,
+  History,
+  LogOut,
+  Monitor,
+  Power,
+  ShieldCheck,
+  UserCog,
+  Users,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { hasRole, useMe, useSession } from '../auth/session.tsx';
@@ -95,6 +106,7 @@ export function Shell() {
   const { t } = useI18n();
   const rooms = useMyRooms();
   const canPower = hasRole(me, ['school_admin', 'it_support']);
+  const isAdmin = hasRole(me, ['school_admin']);
   const roomLinks = (rooms.data ?? []).map(({ site, rooms: list }) => (
     <div key={site.id}>
       {(rooms.data?.length ?? 0) > 1 && (
@@ -145,6 +157,22 @@ export function Shell() {
                   <SidebarLink to="/accounts" icon={<Users />}>
                     {t('nav.accounts')}
                   </SidebarLink>
+                  <SidebarLink to="/admin/devices" icon={<Monitor />}>
+                    {t('nav.devices')}
+                  </SidebarLink>
+                  {isAdmin && (
+                    <>
+                      <SidebarLink to="/admin/sites" icon={<Building2 />}>
+                        {t('nav.sites')}
+                      </SidebarLink>
+                      <SidebarLink to="/admin/users" icon={<UserCog />}>
+                        {t('nav.users')}
+                      </SidebarLink>
+                      <SidebarLink to="/admin/audit" icon={<History />}>
+                        {t('nav.audit')}
+                      </SidebarLink>
+                    </>
+                  )}
                 </div>
               )}
             </nav>
