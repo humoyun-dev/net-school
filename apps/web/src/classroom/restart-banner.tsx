@@ -21,7 +21,6 @@ export function RestartBanner({ roomId, lessonStatus }: { roomId: string; lesson
     [api, roomId],
   );
   // Dars holati o'zgarganda (vaqt tugab yopilgani ham) qayta o'qiladi.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: lessonStatus — qayta o'qish signali
   useEffect(() => {
     void load();
   }, [load, lessonStatus]);
