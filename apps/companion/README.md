@@ -38,7 +38,7 @@ bilan `enroll.cmd ... --force` ishga tushiriladi.
 
 ## Ro'yxatdan o'tkazish (IT admin, har kompyuterda bir marta)
 
-1. Hub'da enrollment token yarating (`POST /api/v1/enrollments`, site admin yoki IT).
+1. Panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari** (site admin yoki IT). To'liq tartib: [docs/install/windows.md](../../docs/install/windows.md).
 2. Kompyuterda admin huquqi bilan:
 
 ```bash

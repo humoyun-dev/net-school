@@ -1,0 +1,59 @@
+# Windows kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
+
+Holat: tartib Windows 11 Home x64 da qisman sinalgan (2026-12-07: enroll, helper, MeshAgent, masofaviy ko'rish,
+oboi qulfi). Qayta yuklash, dastur o'rnatish va dars fayllari kompyuterda hali sinalmagan. Imzolangan installer yo'q.
+
+## 0. Kompyuterni tayyorlash (majburiy)
+
+Dasturiy cheklovlarni jismoniy kirish bilan chetlab o'tish mumkin (boshqa diskdan yuklash, diskni olish). Shuning
+uchun har kompyuterda:
+
+1. **BIOS/UEFI administrator paroli** — o'quvchi sozlamalarni o'zgartira olmasin.
+2. **Yuklash tartibi:** faqat ichki disk; USB, CD va tarmoqdan yuklash o'chiq (yoki parol bilan). Secure Boot yoqiq.
+3. **Disk shifrlash:** BitLocker (Pro/Education) yoki "Шифрование устройства" (Home). Tiklash kalitini IT saqlaydi.
+4. **O'quvchi hisobi standart** (administrator emas). Administrator hisobining paroli faqat IT'da.
+5. Wake-on-LAN kerak bo'lsa BIOS va tarmoq kartasida yoqiladi.
+
+## 1. Tayyorgarlik
+
+- Panelda bino va xona yaratilgan (**Binolar va xonalar**), bino uchun MeshCentral domeni belgilangan.
+- Hub CA sertifikati (`hub-ca.pem`), agar hub sertifikati ommaviy CA'dan bo'lmasa.
+- Companion paketi (dasturchi yig'adi): `pnpm build:helper && pnpm --filter @netschool/companion pack:win --arch x64`.
+- MeshAgent o'rnatuvchisi: `docker compose exec api node dist/cli.mjs mesh-agent-installer --site "<bino>" --arch x64 --out /tmp/agent.exe`, keyin `docker compose cp api:/tmp/agent.exe .`.
+
+## 2. Har kompyuterda
+
+1. Panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari → Token chiqarish** (xona va soni). Har kompyuterga bitta token.
+2. Paketni o'quvchi yoza olmaydigan papkaga yoying (masalan administratorning `Downloads`).
+3. Administrator buyruq satrida (token buyrug'i paneldan nusxalanadi):
+   ```bat
+   set "NETSCHOOL_ENROLL_TOKEN=nse_..."
+   enroll.cmd --hub https://<hub> --ca <hub-ca.pem>
+   ```
+4. MeshAgent'ni administrator sifatida o'rnating (`agent.exe` → Install).
+5. Panelda **Kompyuterlar** sahifasida kompyuter paydo bo'lgach **Bog'lash** tugmasi bilan MeshAgent'ga bog'lang.
+6. Tekshiring: Companion "online", MeshAgent "onlayn", yonida **Helper <versiya>**.
+
+## 3. Yangilash va orqaga qaytarish
+
+- Yangi paketni yoyib `install.cmd` (administrator). Qayta ro'yxatdan o'tkazish shart emas.
+- O'rnatish yarmida yiqilsa helper eski nusxaga **o'zi qaytadi** va eski xizmatni qayta ishga tushiradi.
+- Muvaffaqiyatli o'rnatilgan versiyadan qaytish: oldingi paketning `install.cmd` ini ishga tushiring (oldingi
+  paket zip'ini saqlab qo'ying).
+
+## 4. O'chirish (faqat IT)
+
+`uninstall.cmd` (paket papkasidan, administrator): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
+`agent.exe` → Uninstall. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
+
+## 5. Moslik
+
+Hub eski komponentga bilmaydigan buyrug'ini yubormaydi. Yangilash tartibi: avval hub, keyin kompyuterlar.
+
+| Hub funksiyasi | Kompyuterda kerak | Eski komponentda nima bo'ladi |
+|---|---|---|
+| Xabar, bloklash, miniatura | Companion | — |
+| Dars fayllari (tarqatish, topshirish) | `classroom.files` bildiradigan Companion | buyruq "qo'llanmaydi" |
+| Dastur o'rnatish (P2g) | `software` bildiradigan Helper | darhol "Helper eskirgan" |
+| Lokal hisob amallari, oboi qulfi (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
+| Dars oxirida qayta yuklash, quvvat | MeshAgent bog'langan | natijada "bog'lanmagan" |
