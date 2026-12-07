@@ -228,6 +228,8 @@ function TeachersDialog(props: { siteId: string; room: Room; onChanged: () => vo
   const t = useT();
   const errorText = useErrorText();
   const [failed, setFailed] = useState<string | null>(null);
+  // Belgi bosilishi bilan o'zgaradi; server rad etsa qaytariladi.
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const state = useLoad(props.room.id, async (signal) => {
     const [{ users }, { teachers }] = await Promise.all([
       api.get(`/api/v1/users?siteId=${props.siteId}`, usersSchema, signal),
@@ -238,12 +240,13 @@ function TeachersDialog(props: { siteId: string; room: Room; onChanged: () => vo
   });
   const toggle = async (userId: string, assigned: boolean) => {
     setFailed(null);
+    setChosen((c) => ({ ...c, [userId]: assigned }));
     try {
       await api.send(assigned ? 'PUT' : 'DELETE', `/api/v1/rooms/${props.room.id}/teachers/${userId}`, undefined, null);
     } catch (err) {
       setFailed(errorText(err));
+      setChosen((c) => ({ ...c, [userId]: !assigned }));
     }
-    state.reload();
     props.onChanged();
   };
   return (
@@ -258,7 +261,7 @@ function TeachersDialog(props: { siteId: string; room: Room; onChanged: () => vo
               control={
                 <input
                   type="checkbox"
-                  checked={state.data?.assigned.has(u.id) ?? false}
+                  checked={chosen[u.id] ?? state.data?.assigned.has(u.id) ?? false}
                   onChange={(e) => void toggle(u.id, e.target.checked)}
                 />
               }

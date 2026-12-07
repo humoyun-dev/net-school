@@ -77,7 +77,7 @@ Tillar: uz, ru, en.
 ## Cheklovlar va keyingi ishlar
 
 - **`apps/desktop`** (Electron qobig'i) bu bosqichga kirmadi. Panel brauzerda to'liq ishlaydi; qobiq alohida kichik reja bo'ladi.
-- **Admin boshqaruv sahifalari** yo'q: foydalanuvchilar, rollar, xonalar, enrollment tokenlari, MeshCentral bog'lash, audit jurnali. API'lari tayyor.
+- **Admin boshqaruv sahifalari** P1f2'da qo'shildi ([ADR 0017](0017-admin-pages.md)).
 - **Presence voqealari yo'q:** kompyuter holati 10 s kechikish bilan yangilanadi.
 - **Long-poll notifier** in-process ishlaydi, ya'ni bitta API jarayoni uchun (ADR 0006).
 - **Xona nomi** ro'yxatdan router holati orqali keladi: to'g'ridan-to'g'ri havola bilan ochilganda umumiy "Xona" sarlavhasi ko'rinadi (`GET /rooms/{id}` yo'q).

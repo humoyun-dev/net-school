@@ -62,7 +62,7 @@ function EnrollmentsPanel() {
       <Toolbar
         title={t('devices.tokens')}
         leading={
-          <Link className={buttonVariants({ variant: 'ghost', size: 'sm' })} to="/admin/devices">
+          <Link className={buttonVariants({ variant: 'ghost', size: 'sm' })} to={`/admin/devices${site ? `?site=${site.id}` : ''}`}>
             ← {t('devices.back')}
           </Link>
         }

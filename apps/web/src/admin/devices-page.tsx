@@ -1,6 +1,6 @@
 import { type Device, deviceSchema, type MeshNode, meshNodeSchema, roomSchema } from '@netschool/contracts';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { useApi } from '../api/api-context.tsx';
 import { RequireRole } from '../auth/require-role.tsx';
@@ -36,10 +36,11 @@ function DevicesPanel() {
   const errorText = useErrorText();
   const me = useMe();
   const { sites, error: sitesError } = useAdminSites(['school_admin', 'it_support']);
-  const [selected, setSelected] = useState<string | null>(null);
+  // Bino URL'da: tokenlar sahifasidan qaytganda tanlov saqlanadi.
+  const [params, setParams] = useSearchParams();
   const [room, setRoom] = useState('all');
   const [open, setOpen] = useState<Open | null>(null);
-  const site = sites?.find((s) => s.id === selected) ?? sites?.[0];
+  const site = sites?.find((s) => s.id === params.get('site')) ?? sites?.[0];
   const data = useLoad(site ? `devices:${site.id}` : null, async (signal) => {
     const [{ devices }, { rooms }] = await Promise.all([
       api.get(`/api/v1/sites/${site?.id}/devices`, devicesSchema, signal),
@@ -61,7 +62,7 @@ function DevicesPanel() {
           aria-label={t('users.site')}
           value={site?.id ?? ''}
           onChange={(e) => {
-            setSelected(e.target.value);
+            setParams({ site: e.target.value });
             setRoom('all');
           }}
         >
