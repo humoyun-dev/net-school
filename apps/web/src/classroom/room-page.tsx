@@ -16,6 +16,7 @@ import { CommandBar } from './command-bar.tsx';
 import { CommandResults } from './command-results.tsx';
 import { DeviceTile } from './device-tile.tsx';
 import { latestResultFor } from './lesson-state.ts';
+import { RestartBanner } from './restart-banner.tsx';
 import { ThumbnailFeed } from './thumbnail-feed.ts';
 import { useRoomDevices } from './use-devices.ts';
 import { useLessonEvents } from './use-events.ts';
@@ -86,15 +87,20 @@ export function RoomPage(props: {
     update((s) => ({ ...s, lesson: started }));
     return started;
   });
-  const end = useIntent(async (key) => {
+  const endWith = async (restart: boolean, key: string) => {
     if (!lesson) return null;
-    const ended = await api.send('POST', `/api/v1/lessons/${lesson.id}/end`, undefined, lessonSchema, {
+    const ended = await api.send('POST', `/api/v1/lessons/${lesson.id}/end`, { restart }, lessonSchema, {
       idempotencyKey: key,
     });
     update((s) => ({ ...s, lesson: ended }));
     setConfirmEnd(false);
     return ended;
-  });
+  };
+  // Har tanlov alohida niyat: tana boshqa, Idempotency-Key ham boshqa.
+  const endAndRestart = useIntent((key) => endWith(true, key));
+  const endOnly = useIntent((key) => endWith(false, key));
+  const ending = endAndRestart.pending || endOnly.pending;
+  const endError = endAndRestart.error ?? endOnly.error;
   const clearHelp = (helpId: string) =>
     api
       .send('DELETE', `/api/v1/help-requests/${helpId}`, undefined, null)
@@ -140,10 +146,13 @@ export function RoomPage(props: {
         )}
         {lesson && confirmEnd && (
           <>
-            <Button variant="destructive" disabled={end.pending} onClick={() => void end.run()}>
-              {t('lesson.endConfirm')}
+            <Button variant="destructive" disabled={ending} onClick={() => void endAndRestart.run()}>
+              {t('lesson.endRestart')}
             </Button>
-            <Button variant="secondary" onClick={() => setConfirmEnd(false)}>
+            <Button variant="secondary" disabled={ending} onClick={() => void endOnly.run()}>
+              {t('lesson.endOnly')}
+            </Button>
+            <Button variant="ghost" onClick={() => setConfirmEnd(false)}>
               {t('common.cancel')}
             </Button>
           </>
@@ -151,6 +160,7 @@ export function RoomPage(props: {
       </Toolbar>
 
       <div className="flex flex-1 flex-col bg-stage px-5 pt-6 pb-4 text-stage-foreground">
+        <RestartBanner roomId={roomId} lessonStatus={state.lesson?.status} />
         {!lesson && (
           <form
             className="start-lesson mx-auto mb-8 w-full max-w-[440px] rounded-[var(--radius-window)] bg-card p-5 text-foreground shadow-window"
@@ -193,9 +203,9 @@ export function RoomPage(props: {
         {lesson && !canCommand && (
           <p className="mb-4 text-center text-[13px] text-stage-muted">{t('lesson.otherTeacher')}</p>
         )}
-        {end.error ? (
+        {endError ? (
           <p className="mb-4 text-center text-[13px] text-destructive" role="alert">
-            {errorText(end.error)}
+            {errorText(endError)}
           </p>
         ) : null}
         {lesson && shown.length === 0 && (

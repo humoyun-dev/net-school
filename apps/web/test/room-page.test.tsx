@@ -45,7 +45,10 @@ const me = {
   roomIds: [ROOM],
 };
 
-function fakeApi(opts: { activeLesson: Lesson | null }) {
+function fakeApi(opts: {
+  activeLesson: Lesson | null;
+  restart?: { lessonId: string; runAt: string; deviceCount: number; canManage: boolean };
+}) {
   let current = opts.activeLesson;
   const sent: { method: string; path: string; body: unknown; key?: string }[] = [];
   const api = {
@@ -64,6 +67,7 @@ function fakeApi(opts: { activeLesson: Lesson | null }) {
         return new Promise((_r, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
       }
       if (path.endsWith('/lessons/active')) return { lesson: current };
+      if (path.endsWith('/restart')) return { restart: opts.restart ?? null };
       throw new Error(`unexpected GET ${path}`);
     }),
     send: vi.fn(
@@ -177,5 +181,54 @@ describe('room page', () => {
     await screen.findByText('pc-01');
     expect(screen.queryByRole('button', { name: 'Xabar yuborish' })).toBeNull();
     expect(created).toEqual([]);
+  });
+});
+
+describe('lesson-end restart', () => {
+  const endCall = (sent: { path: string; body: unknown }[]) =>
+    sent.find((s) => s.path === `/api/v1/lessons/${lesson.id}/end`);
+
+  test.each([
+    ['Tugatish va qayta yuklash', true],
+    ['Faqat tugatish', false],
+  ])('"%s" ends the lesson with restart=%s', async (name, restart) => {
+    const { api, sent } = fakeApi({ activeLesson: lesson });
+    renderRoom(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Darsni tugatish' }));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(endCall(sent)).toBeTruthy());
+    expect(endCall(sent)?.body).toEqual({ restart });
+  });
+
+  test.each([
+    ['Hozir qayta yuklash', 'POST'],
+    ['Qayta yuklanmasin', 'DELETE'],
+  ])('a pending restart offers "%s"', async (name, method) => {
+    const { api, sent } = fakeApi({
+      activeLesson: null,
+      restart: { lessonId: lesson.id, runAt: AT, deviceCount: 2, canManage: true },
+    });
+    renderRoom(api);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.method === method && s.path === `/api/v1/lessons/${lesson.id}/restart`)).toBe(true),
+    );
+  });
+
+  test('someone who cannot manage it sees the time but no buttons', async () => {
+    const { api } = fakeApi({
+      activeLesson: null,
+      restart: { lessonId: lesson.id, runAt: AT, deviceCount: 2, canManage: false },
+    });
+    renderRoom(api);
+    expect(await screen.findByText(/saqlanmagan ish yo'qoladi/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Qayta yuklanmasin' })).toBeNull();
+  });
+
+  test('no banner without a pending restart', async () => {
+    const { api } = fakeApi({ activeLesson: null });
+    renderRoom(api);
+    await screen.findByRole('button', { name: 'Darsni boshlash' });
+    expect(screen.queryByRole('button', { name: 'Qayta yuklanmasin' })).toBeNull();
   });
 });

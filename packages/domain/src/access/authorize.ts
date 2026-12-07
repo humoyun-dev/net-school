@@ -30,7 +30,8 @@ export type Action =
   | 'power.manage'
   | 'policy.read'
   | 'policy.manage'
-  | 'lesson.policy';
+  | 'lesson.policy'
+  | 'lesson.restart';
 
 export interface Target {
   organizationId: string;
@@ -70,6 +71,7 @@ const SITE_ADMIN_ACTIONS = new Set<Action>([
   'policy.read',
   'policy.manage',
   'lesson.policy',
+  'lesson.restart',
 ]);
 // site.configure_mesh hech qaysi to'plamda yo'q: site → MeshCentral domain bog'lanishi faqat org admin'da.
 const IT_SUPPORT_ACTIONS = new Set<Action>([
@@ -103,6 +105,7 @@ const TEACHER_OWNER_ACTIONS = new Set<Action>([
   'remote.view',
   'remote.control',
   'lesson.policy',
+  'lesson.restart',
 ]);
 
 // Sof qoida: rad etish default; har ruxsat aniq rol va ko'lamdan kelib chiqadi.

@@ -59,6 +59,8 @@ interface WaveTarget {
 // Quvvat amallari: vaqti kelganini boshlash, to'lqinlar bilan yuborish, natijani kuzatish, yakunlash.
 // Yuborish ko'pi bilan bir marta: target `sent` bo'lib commit qilinadi, keyin MeshCentral'ga ketadi — jarayon
 // o'lsa yoki javob kelmasa qayta yuborilmaydi (reboot ikki marta bo'lmaydi), natijani kuzatuv hal qiladi.
+const LESSON_MISSED_GRACE_MS = 2 * 60_000;
+
 @Injectable()
 export class PowerWorker implements OnApplicationBootstrap, OnModuleDestroy {
   readonly #log = new Logger('PowerWorker');
@@ -127,7 +129,9 @@ export class PowerWorker implements OnApplicationBootstrap, OnModuleDestroy {
             .where(and(eq(powerActions.id, id), eq(powerActions.status, 'scheduled')))
             .for('update', { skipLocked: true });
           if (!action) return;
-          if (now - action.runAt.getTime() > POWER_MISSED_GRACE_MS) {
+          // Dars-tugashi amali kechiksa keyingi darsga tushadi: unga qisqa muhlat.
+          const grace = action.lessonId ? LESSON_MISSED_GRACE_MS : POWER_MISSED_GRACE_MS;
+          if (now - action.runAt.getTime() > grace) {
             await tx
               .update(powerActions)
               .set({ status: 'missed', completedAt: new Date(now) })

@@ -695,6 +695,8 @@ export const powerActions = pgTable(
     scheduleId: uuid('schedule_id').references(() => powerSchedules.id, { onDelete: 'set null' }),
     // Jadval amalida null (tizim yaratgan).
     requestedBy: uuid('requested_by'),
+    // Dars tugashidagi qayta yuklash (boshqa amallarda null).
+    lessonId: uuid('lesson_id'),
     nextWaveAt: timestamp('next_wave_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
@@ -704,6 +706,11 @@ export const powerActions = pgTable(
       name: 'power_actions_requester_fk',
       columns: [t.organizationId, t.requestedBy],
       foreignColumns: [users.organizationId, users.id],
+    }),
+    foreignKey({
+      name: 'power_actions_lesson_fk',
+      columns: [t.organizationId, t.lessonId],
+      foreignColumns: [lessons.organizationId, lessons.id],
     }),
     check('power_actions_type', sql`${t.type} in ('shutdown', 'reboot', 'sleep', 'wake')`),
     check('power_actions_status', sql`${t.status} in ('scheduled', 'running', 'completed', 'cancelled', 'missed')`),
