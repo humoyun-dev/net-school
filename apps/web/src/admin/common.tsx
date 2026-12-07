@@ -19,7 +19,6 @@ export function useLoad<T>(key: string | null, load: (signal: AbortSignal) => Pr
   const loader = useRef(load);
   loader.current = load;
   const loaded = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: version — qayta yuklash signali
   useEffect(() => {
     if (key === null) return;
     // Boshqa kalit — eski natija ko'rsatilmasin; reload'da esa ekran miltillamaydi.

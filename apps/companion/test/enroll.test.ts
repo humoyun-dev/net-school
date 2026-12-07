@@ -363,6 +363,17 @@ describe('enroll CLI', () => {
     expect(again.text).not.toContain(token);
   });
 
+  // cmd.exe'da `set X=nse_... && enroll.cmd` qiymat oxiriga bo'sh joy qo'shadi.
+  test('spaces around a token from the environment are ignored', async () => {
+    const dir = tempDir();
+    const token = await newToken();
+    const { code } = await run(['--hub', app.origin, '--ca', caFile], {
+      NETSCHOOL_COMPANION_DIR: dir,
+      NETSCHOOL_ENROLL_TOKEN: `${token} `,
+    });
+    expect(code).toBe(0);
+  });
+
   test('the CLI hands the helper the checked CA text and maps helper failures to exit codes', async () => {
     const seen: { ca: string | null; rotate: boolean }[] = [];
     const runWith = async (argv: string[], port: HelperPort) => {

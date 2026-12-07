@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, test } from 'vitest';
+import { enrollmentsCsv } from '../src/admin/csv.ts';
+import { DevicesPage } from '../src/admin/devices-page.tsx';
+import { EnrollmentsPage } from '../src/admin/enrollments-page.tsx';
+import { AT, type Fake, id, orgAdmin, renderPage, SITE, siteIt, sites } from './support/admin.tsx';
+
+afterEach(cleanup);
+
+const ROOM = id(20);
+const BOUND = id(50);
+const FREE = id(51);
+const device = (deviceId: string, hostname: string, agent: string) => ({
+  id: deviceId,
+  siteId: SITE,
+  roomId: deviceId === BOUND ? ROOM : null,
+  hostname,
+  enrolledAt: AT,
+  companion: { presence: 'online', lastHeartbeatAt: AT },
+  agent,
+  capabilities: null,
+});
+const node = (meshNodeId: string, name: string, boundDeviceId: string | null = null) => ({
+  meshNodeId,
+  name,
+  hostname: name,
+  osDescription: null,
+  agentOnline: true,
+  boundDeviceId,
+});
+const withDomain = [{ ...sites[0], meshDomainId: '' }, sites[1]];
+const fake = (list = withDomain): Fake => ({
+  get: (p) => {
+    if (p === '/api/v1/sites') return { sites: list };
+    if (p === `/api/v1/sites/${SITE}/rooms`) return { rooms: [{ id: ROOM, siteId: SITE, name: '101-xona' }] };
+    if (p === `/api/v1/sites/${SITE}/devices`)
+      return { devices: [device(BOUND, 'PC-101-01', 'online'), device(FREE, 'PC-101-02', 'unbound')] };
+    if (p === `/api/v1/sites/${SITE}/mesh-nodes`)
+      return { nodes: [node('n1', 'AAA'), node('n2', 'pc-101-02'), node('n3', 'PC-101-01', BOUND)] };
+    if (p === `/api/v1/sites/${SITE}/enrollments`)
+      return {
+        enrollments: [
+          { id: id(60), siteId: SITE, roomId: ROOM, status: 'pending', createdAt: AT, expiresAt: AT, deviceId: null },
+          { id: id(61), siteId: SITE, roomId: null, status: 'claimed', createdAt: AT, expiresAt: AT, deviceId: BOUND },
+        ],
+      };
+    return undefined;
+  },
+  send: (_m, path) =>
+    path === '/api/v1/enrollments/batch'
+      ? {
+          enrollments: ['nse_aaa', 'nse_bbb'].map((token, i) => ({
+            id: id(70 + i),
+            siteId: SITE,
+            roomId: ROOM,
+            status: 'pending',
+            createdAt: AT,
+            expiresAt: AT,
+            deviceId: null,
+            token,
+          })),
+        }
+      : {},
+});
+const dialog = () => screen.findByRole('dialog');
+const press = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+const confirm = async () => fireEvent.click(within(await dialog()).getByRole('button', { name: 'Tasdiqlash' }));
+
+describe('computers page', () => {
+  test('moves, unbinds and retires with confirmation', async () => {
+    const { sent } = renderPage(<DevicesPage />, orgAdmin, fake());
+    await press("PC-101-01ni ko'chirish");
+    const d = await dialog();
+    fireEvent.change(within(d).getByLabelText('Xona'), { target: { value: '' } });
+    fireEvent.click(within(d).getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await press('PC-101-01ni ajratish');
+    await confirm();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await press('PC-101-01ni chiqarish');
+    expect(sent).toHaveLength(2);
+    await confirm();
+    await waitFor(() =>
+      expect(sent.map((s) => [s.method, s.path, s.body])).toEqual([
+        ['PUT', `/api/v1/devices/${BOUND}/room`, { roomId: null }],
+        ['DELETE', `/api/v1/devices/${BOUND}/mesh-binding`, undefined],
+        ['DELETE', `/api/v1/devices/${BOUND}`, undefined],
+      ]),
+    );
+  });
+
+  test('binding offers free nodes with the matching host name first', async () => {
+    const { sent } = renderPage(<DevicesPage />, orgAdmin, fake());
+    await press("PC-101-02ni bog'lash");
+    const d = await dialog();
+    const options = (await within(d).findAllByRole('option')) as HTMLOptionElement[];
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([
+      ['n2', false],
+      ['n1', false],
+      ['n3', true],
+    ]);
+    fireEvent.click(within(d).getByRole('button', { name: 'Tasdiqlash' }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { method: 'PUT', path: `/api/v1/devices/${FREE}/mesh-binding`, body: { meshNodeId: 'n2' } },
+      ]),
+    );
+  });
+
+  test('binding explains a missing mesh domain', async () => {
+    renderPage(<DevicesPage />, orgAdmin, fake(sites));
+    const button = (await screen.findByRole('button', { name: "PC-101-02ni bog'lash" })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText('Avval binoga MeshCentral domenini belgilang')).toBeTruthy();
+  });
+
+  test('IT support sees the list and tokens only', async () => {
+    renderPage(<DevicesPage />, siteIt, fake());
+    expect(await screen.findByText('PC-101-02')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /PC-101/ })).toBeNull();
+    expect(screen.getByRole('link', { name: "Ro'yxatdan o'tkazish tokenlari" })).toBeTruthy();
+  });
+});
+
+describe('enrollment tokens page', () => {
+  test('issues tokens, shows them once with the command, and forgets them', async () => {
+    const { sent } = renderPage(<EnrollmentsPage />, siteIt, fake());
+    // Tugma ro'yxat yuklangach faollashadi.
+    await screen.findByText('Ishlatilgan');
+    await press('Token chiqarish');
+    const d = await dialog();
+    await within(d).findByRole('option', { name: '101-xona' });
+    fireEvent.change(within(d).getByLabelText('Xona'), { target: { value: ROOM } });
+    fireEvent.change(within(d).getByLabelText('Soni'), { target: { value: '2' } });
+    fireEvent.click(within(d).getByRole('button', { name: "Qo'shish" }));
+    expect(await screen.findByText('nse_aaa')).toBeTruthy();
+    expect(sent[0]).toEqual({
+      method: 'POST',
+      path: '/api/v1/enrollments/batch',
+      body: { siteId: SITE, roomId: ROOM, count: 2, expiresInMinutes: 1440 },
+    });
+    const command = screen.getByTestId('enroll-command').textContent;
+    expect(command).toBe(`set "NETSCHOOL_ENROLL_TOKEN=nse_aaa"\nenroll.cmd --hub ${location.origin}`);
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
+    await waitFor(() => expect(screen.queryByText('nse_aaa')).toBeNull());
+    expect(document.body.innerHTML).not.toContain('nse_');
+  });
+
+  test('only pending tokens can be revoked', async () => {
+    const { sent } = renderPage(<EnrollmentsPage />, siteIt, fake());
+    expect(await screen.findByText('Ishlatilgan')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Bekor qilish' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Bekor qilish' }));
+    await confirm();
+    await waitFor(() =>
+      expect(sent).toEqual([{ method: 'DELETE', path: `/api/v1/enrollments/${id(60)}`, body: undefined }]),
+    );
+  });
+
+  test('CSV quotes names and neutralizes spreadsheet formulas', () => {
+    expect(
+      enrollmentsCsv([
+        { token: 'nse_a', room: '101', expiresAt: AT },
+        { token: 'nse_b', room: '=HYPERLINK("x"), 2', expiresAt: AT },
+      ]),
+    ).toBe(`token,room,expiresAt\r\nnse_a,101,${AT}\r\nnse_b,"'=HYPERLINK(""x""), 2",${AT}\r\n`);
+  });
+});

@@ -79,7 +79,8 @@ export async function runEnrollCli(
     io.err(`${parsed}\n${USAGE}`);
     return 2;
   }
-  const token = parsed.token ?? env.NETSCHOOL_ENROLL_TOKEN;
+  // trim: cmd.exe `set X=... &&` qiymat oxiriga bo'sh joy qo'shadi.
+  const token = (parsed.token ?? env.NETSCHOOL_ENROLL_TOKEN)?.trim();
   if (!parsed.hub || !token) {
     io.err(`--hub and an enrollment token are required\n${USAGE}`);
     return 2;
