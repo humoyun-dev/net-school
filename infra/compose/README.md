@@ -64,6 +64,10 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 - Windows o'rnatuvchisi: `docker compose exec api node dist/cli.mjs mesh-agent-installer --site "<bino>" --arch x64|arm64 --out /tmp/agent.exe`, keyin `docker compose cp api:/tmp/agent.exe .`.
 - Faqat shu Mac'dan sinash uchun `MESH_AGENT_BIND=127.0.0.1`.
 
+## Dars fayllari (P2b)
+
+`lesson-files` volume'i (`FILES_DIR`) tarqatilgan va topshirilgan fayllarni saqlaydi: fayl 100 MiB (`FILES_MAX_BYTES`), tashkilot jami 20 GiB (`FILES_QUOTA_BYTES`), 30 kundan keyin o'chiriladi (`FILES_RETENTION_DAYS`).
+
 ## Dastur paketlari (P2g)
 
 `packages` volume'i (`PACKAGES_DIR`) markaziy katalogdagi MSI fayllarni saqlaydi. Bitta paket chegarasi `SOFTWARE_MAX_BYTES` (default 2 GiB). Zaxiraga shu volume ham kiradi.
