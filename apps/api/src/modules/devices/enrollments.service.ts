@@ -114,7 +114,7 @@ export class EnrollmentsService {
           ),
         )
         .returning();
-      if (!revoked) throw new ApiError('conflict', 'Enrollment is not pending');
+      if (!revoked) throw new ApiError('conflict', 'Enrollment is not pending', 'enrollment_not_pending');
       await this.#ok(tx, ctx, 'enrollment.revoke', revoked);
     });
   }

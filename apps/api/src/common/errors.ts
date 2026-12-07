@@ -1,4 +1,4 @@
-import type { ApiErrorCode } from '@netschool/contracts';
+import type { ApiErrorCode, ConflictReason } from '@netschool/contracts';
 
 export type { ApiErrorCode };
 
@@ -38,10 +38,12 @@ const DEFAULT_MESSAGE: Record<ApiErrorCode, string> = {
 // Barqaror kod + mijozga ko'rinadigan xabar; ichki tafsilot hech qachon xabarga qo'yilmaydi.
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
+  readonly reason: ConflictReason | undefined;
 
-  constructor(code: ApiErrorCode, message?: string) {
+  constructor(code: ApiErrorCode, message?: string, reason?: ConflictReason) {
     super(message ?? DEFAULT_MESSAGE[code]);
     this.code = code;
+    this.reason = reason;
   }
 }
 

@@ -108,7 +108,7 @@ export class UsersService {
         return present(user, roles);
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Username or role already exists');
+      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Username or role already exists', 'username_taken');
       throw err;
     }
   }
@@ -127,7 +127,7 @@ export class UsersService {
         return { id: row.id, role: row.role as Role, siteId: row.siteId };
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Role already assigned');
+      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Role already assigned', 'role_exists');
       throw err;
     }
   }
@@ -160,7 +160,7 @@ export class UsersService {
         user.disabledAt === null &&
         (await this.#orgAdminCount(tx, row.organizationId)) <= 1
       ) {
-        throw new ApiError('conflict', 'Cannot remove the last organization admin');
+        throw new ApiError('conflict', 'Cannot remove the last organization admin', 'last_org_admin');
       }
       await tx.delete(roleAssignments).where(eq(roleAssignments.id, row.id));
       await this.sessions.revokeAllForUser(tx, user.id);
@@ -185,7 +185,7 @@ export class UsersService {
       if (!authorize(actor, action, target).allowed)
         return this.access.deny(ctx, 'role.remove', { targetType: 'user', targetId: user.id });
     }
-    if (disabled && user.id === actor.userId) throw new ApiError('conflict', 'Cannot disable yourself');
+    if (disabled && user.id === actor.userId) throw new ApiError('conflict', 'Cannot disable yourself', 'self_action');
     const isOrgAdmin = roles.some((r) => r.role === 'school_admin' && r.siteId === null);
     return this.db.transaction(async (tx) => {
       // Faol org adminlar qulflanib sanaladi: ikki admin bir-birini bir vaqtda o'chira olmaydi.
@@ -195,7 +195,7 @@ export class UsersService {
         user.disabledAt === null &&
         (await this.#orgAdminCount(tx, user.organizationId)) <= 1
       ) {
-        throw new ApiError('conflict', 'Cannot disable the last organization admin');
+        throw new ApiError('conflict', 'Cannot disable the last organization admin', 'last_org_admin');
       }
       const [row] = await tx
         .update(users)

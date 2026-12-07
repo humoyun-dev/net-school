@@ -1,0 +1,105 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { auditEvents } from '../src/db/schema.ts';
+import { startTestApp, type TestApp } from './support/app.ts';
+import { loginAs } from './support/login.ts';
+import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
+
+let app: TestApp;
+let orgId: string;
+let siteId: string;
+let otherSiteId: string;
+let roomId: string;
+let teacherId: string;
+let boss: string; // org admin
+let siteAdmin: string;
+let it: string;
+let teacher: string;
+
+beforeAll(async () => {
+  app = await startTestApp();
+});
+beforeEach(async () => {
+  await app.db.reset();
+  ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
+  roomId = await seedRoom(app.db.db, orgId, siteId, '101');
+  await seedUser(app.db.db, orgId, 'boss', [{ role: 'school_admin', siteId: null }]);
+  await seedUser(app.db.db, orgId, 'siteadmin', [{ role: 'school_admin', siteId }]);
+  await seedUser(app.db.db, orgId, 'itsupport', [{ role: 'it_support', siteId }]);
+  teacherId = await seedUser(app.db.db, orgId, 'teacher1', [{ role: 'teacher', siteId }], { roomIds: [roomId] });
+  boss = await loginAs(app, 'boss');
+  siteAdmin = await loginAs(app, 'siteadmin');
+  it = await loginAs(app, 'itsupport');
+  teacher = await loginAs(app, 'teacher1');
+});
+afterAll(async () => {
+  await app?.close();
+});
+
+const call = (method: string, path: string, cookie: string, body?: unknown) =>
+  app.request(method, `/api/v1${path}`, { cookie, body });
+const audit = (action: string) => app.db.db.select().from(auditEvents).where(eq(auditEvents.action, action));
+
+describe('site rename', () => {
+  test('only the organization admin renames a site', async () => {
+    const res = await call('PATCH', `/sites/${siteId}`, boss, { name: 'Bosh bino' });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ id: siteId, name: 'Bosh bino', meshDomainId: null });
+    for (const cookie of [siteAdmin, it, teacher]) {
+      expect((await call('PATCH', `/sites/${siteId}`, cookie, { name: 'x' })).json.error.code).toBe('scope_denied');
+    }
+    expect((await audit('site.update')).filter((e) => e.result === 'succeeded')).toMatchObject([{ siteId }]);
+  });
+
+  test('a taken name is a conflict with a reason', async () => {
+    const res = await call('PATCH', `/sites/${siteId}`, boss, { name: 'Maktab 1 bino B' });
+    expect(res.status).toBe(409);
+    expect(res.json.error).toMatchObject({ code: 'conflict', reason: 'name_taken' });
+  });
+
+  test('sites carry their mesh domain', async () => {
+    await call('PUT', `/sites/${siteId}/mesh-domain`, boss, { meshDomainId: '' });
+    const res = await call('GET', '/sites', boss);
+    expect(res.json.sites).toContainEqual(expect.objectContaining({ id: siteId, meshDomainId: '' }));
+    expect(res.json.sites).toContainEqual(expect.objectContaining({ id: otherSiteId, meshDomainId: null }));
+  });
+});
+
+describe('room teachers', () => {
+  test('who can assign teachers can list them', async () => {
+    for (const cookie of [boss, siteAdmin]) {
+      const res = await call('GET', `/rooms/${roomId}/teachers`, cookie);
+      expect(res.json).toEqual({ teachers: [{ userId: teacherId, username: 'teacher1', displayName: 'teacher1' }] });
+    }
+    for (const cookie of [it, teacher]) {
+      expect((await call('GET', `/rooms/${roomId}/teachers`, cookie)).status).toBe(403);
+    }
+  });
+});
+
+describe('conflict reasons', () => {
+  test('known conflicts say why', async () => {
+    const outsider = await seedUser(app.db.db, orgId, 'other1', [{ role: 'teacher', siteId: otherSiteId }]);
+    const bossId = (await call('GET', '/me', boss)).json.user.id as string;
+    const reason = async (res: Awaited<ReturnType<typeof call>>) => {
+      expect(res.status).toBe(409);
+      return res.json.error.reason as string;
+    };
+    expect(await reason(await call('PUT', `/rooms/${roomId}/teachers/${outsider}`, boss))).toBe('not_a_teacher');
+    expect(await reason(await call('POST', `/sites/${siteId}/rooms`, boss, { name: '101' }))).toBe('name_taken');
+    expect(await reason(await call('PATCH', `/users/${bossId}`, boss, { disabled: true }))).toBe('self_action');
+    expect(
+      await reason(
+        await call('POST', '/users', boss, {
+          username: 'teacher1',
+          displayName: 'x',
+          password: 'Uzun-parol-123',
+          roles: [{ role: 'teacher', siteId }],
+        }),
+      ),
+    ).toBe('username_taken');
+    expect(await reason(await call('POST', `/users/${teacherId}/roles`, boss, { role: 'teacher', siteId }))).toBe(
+      'role_exists',
+    );
+  });
+});

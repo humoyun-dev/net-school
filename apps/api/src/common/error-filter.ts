@@ -26,9 +26,11 @@ export class ErrorFilter implements ExceptionFilter {
 
     let code: ApiErrorCode = 'internal';
     let message = defaultMessage('internal');
+    let reason: string | undefined;
     if (exception instanceof ApiError) {
       code = exception.code;
       message = exception.message;
+      reason = exception.reason;
     } else if (exception instanceof HttpException) {
       code = HTTP_CODE[exception.getStatus()] ?? 'internal';
       message = defaultMessage(code);
@@ -41,6 +43,6 @@ export class ErrorFilter implements ExceptionFilter {
       this.#logger.error(`Unhandled error [${correlationIdOf(req)}] ${req.method} ${req.path}`, detail);
     }
     if (res.headersSent) return;
-    res.status(ERROR_STATUS[code]).json({ error: { code, message, correlationId: correlationIdOf(req) } });
+    res.status(ERROR_STATUS[code]).json({ error: { code, message, reason, correlationId: correlationIdOf(req) } });
   }
 }

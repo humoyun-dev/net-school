@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, Inject, Param, Patch, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Put, Req } from '@nestjs/common';
 import { updateRoomRequestSchema } from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';
@@ -12,6 +12,11 @@ export class RoomsController {
   @Patch(':roomId')
   update(@Param('roomId') roomId: string, @Body() body: unknown, @Req() req: Request) {
     return this.org.updateRoom(requestContext(req), roomId, parseBody(updateRoomRequestSchema, body).name);
+  }
+
+  @Get(':roomId/teachers')
+  async teachers(@Param('roomId') roomId: string, @Req() req: Request) {
+    return { teachers: await this.org.listTeachers(requestContext(req), roomId) };
   }
 
   @Put(':roomId/teachers/:userId')
