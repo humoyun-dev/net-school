@@ -281,13 +281,12 @@ export class RolloutService {
   ): Promise<void> {
     if (!isUuid(actionId)) throw new ApiError('scope_denied');
     const mine = and(eq(softwareActionTargets.actionId, actionId), eq(softwareActionTargets.deviceId, device.id));
-    await this.db.transaction(async (tx) => {
-      // Tartib har joyda bir xil: avval amal, keyin target — partiya ochish bilan deadlock bo'lmaydi.
-      // Faqat "yo'q" — 403; baza xatosi xato bo'lib qoladi (helper natijani qayta yuboradi).
-      const [action] = await tx.select().from(softwareActions).where(eq(softwareActions.id, actionId)).for('update');
-      const [target] = action ? await tx.select().from(softwareActionTargets).where(mine).for('update') : [];
-      if (!action || !target || target.status === 'queued') throw new ApiError('scope_denied');
-      if (target.status === 'done' || target.status === 'failed') return;
+    // Natija faqat o'z qatorini qulflaydi: yuzlab kompyuter bir vaqtda javob bersa ham amal qatorida navbat
+    // bo'lmaydi va baza ulanishlari (dars bloklash so'rovlari ham shulardan) tugamaydi.
+    const written = await this.db.transaction(async (tx) => {
+      const [target] = await tx.select().from(softwareActionTargets).where(mine).for('update');
+      if (!target || target.status === 'queued') throw new ApiError('scope_denied');
+      if (target.status === 'done' || target.status === 'failed') return false;
       const at = new Date(this.now());
       await tx
         .update(softwareActionTargets)
@@ -313,7 +312,22 @@ export class RolloutService {
         },
         correlationId,
       );
-      await this.#advance(tx, action, at);
+      return true;
+    });
+    if (written) await this.#advanceIfSettled(actionId);
+  }
+
+  // Amal faqat partiyada kutilayotgan kompyuter qolmaganda qulflanadi. Ikki oxirgi natija bir vaqtda kelib ikkalasi
+  // ham o'tkazib yuborsa, fon tsikli (1 s) siljitadi.
+  async #advanceIfSettled(actionId: string): Promise<void> {
+    const [waiting] = await this.db
+      .select({ id: softwareActionTargets.deviceId })
+      .from(softwareActionTargets)
+      .where(and(eq(softwareActionTargets.actionId, actionId), eq(softwareActionTargets.status, 'pending')))
+      .limit(1);
+    if (waiting) return;
+    await this.db.transaction(async (tx) => {
+      await this.#advance(tx, await this.#lock(tx, actionId), new Date(this.now()));
     });
   }
 
