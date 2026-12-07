@@ -11,6 +11,9 @@ export const startLessonRequestSchema = z.strictObject({
 });
 export type StartLessonRequest = z.infer<typeof startLessonRequestSchema>;
 
+export const endLessonRequestSchema = z.strictObject({ restart: z.boolean().optional() });
+export type EndLessonRequest = z.infer<typeof endLessonRequestSchema>;
+
 export const lessonSchema = z.object({
   id: z.uuid(),
   siteId: z.uuid(),

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Param, Post, Req, Res } from '@nestjs/common';
-import { startLessonRequestSchema } from '@netschool/contracts';
+import { endLessonRequestSchema, startLessonRequestSchema } from '@netschool/contracts';
 import type { Request, Response } from 'express';
 import { idempotencyKeyOf } from '../../common/idempotency.ts';
 import { requestContext } from '../../common/request-context.ts';
@@ -39,8 +39,14 @@ export class LessonsController {
   }
 
   @Post('lessons/:lessonId/end')
-  async end(@Param('lessonId') lessonId: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const result = await this.lessons.end(requestContext(req), lessonId, idempotencyKeyOf(req));
+  async end(
+    @Param('lessonId') lessonId: string,
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const input = parseBody(endLessonRequestSchema, body ?? {});
+    const result = await this.lessons.end(requestContext(req), lessonId, input, idempotencyKeyOf(req));
     res.status(result.status);
     return result.body;
   }

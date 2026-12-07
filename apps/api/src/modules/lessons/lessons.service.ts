@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Lesson, StartLessonRequest } from '@netschool/contracts';
+import type { EndLessonRequest, Lesson, StartLessonRequest } from '@netschool/contracts';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
@@ -13,6 +13,7 @@ import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
+import { cancelRoomRestarts, scheduleRestart } from './lesson-restart.ts';
 
 export type LessonRow = typeof lessons.$inferSelect;
 export type EndReason = 'teacher' | 'admin' | 'timeout';
@@ -69,6 +70,8 @@ export class LessonsService {
         throw err;
       }
       if (!lesson) throw new Error('lesson insert failed');
+      // Dars paytida kompyuter o'z-o'zidan qayta yuklanmasin.
+      await cancelRoomRestarts(tx, room.id, now);
       const inRoom = await tx
         .select({ id: devices.id })
         .from(devices)
@@ -131,7 +134,7 @@ export class LessonsService {
     return this.view(this.db, lesson);
   }
 
-  async end(ctx: RequestContext, lessonId: string, key: string) {
+  async end(ctx: RequestContext, lessonId: string, input: EndLessonRequest, key: string) {
     const actor = this.access.actor(ctx);
     const lesson = await this.#find(ctx, lessonId, 'lesson.end');
     await this.access.require(
@@ -145,9 +148,22 @@ export class LessonsService {
       },
       { targetType: 'lesson', targetId: lesson.id },
     );
+    if (input.restart) {
+      await this.access.require(
+        ctx,
+        'lesson.restart',
+        {
+          organizationId: lesson.organizationId,
+          siteId: lesson.siteId,
+          roomId: lesson.roomId,
+          ownerUserId: lesson.teacherUserId,
+        },
+        { targetType: 'lesson', targetId: lesson.id },
+      );
+    }
     const reason: EndReason = actor.userId === lesson.teacherUserId ? 'teacher' : 'admin';
-    const result = await this.idempotency.run(ctx, `POST /lessons/${lesson.id}/end`, key, {}, 200, (tx) =>
-      this.endLesson(tx, lesson.id, reason, actor.userId, ctx.correlationId),
+    const result = await this.idempotency.run(ctx, `POST /lessons/${lesson.id}/end`, key, input, 200, (tx) =>
+      this.endLesson(tx, lesson.id, reason, actor.userId, ctx.correlationId, input.restart),
     );
     this.outbox.kick();
     return result;
@@ -155,7 +171,14 @@ export class LessonsService {
 
   // Bitta tranzaksiyada: dars yopiladi, qurilmalar bo'shaydi, ochiq buyruq target'lari, yordam so'rovlari va masofaviy sessiyalar yopiladi.
   // Chaqiruvchi commit'dan keyin Outbox.kick() qiladi (remote.revoke).
-  async endLesson(tx: Db, lessonId: string, reason: EndReason, endedBy: string | null, correlationId: string) {
+  async endLesson(
+    tx: Db,
+    lessonId: string,
+    reason: EndReason,
+    endedBy: string | null,
+    correlationId: string,
+    restart = false,
+  ) {
     const at = new Date(this.now());
     const [lesson] = await tx
       .update(lessons)
@@ -192,8 +215,17 @@ export class LessonsService {
       type: 'lesson.ended',
       data: { reason, cancelledTargets: cancelled.length },
     });
+    // Vaqt tugab yopilsa o'qituvchiga qaror uchun 10 daqiqa beriladi; o'zi tanlasa 1 daqiqa.
+    const restartInMinutes = reason === 'timeout' ? 10 : restart ? 1 : null;
+    if (restartInMinutes) {
+      await scheduleRestart(tx, lesson, deviceIds, this.now(), restartInMinutes, endedBy ?? lesson.teacherUserId);
+    }
     await this.#notify(tx, lesson, deviceIds);
-    await this.#audit(tx, lesson, endedBy, 'lesson.end', correlationId, { reason, cancelledTargets: cancelled.length });
+    await this.#audit(tx, lesson, endedBy, 'lesson.end', correlationId, {
+      reason,
+      cancelledTargets: cancelled.length,
+      restartInMinutes,
+    });
     return this.view(tx, lesson);
   }
 
