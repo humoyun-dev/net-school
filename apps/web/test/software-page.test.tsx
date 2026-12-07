@@ -112,7 +112,11 @@ describe('software page', () => {
     expect(screen.getByText('Qayta yuklash kerak')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Davom ettirish' }));
     await waitFor(() => expect(sent[0]?.path).toBe(`/api/v1/software/actions/${ACTION}/resume`));
+    // Bitta noto'g'ri bosish butun universitet rollout'ini to'xtatmasin: avval tasdiq.
     fireEvent.click(screen.getByRole('button', { name: 'Tarqatishni bekor qilish' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(sent).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tasdiqlash' }));
     await waitFor(() => expect(sent[1]?.path).toBe(`/api/v1/software/actions/${ACTION}/cancel`));
   });
 });

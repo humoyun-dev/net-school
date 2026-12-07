@@ -350,10 +350,11 @@ function Detail(props: { id: string; onBack: () => void }) {
   const action = useLoad(props.id, (signal) => api.get(base, softwareActionSchema, signal));
   useRefresh(action.reload);
   const [failed, setFailed] = useState<string | null>(null);
-  const send = async (verb: 'resume' | 'cancel') => {
+  const [cancelling, setCancelling] = useState(false);
+  const resume = async () => {
     setFailed(null);
     try {
-      await api.send('POST', `${base}/${verb}`, {}, null);
+      await api.send('POST', `${base}/resume`, {}, null);
     } catch (err) {
       setFailed(errorText(err));
     }
@@ -376,17 +377,30 @@ function Detail(props: { id: string; onBack: () => void }) {
         {a && <Badge tone={STATUS_TONE[a.status]}>{t(`software.status.${a.status}`)}</Badge>}
         <span className="ml-auto flex gap-2">
           {a?.status === 'paused' && (
-            <Button size="sm" onClick={() => void send('resume')}>
+            <Button size="sm" onClick={() => void resume()}>
               {t('software.resume')}
             </Button>
           )}
           {(a?.status === 'paused' || a?.status === 'running') && (
-            <Button variant="destructive" size="sm" onClick={() => void send('cancel')}>
+            <Button variant="destructive" size="sm" onClick={() => setCancelling(true)}>
               {t('software.cancel')}
             </Button>
           )}
         </span>
       </div>
+      {cancelling && (
+        <FormDialog
+          title={t('software.cancel')}
+          description={t('software.cancel.confirm')}
+          submitLabel={t('common.confirm')}
+          destructive
+          onSubmit={async () => {
+            await api.send('POST', `${base}/cancel`, {}, null);
+            action.reload();
+          }}
+          onClose={() => setCancelling(false)}
+        />
+      )}
       {problem && <Notice tone="error">{problem}</Notice>}
       {!a && !problem && <Notice>{t('common.loading')}</Notice>}
       {a && (

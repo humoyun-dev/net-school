@@ -52,4 +52,4 @@ ALTER TABLE "software_actions" ADD CONSTRAINT "software_actions_requester_fk" FO
 ALTER TABLE "software_packages" ADD CONSTRAINT "software_packages_creator_fk" FOREIGN KEY ("organization_id","created_by") REFERENCES "public"."users"("organization_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "software_action_targets_pending" ON "software_action_targets" USING btree ("device_id") WHERE "software_action_targets"."status" = 'pending';--> statement-breakpoint
 CREATE INDEX "software_actions_org_created" ON "software_actions" USING btree ("organization_id","created_at" DESC NULLS LAST);--> statement-breakpoint
-CREATE INDEX "software_packages_org_sha" ON "software_packages" USING btree ("organization_id","sha256");
+CREATE UNIQUE INDEX "software_packages_live_sha" ON "software_packages" USING btree ("organization_id","sha256") WHERE "software_packages"."retired_at" is null;

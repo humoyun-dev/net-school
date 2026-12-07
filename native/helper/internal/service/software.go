@@ -12,8 +12,8 @@ import (
 const (
 	SoftwareRetry    = 30 * time.Second
 	SoftwareAttempts = 5
-	// softwareStopTimeout xizmat to'xtashi o'rnatishni kutib turmaydi: msiexec o'zi davom etadi, amal keyingi
-	// ishga tushishda qayta bajariladi (MSI uchun xavfsiz).
+	// softwareStopTimeout xizmat to'xtashi o'rnatishni kutib turmaydi: yuklash va msiexec bekor qilinadi (Windows
+	// Installer o'z tranzaksiyasini yakunlaydi yoki qaytaradi), amal keyingi ishga tushishda qayta bajariladi.
 	softwareStopTimeout = 2 * time.Second
 )
 
@@ -135,7 +135,7 @@ func (a *SoftwareAgent) report(ctx context.Context, now time.Duration) {
 	}
 }
 
-// Stop yuklashni bekor qiladi; ishlayotgan msiexec kutilmaydi.
+// Stop yuklashni va ishlayotgan msiexec'ni bekor qiladi, uzoq kutmaydi.
 func (a *SoftwareAgent) Stop() {
 	a.cancel()
 	a.worker.Stop(softwareStopTimeout)

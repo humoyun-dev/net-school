@@ -48,3 +48,20 @@ Files: `apps/web/src/software/*`, `src/api/client.ts` (`upload`), nav, i18n.
 
 ### Task 5: E2E, hujjat
 - [ ] ADR 0018, yo'l xaritasi, Windows qo'lda sinov runbook'i; to'liq tekshiruv → commit `docs: P2g software distribution`
+
+## Bajarish natijasi (2026-12-08)
+
+Tekshiruv: `pnpm test` 1639 o'tdi / 8 skip; API testlari haqiqiy PostgreSQL 17'da 481/481; `pnpm test:e2e` 29, `pnpm test:e2e:web` 7; helper `go test` va `GOOS=windows go vet` toza. **Haqiqiy Windows'da ishga tushirilmagan.**
+
+Xavfsizlik review'i: Critical yo'q. Tuzatildi: yuklashda disk xatosi butun API'ni yiqitardi; parallel yuklash bir faylni ikki marta katalogga qo'shardi; bitta buzilgan amal fon tsiklini (darslarni avtomatik yopishni ham) to'xtatardi; baza xatosi helper'ga 403 bo'lib natija yo'qolardi (bu yo'l uchun test yo'q); "Tarqatishni bekor qilish" tasdiqsiz edi.
+
+**Egasi bilishi kerak bo'lgan qarorlar:**
+- Kompyuter ishonadigan **har qanday** nashriyot imzosi qabul qilinadi (nashriyot ro'yxati yo'q). Org admin hisobi o'g'irlansa, istalgan imzolangan MSI hamma kompyuterda SYSTEM sifatida o'rnatiladi yoki himoya dasturi o'chirilishi mumkin.
+- Faqat org admin katalogga yuklaydi.
+- Lock-state'ga `softwareAction` qo'shildi; eski helper e'tiborsiz qoldiradi, lekin o'rnatmaydi (24 soatda "muddati o'tdi").
+- Helper to'xtatilsa ishlayotgan `msiexec` bekor qilinadi va amal keyin qayta bajariladi.
+
+**Qoldirilgan mayda kamchiliklar:**
+- Yuklash o'rtasida server qulasa `.upload-*` fayllar qoladi (tozalovchi yo'q).
+- `software.pause` audit yozuvida bino yo'q (bino admini jurnalida ko'rinmaydi).
+- Har natija va har soniyalik tsikl amalning hamma target'ini qayta o'qiydi (3000 kompyuterda sinovda eng yomon 3.75 s; chegara 10 s).

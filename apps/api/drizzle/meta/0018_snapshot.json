@@ -1,5 +1,5 @@
 {
-  "id": "b0a8e9f6-08ae-4101-a228-28d8c1519097",
+  "id": "ccf3b77a-fa83-4818-ab4c-70f87a653577",
   "prevId": "4d88b8aa-2848-4e65-99ef-1e64eb8d1ba5",
   "version": "7",
   "dialect": "postgresql",
@@ -4085,8 +4085,8 @@
         }
       },
       "indexes": {
-        "software_packages_org_sha": {
-          "name": "software_packages_org_sha",
+        "software_packages_live_sha": {
+          "name": "software_packages_live_sha",
           "columns": [
             {
               "expression": "organization_id",
@@ -4101,7 +4101,8 @@
               "nulls": "last"
             }
           ],
-          "isUnique": false,
+          "isUnique": true,
+          "where": "\"software_packages\".\"retired_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

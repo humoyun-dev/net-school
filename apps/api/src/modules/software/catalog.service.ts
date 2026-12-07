@@ -2,14 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { type Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { Inject, Injectable } from '@nestjs/common';
 import type { SoftwarePackage } from '@netschool/contracts';
 import { authorize } from '@netschool/domain';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
-import { isUuid } from '../../common/db-errors.ts';
+import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
@@ -71,19 +72,8 @@ export class CatalogService {
     const temp = join(dir, `.upload-${randomUUID()}`);
     try {
       const { size, sha256 } = await this.#receive(body, temp, maxBytes);
-      const [taken] = await this.db
-        .select({ id: softwarePackages.id })
-        .from(softwarePackages)
-        .where(
-          and(
-            eq(softwarePackages.organizationId, actor.organizationId),
-            eq(softwarePackages.sha256, sha256),
-            isNull(softwarePackages.retiredAt),
-          ),
-        );
-      if (taken) throw new ApiError('conflict', 'This file is already in the catalog', 'package_exists');
-      await rename(temp, packageFile(dir, sha256));
       return await this.db.transaction(async (tx) => {
+        // Takror (parallel yuklash ham) qisman unique indeks bilan rad etiladi.
         const [row] = await tx
           .insert(softwarePackages)
           .values({
@@ -97,8 +87,14 @@ export class CatalogService {
           .returning();
         if (!row) throw new Error('package insert failed');
         await this.#ok(tx, ctx, 'software.package_upload', row.id, { ...meta, size, sha256 });
+        // Fayl yozuvdan keyin joyiga qo'yiladi: rename yiqilsa yozuv ham bekor bo'ladi.
+        await rename(temp, packageFile(dir, sha256));
         return presentPackage(row);
       });
+    } catch (err) {
+      if (isUniqueViolation(err))
+        throw new ApiError('conflict', 'This file is already in the catalog', 'package_exists');
+      throw err;
     } finally {
       await rm(temp, { force: true });
     }
@@ -141,28 +137,27 @@ export class CatalogService {
     return this.config.software;
   }
 
-  // Oqim diskka yoziladi va shu paytda hash'lanadi; chegara yoki format buzilsa to'xtaydi.
+  // Oqim diskka yoziladi va shu paytda hash'lanadi. pipeline: yozish xatosi (disk to'la, huquq yo'q) so'rovning
+  // xatosi bo'ladi, butun jarayonni yiqitmaydi.
   async #receive(body: Readable, path: string, maxBytes: number) {
     const hash = createHash('sha256');
-    const file = createWriteStream(path, { flags: 'wx' });
     let size = 0;
     let head = Buffer.alloc(0);
-    let invalid: string | null = null;
-    try {
-      for await (const chunk of body as AsyncIterable<Buffer>) {
+    let tooLarge = false;
+    const inspect = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
         size += chunk.length;
         if (head.length < OLE_MAGIC.length) head = Buffer.concat([head, chunk]).subarray(0, OLE_MAGIC.length);
-        if (size > maxBytes) invalid = 'File is too large';
-        // Xato bo'lsa ham tana oxirigacha o'qiladi (mijoz javobni olsin), lekin diskka yozilmaydi.
-        if (invalid) continue;
+        // Chegaradan keyin ham tana oxirigacha o'qiladi (mijoz javobni olsin), lekin diskka yozilmaydi.
+        tooLarge ||= size > maxBytes;
+        if (tooLarge) return done();
         hash.update(chunk);
-        if (!file.write(chunk)) await new Promise<void>((resolve) => file.once('drain', resolve));
-      }
-    } finally {
-      await new Promise<void>((resolve) => file.end(resolve));
-    }
-    if (!invalid && !head.equals(OLE_MAGIC)) invalid = 'File is not a Windows Installer package';
-    if (invalid) throw new ApiError('validation_failed', invalid);
+        done(null, chunk);
+      },
+    });
+    await pipeline(body, inspect, createWriteStream(path, { flags: 'wx' }));
+    if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
+    if (!head.equals(OLE_MAGIC)) throw new ApiError('validation_failed', 'File is not a Windows Installer package');
     return { size, sha256: hash.digest('hex') };
   }
 

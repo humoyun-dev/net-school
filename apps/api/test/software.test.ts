@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, devices } from '../src/db/schema.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
@@ -91,6 +91,29 @@ describe('package catalog', () => {
   });
 });
 
+describe('upload robustness', () => {
+  // Disk to'la yoki yozib bo'lmas katalog butun hub'ni qulatmasin.
+  test.skipIf(process.getuid?.() === 0)('a write error fails the request, not the server', async () => {
+    chmodSync(dir, 0o500);
+    try {
+      expect((await upload(msi())).status).toBe(500);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    expect((await upload(msi())).status).toBe(201);
+  });
+
+  test('the same file uploaded at once is listed once', async () => {
+    const file = msi();
+    const results = await Promise.all(Array.from({ length: 8 }, () => upload(file)));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(new Set(results.filter((r) => r.status !== 201).map((r) => r.json.error.reason))).toEqual(
+      new Set(['package_exists']),
+    );
+    expect((await call('GET', '/software/packages', boss)).json.packages).toHaveLength(1);
+  });
+});
+
 interface Pc {
   id: string;
   key: DeviceKey;
@@ -142,6 +165,30 @@ const statuses = async (id: string) =>
 const tick = () => app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
 
 describe('staged rollout', () => {
+  // Bitta buzilgan amal fon tsiklini (darslarning avtomatik tugashini ham) to'xtatmasin.
+  test('a failing action does not stop the maintenance tick', async () => {
+    await pc('a', { online: false });
+    const id = (await deploy(msi(), 1)).json.id as string;
+    await app.db.db.execute(
+      sql.raw(`create or replace function ns_fail() returns trigger language plpgsql as
+        $$ begin raise exception 'broken'; end $$`),
+    );
+    await app.db.db.execute(
+      sql.raw(
+        'create trigger ns_fail before update on software_action_targets for each row execute function ns_fail()',
+      ),
+    );
+    try {
+      now += 24 * 3_600_000 + 1;
+      await expect(tick()).resolves.toBeDefined();
+    } finally {
+      await app.db.db.execute(sql.raw('drop trigger ns_fail on software_action_targets'));
+    }
+    boss = await loginAs(app, 'boss');
+    await tick();
+    expect((await statuses(id)).a).toBe('expired');
+  });
+
   test('releases one batch at a time and completes', async () => {
     const [a, b, c] = [await pc('a'), await pc('b'), await pc('c')];
     const file = msi();

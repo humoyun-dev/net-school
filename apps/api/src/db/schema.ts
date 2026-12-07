@@ -948,7 +948,7 @@ export const softwarePackages = pgTable(
       foreignColumns: [users.organizationId, users.id],
     }),
     unique('software_packages_org_id').on(t.organizationId, t.id),
-    index('software_packages_org_sha').on(t.organizationId, t.sha256),
+    uniqueIndex('software_packages_live_sha').on(t.organizationId, t.sha256).where(sql`${t.retiredAt} is null`),
   ],
 );
 

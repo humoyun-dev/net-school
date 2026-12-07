@@ -29,7 +29,7 @@ sifatida ishga tushirish; bitta xato bosish butun universitetga birdan tarqalish
   Fayl hub'dagi `PACKAGES_DIR`da `sha256` nomi bilan (compose'da alohida volume).
 - Yuklash: `POST /api/v1/software/packages?name=&version=&fileName=` (`application/octet-stream`, oqim bilan
   diskka, SHA-256 hisoblanadi). Chegara `SOFTWARE_MAX_BYTES` (default 2 GiB). Fayl boshi OLE compound
-  (`D0 CF 11 E0 A1 B1 1A E1`) bo'lmasa rad. Faqat org admin yoki org `it_support` (`software.publish`).
+  (`D0 CF 11 E0 A1 B1 1A E1`) bo'lmasa rad. Faqat org admin (`software.publish`).
 - Paket o'zgarmas. Yangi versiya — yangi paket. "Olib tashlash" (`retiredAt`) yangi amalda tanlanmaydi.
 - Imzoni hub emas, **helper** tekshiradi (Authenticode, `WinVerifyTrust`): imzosiz paket qurilmada
   `unsigned` bilan rad etiladi. Katalogda `allowUnsigned` yo'q.

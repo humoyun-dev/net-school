@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type CreateSoftwareActionRequest,
   type HelperSoftwareAction,
@@ -61,6 +61,8 @@ export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<Helpe
 
 @Injectable()
 export class RolloutService {
+  readonly #log = new Logger('RolloutService');
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly now: Clock,
@@ -268,7 +270,8 @@ export class RolloutService {
     const mine = and(eq(softwareActionTargets.actionId, actionId), eq(softwareActionTargets.deviceId, device.id));
     await this.db.transaction(async (tx) => {
       // Tartib har joyda bir xil: avval amal, keyin target — partiya ochish bilan deadlock bo'lmaydi.
-      const action = await this.#lock(tx, actionId).catch(() => null);
+      // Faqat "yo'q" — 403; baza xatosi xato bo'lib qoladi (helper natijani qayta yuboradi).
+      const [action] = await tx.select().from(softwareActions).where(eq(softwareActions.id, actionId)).for('update');
       const [target] = action ? await tx.select().from(softwareActionTargets).where(mine).for('update') : [];
       if (!action || !target || target.status === 'queued') throw new ApiError('scope_denied');
       if (target.status === 'done' || target.status === 'failed') return;
@@ -318,11 +321,16 @@ export class RolloutService {
         ),
       );
     for (const id of new Set([...running, ...stale].map((r) => r.id))) {
-      await this.db.transaction(async (tx) => {
-        const action = await this.#lock(tx, id);
-        await this.#expire(tx, action, at);
-        await this.#advance(tx, action, at);
-      });
+      // Bitta buzilgan amal fon tsiklining qolgan ishlarini (darslarni yopish) to'xtatmasin.
+      try {
+        await this.db.transaction(async (tx) => {
+          const action = await this.#lock(tx, id);
+          await this.#expire(tx, action, at);
+          await this.#advance(tx, action, at);
+        });
+      } catch (err) {
+        this.#log.warn(`Software action ${id} was not advanced: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 
