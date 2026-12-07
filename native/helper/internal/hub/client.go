@@ -37,6 +37,8 @@ type LockState struct {
 	Baseline *Revision `json:"baseline"`
 	// P2h: eng eski kutilayotgan hisob amali ID'si (yo'q bo'lsa yoki eski hub — nil).
 	AccountAction *string `json:"accountAction"`
+	// SoftwareAction P2g: kutilayotgan dastur amali (eski hub yubormaydi).
+	SoftwareAction *string `json:"softwareAction"`
 }
 
 // Status helper komponentlarining joriy holati (`helperStatusSchema`). Qiymatlar quyidagi konstantalardan; hub
