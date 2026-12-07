@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { commands, powerActions } from '../src/db/schema.ts';
+import { PowerWorker } from '../src/modules/power/power.worker.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { setCapabilities, setHeartbeat } from './support/caps.ts';
@@ -118,5 +119,57 @@ describe('lesson-end restart', () => {
     await start();
     const [action] = await app.db.db.select().from(powerActions).where(eq(powerActions.lessonId, lessonId));
     expect(action?.status).toBe('cancelled');
+  });
+});
+
+describe('pending restart', () => {
+  const state = async (cookie = teacher) =>
+    (await app.request('GET', `/api/v1/rooms/${roomId}/restart`, { cookie })).json;
+  const runNow = (lessonId: string, cookie = teacher) =>
+    app.request('POST', `/api/v1/lessons/${lessonId}/restart`, { body: {}, cookie, headers: idem() });
+  const cancel = (lessonId: string, cookie = teacher) =>
+    app.request('DELETE', `/api/v1/lessons/${lessonId}/restart`, { cookie });
+  const overdue = async () => {
+    const lessonId = await start();
+    now += 24 * 3_600_000;
+    await setHeartbeat(app.db.db, a.id, now);
+    await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
+    teacher = await loginAs(app, 'teacher1');
+    return lessonId;
+  };
+
+  test('the owner sees it and can run it in 1 minute', async () => {
+    const lessonId = await overdue();
+    expect(await state()).toEqual({
+      restart: { lessonId, runAt: new Date(now + 600_000).toISOString(), deviceCount: 1 },
+    });
+    await pull();
+    expect((await runNow(lessonId)).status).toBe(200);
+    expect((await actions())[0]?.runAt.getTime()).toBe(now + 60_000);
+    expect((await pull()).map((c) => c.payload.text)).toContain(warning(1));
+  });
+
+  test('the owner can cancel it', async () => {
+    const lessonId = await overdue();
+    expect((await cancel(lessonId)).status).toBe(204);
+    expect((await actions())[0]?.status).toBe('cancelled');
+    expect(await state()).toEqual({ restart: null });
+  });
+
+  test('another teacher cannot run or cancel it', async () => {
+    const lessonId = await overdue();
+    await seedUser(app.db.db, orgId, 'teacher2', [{ role: 'teacher', siteId }], { roomIds: [roomId] });
+    const other = await loginAs(app, 'teacher2');
+    expect((await runNow(lessonId, other)).json.error.code).toBe('scope_denied');
+    expect((await cancel(lessonId, other)).json.error.code).toBe('scope_denied');
+    expect((await actions())[0]?.status).toBe('scheduled');
+  });
+
+  test('a started reboot can no longer be changed', async () => {
+    const lessonId = await overdue();
+    now += 600_000;
+    await app.get<PowerWorker>(PowerWorker).tick(now);
+    expect((await runNow(lessonId)).status).toBe(409);
+    expect((await cancel(lessonId)).status).toBe(409);
   });
 });
