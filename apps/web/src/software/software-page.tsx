@@ -130,6 +130,7 @@ function DeployForm(props: { packages: SoftwarePackage[]; orgWide: boolean; onCr
       facts: (p) => (
         <>
           <li className="text-muted-foreground">{t('software.confirm.noHelper', { n: p.noHelper })}</li>
+          <li className="text-muted-foreground">{t('software.confirm.outdated', { n: p.outdated })}</li>
           <li className="text-muted-foreground">{t('software.confirm.offline', { n: p.offline })}</li>
         </>
       ),

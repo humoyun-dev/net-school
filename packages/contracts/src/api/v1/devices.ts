@@ -99,6 +99,8 @@ export const deviceSchema = z.object({
   }),
   agent: z.enum(['online', 'offline', 'unknown', 'unbound']),
   capabilities: capabilityReportSchema.nullable(),
+  // OS helper'ning oxirgi hisobotidagi versiyasi (hisobot bo'lmasa null).
+  helperVersion: z.string().nullable().optional(),
 });
 export type Device = z.infer<typeof deviceSchema>;
 

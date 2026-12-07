@@ -522,6 +522,9 @@ export const uz = {
   'audit.a.lesson.file_submit': 'Ish topshirildi',
   'files.delete': "{name}ni o'chirish",
   'audit.a.lesson.file_delete': "Dars fayli o'chirildi",
+  'software.confirm.outdated': 'Helper eskirgan: {n}',
+  'software.code.outdated': "NetSchool Helper eskirgan, qayta o'rnating",
+  'devices.helper': 'Helper {version}',
 };
 
 export type StringKey = keyof typeof uz;
@@ -1050,6 +1053,9 @@ const ru: Strings = {
   'audit.a.lesson.file_submit': 'Работа сдана',
   'files.delete': 'Удалить {name}',
   'audit.a.lesson.file_delete': 'Файл урока удалён',
+  'software.confirm.outdated': 'Помощник устарел: {n}',
+  'software.code.outdated': 'NetSchool Helper устарел, переустановите',
+  'devices.helper': 'Helper {version}',
 };
 
 const en: Strings = {
@@ -1574,6 +1580,9 @@ const en: Strings = {
   'audit.a.lesson.file_submit': 'Work submitted',
   'files.delete': 'Delete {name}',
   'audit.a.lesson.file_delete': 'Lesson file deleted',
+  'software.confirm.outdated': 'Helper out of date: {n}',
+  'software.code.outdated': 'NetSchool Helper is out of date, reinstall it',
+  'devices.helper': 'Helper {version}',
 };
 
 export type Locale = 'uz' | 'ru' | 'en';

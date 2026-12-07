@@ -5,6 +5,7 @@ import {
   type CreateSoftwareActionRequest,
   type HelperSoftwareAction,
   type HelperSoftwareResult,
+  helperStatusSchema,
   type PowerScope,
   type PreviewSoftwareActionRequest,
   type SoftwareAction,
@@ -38,6 +39,13 @@ const INSERT_CHUNK = 1_000;
 
 type ActionRow = typeof softwareActions.$inferSelect;
 type Summary = Record<SoftwareTargetStatus, number>;
+
+// Hisobot bergan, lekin `software`ni bilmaydigan helper amalni hech qachon olmaydi. Hisobot bermagan kompyuter
+// (hali yoqilmagan) kutiladi.
+const outdated = (helperStatus: unknown): boolean => {
+  const parsed = helperStatusSchema.safeParse(helperStatus);
+  return parsed.success && !parsed.data.features?.includes('software');
+};
 
 const emptySummary = () => Object.fromEntries(softwareTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
 
@@ -79,6 +87,7 @@ export class RolloutService {
     return {
       deviceCount: rows.length,
       noHelper: rows.filter((r) => !r.helperPublicKey).length,
+      outdated: rows.filter((r) => r.helperPublicKey && outdated(r.helperStatus)).length,
       offline: rows.filter((r) => r.helperPublicKey && !this.#online(r.helperStatusAt)).length,
     };
   }
@@ -100,9 +109,13 @@ export class RolloutService {
     const at = new Date(this.now());
     // Hozir yoqiq kompyuterlar oldin: birinchi partiya haqiqiy sinov bo'lsin.
     const keyed = rows
-      .filter((r) => r.helperPublicKey)
+      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus))
       .sort((a, b) => Number(this.#online(b.helperStatusAt)) - Number(this.#online(a.helperStatusAt)));
-    const bare = rows.filter((r) => !r.helperPublicKey);
+    // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
+    const unable = [
+      ...rows.filter((r) => !r.helperPublicKey).map((d) => ({ ...d, code: 'no_helper' })),
+      ...rows.filter((r) => r.helperPublicKey && outdated(r.helperStatus)).map((d) => ({ ...d, code: 'outdated' })),
+    ];
 
     return this.idempotency.run(ctx, route, key, input, 202, async (tx) => {
       const [action] = await tx
@@ -131,12 +144,12 @@ export class RolloutService {
           status: i < input.batchSize ? 'pending' : 'queued',
           releasedAt: i < input.batchSize ? at : null,
         })),
-        ...bare.map((d) => ({
+        ...unable.map((d) => ({
           ...base,
           deviceId: d.id,
           siteId: d.siteId,
           status: 'failed',
-          code: 'no_helper',
+          code: d.code,
           finishedAt: at,
         })),
       ];
@@ -149,7 +162,7 @@ export class RolloutService {
         sha256: pkg.sha256,
         scope: scopeSummary(input.scope),
         deviceCount: rows.length,
-        noHelper: bare.length,
+        unable: unable.length,
         batchSize: input.batchSize,
       });
       if (keyed.length === 0) await this.#setStatus(tx, action.id, 'completed', at);
@@ -484,6 +497,7 @@ export class RolloutService {
         siteId: devices.siteId,
         helperPublicKey: devices.helperPublicKey,
         helperStatusAt: devices.helperStatusAt,
+        helperStatus: devices.helperStatus,
       })
       .from(devices)
       .where(

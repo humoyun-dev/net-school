@@ -59,7 +59,7 @@ const fake: Fake = {
   },
   send: (method, path) => {
     if (method === 'UPLOAD') return pkg;
-    if (path === '/api/v1/software/actions/preview') return { deviceCount: 40, noHelper: 2, offline: 3 };
+    if (path === '/api/v1/software/actions/preview') return { deviceCount: 40, noHelper: 2, outdated: 1, offline: 3 };
     return action({ status: 'running' });
   },
 };

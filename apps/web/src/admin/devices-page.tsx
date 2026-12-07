@@ -105,6 +105,7 @@ function DevicesPanel() {
                     {t(`devices.companion.${d.companion.presence}`)}
                   </Badge>
                   <Badge tone={AGENT_TONE[d.agent]}>{t(`devices.agent.${d.agent}`)}</Badge>
+                  {d.helperVersion && <Badge>{t('devices.helper', { version: d.helperVersion })}</Badge>}
                 </span>
                 {manage && (
                   <>

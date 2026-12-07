@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -400,7 +401,7 @@ func TestLockEngagesAllComponents(t *testing.T) {
 	st := h.lastReport()
 	want := hub.Status{Version: "test", Hook: "active", Policy: "active", ProcessGuard: "active", CAD: "blocked",
 		Companion: "running", MeshAgent: "running"}
-	if st != want {
+	if !reflect.DeepEqual(st, want) {
 		t.Fatalf("status = %+v, kutilgan %+v", st, want)
 	}
 }

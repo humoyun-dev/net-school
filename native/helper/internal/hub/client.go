@@ -45,13 +45,15 @@ type LockState struct {
 // boshqa qiymatni 400 bilan rad etadi. Inventory pointer, shuning uchun Status reflect.DeepEqual bilan
 // solishtiriladi.
 type Status struct {
-	Version      string `json:"version"`
-	Hook         string `json:"hook"`
-	Policy       string `json:"policy"`
-	ProcessGuard string `json:"processGuard"`
-	CAD          string `json:"cad"`
-	Companion    string `json:"companion"`
-	MeshAgent    string `json:"meshAgent"`
+	Version string `json:"version"`
+	// Features helper bajara oladigan hub funksiyalari: hub eski helper'ga ularni yubormaydi.
+	Features     []string `json:"features,omitempty"`
+	Hook         string   `json:"hook"`
+	Policy       string   `json:"policy"`
+	ProcessGuard string   `json:"processGuard"`
+	CAD          string   `json:"cad"`
+	Companion    string   `json:"companion"`
+	MeshAgent    string   `json:"meshAgent"`
 	// P2h: nil — hali yig'ilmagan yoki o'qilmadi.
 	Inventory *Inventory `json:"inventory,omitempty"`
 }

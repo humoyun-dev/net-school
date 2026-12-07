@@ -45,6 +45,8 @@ export type HelperInventory = z.infer<typeof helperInventorySchema>;
 // PUT /api/v1/device/helper/status: helper komponentlarining joriy holati. Hub eng oxirgisini va qabul vaqtini saqlaydi.
 export const helperStatusSchema = z.object({
   version: z.string().min(1).max(64),
+  // Helper bajara oladigan hub funksiyalari (masalan `software`); eski helper yubormaydi.
+  features: z.array(z.string().max(32)).max(20).optional(),
   hook: helperComponentSchema,
   policy: helperComponentSchema,
   processGuard: helperComponentSchema,

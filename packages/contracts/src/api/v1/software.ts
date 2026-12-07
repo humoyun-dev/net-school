@@ -42,6 +42,8 @@ export type CreateSoftwareActionRequest = z.infer<typeof createSoftwareActionReq
 export const softwarePreviewSchema = z.object({
   deviceCount: z.int(),
   noHelper: z.int(),
+  // Helper bor, lekin o'rnatishni bilmaydigan eski versiya.
+  outdated: z.int(),
   offline: z.int(),
 });
 export type SoftwarePreview = z.infer<typeof softwarePreviewSchema>;

@@ -281,6 +281,33 @@ describe('staged rollout', () => {
     expect((await statuses(id)).a).toBe('expired');
   });
 
+  // Eski helper o'rnatishni umuman bilmaydi: 24 soat "kutilmoqda" o'rniga darhol sababi ko'rinsin.
+  test('a helper too old to install fails at once; one that never reported waits', async () => {
+    const [old, current] = [await pc('old'), await pc('new')];
+    await pc('silent', { online: false });
+    const status = {
+      version: 'x',
+      hook: 'off',
+      policy: 'off',
+      processGuard: 'off',
+      cad: 'off',
+      companion: 'running',
+      meshAgent: 'running',
+    };
+    await app.db.db.update(devices).set({ helperStatus: status }).where(eq(devices.id, old.id));
+    await app.db.db
+      .update(devices)
+      .set({ helperStatus: { ...status, features: ['software'] } })
+      .where(eq(devices.id, current.id));
+    const pkg = (await upload(msi())).json;
+    const body = { type: 'install', packageId: pkg.id, scope: { kind: 'sites', siteIds: [siteId] }, batchSize: 10 };
+    expect((await call('POST', '/software/actions/preview', boss, body)).json).toMatchObject({ outdated: 1 });
+    const id = (await call('POST', '/software/actions', boss, { ...body, confirmDeviceCount: 3 }, idem())).json.id;
+    expect(await statuses(id)).toEqual({ new: 'pending', old: 'failed', silent: 'pending' });
+    const target = (await view(id)).targets.find((x: { hostname: string }) => x.hostname === 'old');
+    expect(target.code).toBe('outdated');
+  });
+
   test('needs the right count, rights over every site, and a live package', async () => {
     await pc('a');
     await pc('b');

@@ -573,7 +573,12 @@ func (s *Service) status() hub.Status {
 	case s.d.Companion.State() == supervise.StateRunning:
 		companion = hub.CompanionRunning
 	}
+	var features []string
+	if s.d.Software != nil {
+		features = []string{"software"}
+	}
 	return hub.Status{
+		Features:     features,
 		Version:      s.d.Version,
 		Hook:         s.d.Guard.Hook(),
 		Policy:       s.policyState,
