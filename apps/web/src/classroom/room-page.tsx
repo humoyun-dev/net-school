@@ -15,6 +15,7 @@ import { Field, Input } from '../ui/input.tsx';
 import { CommandBar } from './command-bar.tsx';
 import { CommandResults } from './command-results.tsx';
 import { DeviceTile } from './device-tile.tsx';
+import { LessonFilesPanel } from './lesson-files-panel.tsx';
 import { latestResultFor } from './lesson-state.ts';
 import { RestartBanner } from './restart-banner.tsx';
 import { ThumbnailFeed } from './thumbnail-feed.ts';
@@ -239,6 +240,7 @@ export function RoomPage(props: {
         </div>
 
         <div className="flex-1" />
+        <LessonFilesPanel roomId={roomId} lessonId={lesson?.id ?? null} canShare={canCommand} />
         {lesson && canCommand && (
           <CommandBar lessonId={lesson.id} selected={selected} onClearSelection={() => setSelected([])} />
         )}

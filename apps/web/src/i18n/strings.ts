@@ -512,6 +512,14 @@ export const uz = {
   'audit.a.software.result': 'Dastur natijasi',
   'audit.a.lesson.restart': 'Dars kompyuterlari qayta yuklandi',
   'audit.a.lesson.restart_cancel': 'Qayta yuklash bekor qilindi',
+  'files.title': 'Dars fayllari',
+  'files.share': 'Sinfga fayl yuborish',
+  'files.sending': 'Yuborilmoqda…',
+  'files.shared': 'Sinfga yuborilgan',
+  'error.conflict.quota_exceeded': "Fayl ombori to'lgan",
+  'error.conflict.lesson_ended': 'Dars tugagan',
+  'audit.a.lesson.file_share': 'Darsga fayl yuborildi',
+  'audit.a.lesson.file_submit': 'Ish topshirildi',
 };
 
 export type StringKey = keyof typeof uz;
@@ -1030,6 +1038,14 @@ const ru: Strings = {
   'audit.a.software.result': 'Результат установки',
   'audit.a.lesson.restart': 'Перезагрузка компьютеров урока',
   'audit.a.lesson.restart_cancel': 'Перезагрузка отменена',
+  'files.title': 'Файлы урока',
+  'files.share': 'Отправить файл классу',
+  'files.sending': 'Отправка…',
+  'files.shared': 'Отправлен классу',
+  'error.conflict.quota_exceeded': 'Хранилище файлов заполнено',
+  'error.conflict.lesson_ended': 'Урок завершён',
+  'audit.a.lesson.file_share': 'Файл отправлен на урок',
+  'audit.a.lesson.file_submit': 'Работа сдана',
 };
 
 const en: Strings = {
@@ -1544,6 +1560,14 @@ const en: Strings = {
   'audit.a.software.result': 'Software result',
   'audit.a.lesson.restart': 'Lesson computers restarted',
   'audit.a.lesson.restart_cancel': 'Restart cancelled',
+  'files.title': 'Lesson files',
+  'files.share': 'Send a file to the class',
+  'files.sending': 'Sending…',
+  'files.shared': 'Sent to the class',
+  'error.conflict.quota_exceeded': 'File storage is full',
+  'error.conflict.lesson_ended': 'The lesson has ended',
+  'audit.a.lesson.file_share': 'File shared with a lesson',
+  'audit.a.lesson.file_submit': 'Work submitted',
 };
 
 export type Locale = 'uz' | 'ru' | 'en';
