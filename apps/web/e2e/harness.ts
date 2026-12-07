@@ -1,5 +1,6 @@
 import { createHash, createPublicKey } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, chromium } from 'playwright';
 import { lessons, meshBindings } from '../../api/src/db/schema.ts';
@@ -45,6 +46,7 @@ export async function startWorld(): Promise<World> {
   const mesh = new FakeMesh();
   const app = await startTestApp({
     webDistDir: DIST,
+    software: { dir: mkdtempSync(join(tmpdir(), 'ns-web-e2e-')), maxBytes: 1_000_000 },
     deviceManagement: mesh.factory,
     mesh: { connected: true },
     workers: true,

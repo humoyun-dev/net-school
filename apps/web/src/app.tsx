@@ -17,6 +17,7 @@ import { Shell } from './layout/shell.tsx';
 import { PoliciesPage } from './policies/policies-page.tsx';
 import { PowerPage } from './power/power-page.tsx';
 import { RoomsPage } from './rooms/rooms-page.tsx';
+import { SoftwarePage } from './software/software-page.tsx';
 
 // Kirmagan foydalanuvchi login'ga, qaytish manzili bilan.
 function Protected() {
@@ -48,6 +49,7 @@ function Pages() {
                 { path: '/power', element: <PowerPage /> },
                 { path: '/policies', element: <PoliciesPage /> },
                 { path: '/accounts', element: <AccountsPage /> },
+                { path: '/software', element: <SoftwarePage /> },
                 { path: '/admin/sites', element: <SitesPage /> },
                 { path: '/admin/users', element: <UsersPage /> },
                 { path: '/admin/audit', element: <AuditPage /> },

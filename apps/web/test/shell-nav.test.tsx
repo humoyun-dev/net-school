@@ -7,16 +7,16 @@ import { orgAdmin, renderPage, siteAdmin, siteIt, sites } from './support/admin.
 afterEach(cleanup);
 
 const fake = { get: (p: string) => (p === '/api/v1/sites' ? { sites } : { rooms: [] }) };
-const links = ['Kompyuterlar', 'Binolar va xonalar', 'Foydalanuvchilar', 'Audit'];
+const links = ['Dasturlar', 'Kompyuterlar', 'Binolar va xonalar', 'Foydalanuvchilar', 'Audit'];
 const shown = () => links.filter((name) => screen.queryByRole('link', { name }));
 
 describe('admin links in the sidebar', () => {
-  test('administrators see all four, IT support only computers, a teacher none', () => {
+  test('administrators see all, IT support software and computers, a teacher none', () => {
     const teacher = { ...orgAdmin, assignments: [{ role: 'teacher' as const, siteId: sites[0]?.id ?? null }] };
     for (const [me, expected] of [
       [orgAdmin, links],
       [siteAdmin, links],
-      [siteIt, ['Kompyuterlar']],
+      [siteIt, ['Dasturlar', 'Kompyuterlar']],
       [teacher, []],
     ] as const) {
       renderPage(<Shell />, me, fake);

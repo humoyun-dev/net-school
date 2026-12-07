@@ -5,6 +5,7 @@ import {
   History,
   LogOut,
   Monitor,
+  Package,
   Power,
   ShieldCheck,
   UserCog,
@@ -156,6 +157,9 @@ export function Shell() {
                   </SidebarLink>
                   <SidebarLink to="/accounts" icon={<Users />}>
                     {t('nav.accounts')}
+                  </SidebarLink>
+                  <SidebarLink to="/software" icon={<Package />}>
+                    {t('nav.software')}
                   </SidebarLink>
                   <SidebarLink to="/admin/devices" icon={<Monitor />}>
                     {t('nav.devices')}
