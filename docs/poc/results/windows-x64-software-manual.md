@@ -7,7 +7,7 @@ Sana: — · Kompyuter: — · Windows nashri: — · Hub commit: —
 ## Tayyorgarlik
 
 1. Hub yangilangan (`docker compose up -d --build`), kompyuterda NetSchool Helper **qayta o'rnatilgan** (yangi `netschool-helper.exe`).
-2. Imzolangan MSI (masalan 7-Zip'ning rasmiy MSI'i imzosiz — Google Chrome Enterprise yoki PowerShell MSI'sidan foydalaning; imzoni fayl xossalarida "Digital Signatures" bandidan tekshiring) va imzosiz MSI.
+2. Bitta imzolangan va bitta imzosiz MSI. Imzo bor-yo'qligi fayl xossalaridagi "Digital Signatures" bandidan tekshiriladi.
 
 ## Natijalar (`pending` | `ha` | `yo'q`)
 
