@@ -140,8 +140,16 @@ describe('enrollment tokens page', () => {
       path: '/api/v1/enrollments/batch',
       body: { siteId: SITE, roomId: ROOM, count: 2, expiresInMinutes: 1440 },
     });
-    const command = screen.getByTestId('enroll-command').textContent;
-    expect(command).toBe(`set "NETSCHOOL_ENROLL_TOKEN=nse_aaa"\nenroll.cmd --hub ${location.origin}`);
+    // Har token — bitta kompyuter: har biriga o'z buyrug'i.
+    expect(screen.getAllByTestId('enroll-command').map((e) => e.textContent)).toEqual(
+      ['nse_aaa', 'nse_bbb'].map((x) => `set "NETSCHOOL_ENROLL_TOKEN=${x}"\nenroll.cmd --hub ${location.origin}`),
+    );
+    // Tasodifiy Escape yoki fonga bosish tokenlarni yo'qotmaydi: faqat "Yopish".
+    fireEvent.keyDown(await dialog(), { key: 'Escape' });
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(screen.getByText('nse_aaa')).toBeTruthy();
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
     await waitFor(() => expect(screen.queryByText('nse_aaa')).toBeNull());
     expect(document.body.innerHTML).not.toContain('nse_');

@@ -205,8 +205,9 @@ function IssuedTokens(props: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  // Ikki qator: cmd.exe `set X=... && ...` qiymat oxiriga bo'sh joy qo'shadi.
-  const command = `set "NETSCHOOL_ENROLL_TOKEN=${props.list[0]?.token}"\nenroll.cmd --hub ${location.origin}`;
+  // Token bir martalik — har kompyuterga o'z buyrug'i. Ikki qator: cmd.exe `set X=... && ...` qiymat oxiriga
+  // bo'sh joy qo'shadi.
+  const command = (token: string) => `set "NETSCHOOL_ENROLL_TOKEN=${token}"\nenroll.cmd --hub ${location.origin}`;
   const download = () => {
     const csv = enrollmentsCsv(
       props.list.map((e) => ({ token: e.token, room: props.room(e.roomId), expiresAt: e.expiresAt })),
@@ -220,11 +221,18 @@ function IssuedTokens(props: {
   };
   return (
     <SecretOnce title={t('tokens.issued')} onClose={props.onClose}>
-      <ul className="group-box max-h-56 overflow-y-auto">
+      <p className="text-[12px] text-muted-foreground">{t('tokens.command')}</p>
+      <ul className="group-box max-h-72 overflow-y-auto">
         {props.list.map((e) => (
-          <li key={e.id} className="group-row">
-            <code className="min-w-0 flex-1 truncate text-[12px] select-all">{e.token}</code>
-            <CopyButton text={e.token} />
+          <li key={e.id} className="group-row flex-col items-stretch gap-1">
+            <div className="flex items-center gap-2">
+              <code className="min-w-0 flex-1 truncate text-[12px] select-all">{e.token}</code>
+              <CopyButton text={e.token} />
+              <CopyButton text={command(e.token)} label={t('tokens.copyCommand')} />
+            </div>
+            <pre data-testid="enroll-command" className="overflow-x-auto rounded bg-hover p-2 text-[11px] select-all">
+              {command(e.token)}
+            </pre>
           </li>
         ))}
       </ul>
@@ -234,10 +242,6 @@ function IssuedTokens(props: {
           {t('tokens.csv')}
         </Button>
       </div>
-      <p className="text-[12px] text-muted-foreground">{t('tokens.command')}</p>
-      <pre data-testid="enroll-command" className="overflow-x-auto rounded bg-hover p-2 text-[12px] select-all">
-        {command}
-      </pre>
       <p className="text-[11px] text-muted-foreground">{t('tokens.ca')}</p>
     </SecretOnce>
   );

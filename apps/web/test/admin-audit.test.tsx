@@ -21,11 +21,23 @@ const event = (n: number, over: Record<string, unknown> = {}) => ({
   details: { n },
   ...over,
 });
+const device = {
+  id: id(50),
+  siteId: SITE,
+  roomId: null,
+  hostname: 'PC-101-07',
+  enrolledAt: AT,
+  companion: { presence: 'online', lastHeartbeatAt: AT },
+  agent: 'online',
+  capabilities: null,
+};
 const fake: Fake = {
   get: (p) => {
     if (p === '/api/v1/sites') return { sites };
     if (p === `/api/v1/sites/${SITE}/rooms`) return { rooms: [{ id: ROOM, siteId: SITE, name: '101-xona' }] };
     if (p.endsWith('/rooms')) return { rooms: [] };
+    if (p === `/api/v1/sites/${SITE}/devices`) return { devices: [device] };
+    if (p.endsWith('/devices')) return { devices: [] };
     if (p.startsWith('/api/v1/users')) return { users: [] };
     if (p.startsWith('/api/v1/audit-events')) {
       if (p.includes('before=next'))
@@ -33,7 +45,8 @@ const fake: Fake = {
           events: [event(2, { action: 'x.unknown', actorName: null, actorUserId: null, result: 'denied' })],
           nextCursor: null,
         };
-      return { events: [event(1)], nextCursor: 'next' };
+      const retired = event(3, { action: 'device.retire', targetType: 'device', targetId: id(50) });
+      return { events: [event(1), retired], nextCursor: 'next' };
     }
     return undefined;
   },
@@ -44,7 +57,8 @@ describe('audit page', () => {
     renderPage(<AuditPage />, orgAdmin, fake);
     expect(await screen.findByText('Xona yaratildi')).toBeTruthy();
     expect(await screen.findByText('101-xona')).toBeTruthy();
-    expect(screen.getByText('Boss')).toBeTruthy();
+    expect(screen.getByText('PC-101-07')).toBeTruthy();
+    expect(screen.getAllByText('Boss')).toHaveLength(2);
     expect(screen.queryByText(/corr-1/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Xona yaratildi/ }));
     expect(screen.getByText(/corr-1/)).toBeTruthy();

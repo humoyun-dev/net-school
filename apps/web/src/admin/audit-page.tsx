@@ -1,4 +1,4 @@
-import { type AuditEvent, auditEventSchema, roomSchema, userSchema } from '@netschool/contracts';
+import { type AuditEvent, auditEventSchema, deviceSchema, roomSchema, userSchema } from '@netschool/contracts';
 import { useState } from 'react';
 import { z } from 'zod';
 import { useApi } from '../api/api-context.tsx';
@@ -14,6 +14,7 @@ import { type Site, useAdminSites, useLoad } from './common.tsx';
 const pageSchema = z.object({ events: z.array(auditEventSchema), nextCursor: z.string().nullable() });
 const usersSchema = z.object({ users: z.array(userSchema) });
 const roomsSchema = z.object({ rooms: z.array(roomSchema) });
+const devicesSchema = z.object({ devices: z.array(deviceSchema) });
 
 // Hub yozadigan amal guruhlari (`<guruh>.<amal>`).
 const GROUPS = [
@@ -50,14 +51,15 @@ function AuditPanel() {
   const [actor, setActor] = useState('');
   const [group, setGroup] = useState('');
   const siteId = filter || (orgWide ? '' : (sites?.[0]?.id ?? null));
-  // Aktyor ro'yxati va obyekt nomlari: tanlangan ko'lamdagi foydalanuvchilar va xonalar.
+  // Aktyor ro'yxati va obyekt nomlari: tanlangan ko'lamdagi foydalanuvchilar, xonalar va kompyuterlar.
   const names = useLoad(siteId === null || !sites ? null : `names:${siteId}`, async (signal) => {
     const scope = siteId ? sites?.filter((s) => s.id === siteId) : sites;
-    const [{ users }, rooms] = await Promise.all([
+    const [{ users }, rooms, devices] = await Promise.all([
       api.get(`/api/v1/users${siteId ? `?siteId=${siteId}` : ''}`, usersSchema, signal),
       Promise.all((scope ?? []).map((s) => api.get(`/api/v1/sites/${s.id}/rooms`, roomsSchema, signal))),
+      Promise.all((scope ?? []).map((s) => api.get(`/api/v1/sites/${s.id}/devices`, devicesSchema, signal))),
     ]);
-    return { users, rooms: rooms.flatMap((r) => r.rooms) };
+    return { users, rooms: rooms.flatMap((r) => r.rooms), devices: devices.flatMap((d) => d.devices) };
   });
   const query = new URLSearchParams();
   if (siteId) query.set('siteId', siteId);
@@ -108,6 +110,7 @@ function AuditPanel() {
           sites={sites}
           rooms={names.data?.rooms ?? []}
           users={names.data?.users ?? []}
+          devices={names.data?.devices ?? []}
         />
       )}
     </>
@@ -119,6 +122,7 @@ function Journal(props: {
   sites: Site[];
   rooms: { id: string; name: string }[];
   users: { id: string; displayName: string }[];
+  devices: { id: string; hostname: string }[];
 }) {
   const api = useApi();
   const { t, locale } = useI18n();
@@ -156,7 +160,9 @@ function Journal(props: {
           ? props.sites.find((s) => s.id === e.targetId)?.name
           : e.targetType === 'user'
             ? props.users.find((u) => u.id === e.targetId)?.displayName
-            : undefined;
+            : e.targetType === 'device'
+              ? props.devices.find((d) => d.id === e.targetId)?.hostname
+              : undefined;
     return name ?? (e.targetType ? `${e.targetType} ${e.targetId?.slice(0, 8) ?? ''}` : t('common.none'));
   };
   const error = failed ?? first.error;

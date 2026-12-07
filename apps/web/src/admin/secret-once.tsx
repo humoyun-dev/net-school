@@ -27,8 +27,14 @@ export function CopyButton(props: { text: string; label?: string }) {
 export function SecretOnce(props: { title: string; hint?: ReactNode; onClose: () => void; children: ReactNode }) {
   const t = useT();
   return (
-    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent aria-describedby={undefined} className="max-h-[85dvh] w-[min(92vw,560px)] overflow-y-auto">
+    <Dialog open>
+      {/* Qiymat qayta olinmaydi: fonga bosish yoki Escape yopmaydi, faqat "Yopish". */}
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[85dvh] w-[min(92vw,560px)] overflow-y-auto"
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         <DialogTitle>{props.title}</DialogTitle>
         <DialogDescription className="mt-1 font-medium text-warning">{t('secret.once')}</DialogDescription>
         {props.hint && <p className="mt-1 text-[12px] text-muted-foreground">{props.hint}</p>}

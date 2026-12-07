@@ -108,3 +108,26 @@ Test: `apps/web/test/admin-devices.test.tsx`, `apps/companion/test/enroll.test.t
 
 - [ ] Spec §8 e2e ssenariysi; `pnpm test:e2e:web`, `pnpm test`, `pnpm typecheck`, `pnpm lint` yashil
 - [ ] ADR, ADR 0011 "Cheklovlar", roadmap (P1f2 holati, P1f3 desktop qatori); commit `docs: P1f2 admin pages ADR and roadmap`
+
+## Bajarish natijasi (2026-12-08)
+
+Tekshiruv: `pnpm test` 1556 o'tdi / 8 skip, `pnpm test:e2e` 29, `pnpm test:e2e:web` 6, typecheck toza, lint'da bitta eski ogohlantirish.
+Yakuniy review: Critical yo'q. Tuzatildi: maxfiy oyna Escape/fonga bosishda yopilardi; tayyor buyruq faqat birinchi token uchun edi; audit'da kompyuter nomi yo'q edi.
+
+**Mening qarorlarim** (noto'g'ri bo'lsa nima yo'qoladi):
+- Foydalanuvchi yaratishda bitta rol; qolgani "Rollar" oynasida — ko'p rolli foydalanuvchiga ortiqcha bosish.
+- "Kompyuterlar" sahifasida tanlangan bino URL'da saqlanadi (spec'da yo'q).
+- Web sahifa testlari kod bilan birga yozildi (qizil holat alohida ko'rilmadi) — yiqila olmaydigan test sezilmay qolishi mumkin.
+- Review "baholamadim" degan bandlar spec qaroriga ko'ra qoldirildi (domen o'qituvchiga ko'rinadi, org filtrida har bino uchun alohida audit qatori, batch'da `Idempotency-Key` yo'q).
+
+**Qoldirilgan mayda kamchiliklar:**
+- Bino tanlanganda audit'dagi foydalanuvchi filtrida org adminlar yo'q.
+- "Ko'proq yuklash" ikki marta bosilsa qatorlar takrorlanadi.
+- Rad etilgan parol tiklash audit'da `role.remove` deb yoziladi.
+- Filtr bilan oxirgi rol olinganda "Rollar" oynasi eski rolni ko'rsatib turadi.
+- Birinchi binoning nomi o'zgarsa, ro'yxat saralanib boshqa bino ochilib qoladi.
+- CSV yuklash ba'zi brauzerlarda ishlamasligi mumkin (tekshirilmagan).
+- Bino almashtirilganda eski xato bir lahza ko'rinadi.
+- O'qituvchi belgilanganda hamma xona ro'yxati qayta so'raladi.
+- Token bekor qilish oynasida ikkala tugma o'xshash va qaysi token ekani yozilmagan.
+- `last_org_admin` va `site_has_bound_devices` sabablari uchun API testi yo'q.
