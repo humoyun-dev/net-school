@@ -64,6 +64,10 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 - Windows o'rnatuvchisi: `docker compose exec api node dist/cli.mjs mesh-agent-installer --site "<bino>" --arch x64|arm64 --out /tmp/agent.exe`, keyin `docker compose cp api:/tmp/agent.exe .`.
 - Faqat shu Mac'dan sinash uchun `MESH_AGENT_BIND=127.0.0.1`.
 
+## Dastur paketlari (P2g)
+
+`packages` volume'i (`PACKAGES_DIR`) markaziy katalogdagi MSI fayllarni saqlaydi. Bitta paket chegarasi `SOFTWARE_MAX_BYTES` (default 2 GiB). Zaxiraga shu volume ham kiradi.
+
 ## Cheklovlar
 
 - MeshCentral `autoBackup` o'chiq: backup rejasi (NetSchool DB + MeshCentral DB + MeshCentral data/sertifikatlar) alohida vazifa (spec §13).
