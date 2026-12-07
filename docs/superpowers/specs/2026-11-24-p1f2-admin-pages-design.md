@@ -1,6 +1,7 @@
 # P1f2 — IT admin boshqaruv sahifalari
 
-Sana: 2026-11-24. Holat: dizayn, egasi tasdig'ini kutmoqda.
+Sana: 2026-11-24, 2026-12-08'da `main`ga moslandi. Holat: egasi 2026-12-08'da `/goal` bilan rejadagi hamma ishni
+bajarishni buyurdi; "Mening qarorim" bandlari hali egasi bilan tekshirilmagan.
 Asos: yo'l xaritasi P1f2 qatori; ADR 0004 (hub API), 0005 (enrollment), 0011 (web panel, "Cheklovlar"); spec §6, §8.
 
 Egasi qarori: P1f2 = **faqat IT admin sahifalari**. `apps/desktop` Electron qobig'i alohida, keyingi rejaga
@@ -8,11 +9,8 @@ ko'chiriladi (spec §5 qobiqdan tray va ekran ulashishni kutadi; ekran ulashish 
 Qolgan joylarda egasi "tavsiyang bo'yicha" dedi — "**Mening qarorim**" deb belgilangan joylar egasi bilan
 kelishilmagan va o'qishda tekshirilishi kerak.
 
-**Asos branch (mening qarorim):** ish `main`dan (`feat/p1f2-admin`) boshlanadi. P2c (PR #18) hali merge
-qilinmagan; u merge bo'lgach branch `main`ga rebase qilinadi va P2c qo'shgan narsalar (siyosat havolasi
-"Boshqaruv"da, `policy.*` audit guruhi, ADR 0015) shu vaqtda hisobga olinadi. Ziddiyat kutiladigan fayllar:
-`authorize.ts`, `shell.tsx`, `app.tsx`, `strings.ts`, contracts index. ADR raqami rebase paytida aniqlanadi
-(P2c 0015 ni oladi → bu 0016).
+**Asos branch:** `main`dan `feat/p1f2-admin-pages`. P2c va P2h (1–6) merge bo'lgan: "Boshqaruv" bo'limida quvvat,
+siyosat va hisoblar sahifalari bor, yangi havolalar shularning yoniga qo'shiladi. ADR raqami 0017.
 
 ## 1. Maqsad va nima uchun
 
@@ -239,7 +237,7 @@ Vaqt              Kim           Amal                    Obyekt             Natij
 ```
 - Cursor bilan "ko'proq yuklash" (mavjud `nextCursor`).
 - Amal filtri: guruhlar (`user.*`, `role.*`, `room.*`, `site.*`, `enrollment.*`, `device.*`, `lesson.*`,
-  `command.*`, `power.*`, `remote_session.*`, `mesh.*`, `auth.*`, `hub.*`; P2c merge bo'lgach `policy.*`) —
+  `command.*`, `power.*`, `policy.*`, `account.*`, `remote_session.*`, `mesh.*`, `auth.*`, `hub.*`) —
   §5.6 prefix. Ro'yxat quruvchi tomonidan kodda yoziladigan haqiqiy action nomlariga qarab tekshiriladi
   (`grep "action: '"`); `remote.*` emas — sessiya auditi `remote_session.open/close`.
 - Amal nomlari tarjima qilinadi; noma'lum amal xom nomi bilan ko'rsatiladi. Qator bosilsa `details` JSON va
@@ -272,7 +270,7 @@ Vaqt              Kim           Amal                    Obyekt             Natij
 
 ## 9. Hujjatlar
 
-- ADR 0016 (admin sahifalari): ruxsat jadvali, batch token, panel parol tiklashi CLI'dan farqi.
+- ADR 0017 (admin sahifalari): ruxsat jadvali, batch token, panel parol tiklashi CLI'dan farqi.
 - ADR 0011 "Cheklovlar"dan admin sahifalari bandi olib tashlanadi.
 - Yo'l xaritasi: P1f2 qatori "IT admin sahifalari" ga o'zgaradi; desktop qobig'i alohida qator (P1f3).
 
