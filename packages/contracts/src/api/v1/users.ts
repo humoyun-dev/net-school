@@ -17,6 +17,9 @@ export type CreateUserRequest = z.infer<typeof createUserRequestSchema>;
 
 export const updateUserRequestSchema = z.strictObject({ disabled: z.boolean() });
 
+// Parol faqat shu javobda, bir marta.
+export const passwordResetResponseSchema = z.object({ password: z.string() });
+
 export const userSchema = z.object({
   id: z.uuid(),
   username: z.string(),

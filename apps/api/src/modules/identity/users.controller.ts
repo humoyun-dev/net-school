@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { createUserRequestSchema, roleInputSchema, updateUserRequestSchema } from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';
@@ -22,6 +22,12 @@ export class UsersController {
   @Patch(':userId')
   update(@Param('userId') userId: string, @Body() body: unknown, @Req() req: Request) {
     return this.users.setDisabled(requestContext(req), userId, parseBody(updateUserRequestSchema, body).disabled);
+  }
+
+  @Post(':userId/password-reset')
+  @Header('Cache-Control', 'no-store')
+  resetPassword(@Param('userId') userId: string, @Req() req: Request) {
+    return this.users.resetPassword(requestContext(req), userId);
   }
 
   @Post(':userId/roles')

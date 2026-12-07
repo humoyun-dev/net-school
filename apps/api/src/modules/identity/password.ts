@@ -39,3 +39,8 @@ export const DUMMY_HASH = `${PREFIX}${Buffer.alloc(SALT_LENGTH, 7).toString('bas
   KEY_LENGTH,
   OPTIONS,
 ).toString('base64url')}`;
+
+// Bir martalik parol (CLI va paneldagi tiklash): birinchi kirishda almashtiriladi.
+export function oneTimePassword(): string {
+  return randomBytes(15).toString('base64url'); // 20 belgi
+}

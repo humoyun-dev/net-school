@@ -1,15 +1,11 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { organizations, roleAssignments, sites, users } from '../db/schema.ts';
 import { AuditWriter } from '../modules/audit/audit.writer.ts';
-import { hashPassword } from '../modules/identity/password.ts';
+import { hashPassword, oneTimePassword } from '../modules/identity/password.ts';
 import type { CliEnv, ExitCode } from './types.ts';
 
 export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,63}$/;
-
-export function oneTimePassword(): string {
-  return randomBytes(15).toString('base64url'); // 20 belgi
-}
 
 // Bo'sh hub'ni boshlang'ich holatga keltiradi: tashkilot, site va org-wide admin.
 export async function bootstrap(argv: string[], env: CliEnv): Promise<ExitCode> {

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents } from '../src/db/schema.ts';
+import { auditEvents, users } from '../src/db/schema.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { loginAs } from './support/login.ts';
 import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
@@ -16,10 +16,13 @@ let siteAdmin: string;
 let it: string;
 let teacher: string;
 
+// Login throttle IP bo'yicha vaqt oynasida: har test o'z soatida.
+let now = 1_800_000_000_000;
 beforeAll(async () => {
-  app = await startTestApp();
+  app = await startTestApp({ now: () => now });
 });
 beforeEach(async () => {
+  now += 3_600_000;
   await app.db.reset();
   ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
   roomId = await seedRoom(app.db.db, orgId, siteId, '101');
@@ -101,5 +104,70 @@ describe('conflict reasons', () => {
     expect(await reason(await call('POST', `/users/${teacherId}/roles`, boss, { role: 'teacher', siteId }))).toBe(
       'role_exists',
     );
+  });
+});
+
+describe('password reset', () => {
+  const reset = (userId: string, cookie: string) => call('POST', `/users/${userId}/password-reset`, cookie, {});
+
+  test('gives a one-time password, unlocks and signs the user out', async () => {
+    await app.db.db
+      .update(users)
+      .set({ failedLoginCount: 9, lockedUntil: new Date('2099-01-01') })
+      .where(eq(users.id, teacherId));
+    const res = await reset(teacherId, siteAdmin);
+    expect(res.status).toBe(201);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const password = res.json.password as string;
+    expect(password.length).toBeGreaterThanOrEqual(12);
+    expect((await call('GET', '/me', teacher)).status).toBe(401);
+    const login = await app.request('POST', '/api/v1/auth/login', { body: { username: 'teacher1', password } });
+    expect(login.status).toBe(200);
+    expect(login.json.user.mustChangePassword).toBe(true);
+    const rows = await audit('auth.password_reset');
+    expect(rows).toMatchObject([{ siteId, targetId: teacherId, details: { via: 'panel' } }]);
+    expect(JSON.stringify(rows)).not.toContain(password);
+  });
+
+  test('does not enable a disabled account', async () => {
+    await call('PATCH', `/users/${teacherId}`, boss, { disabled: true });
+    expect((await reset(teacherId, boss)).status).toBe(201);
+    const [row] = await app.db.db.select().from(users).where(eq(users.id, teacherId));
+    expect(row?.disabledAt).not.toBeNull();
+  });
+
+  test('is limited to who could remove all of the user roles', async () => {
+    const both = await seedUser(app.db.db, orgId, 'both', [
+      { role: 'teacher', siteId },
+      { role: 'teacher', siteId: otherSiteId },
+    ]);
+    const peer = await seedUser(app.db.db, orgId, 'peer', [{ role: 'school_admin', siteId }]);
+    for (const target of [both, peer]) expect((await reset(target, siteAdmin)).status).toBe(403);
+    for (const cookie of [it, teacher]) expect((await reset(teacherId, cookie)).status).toBe(403);
+    const bossId = (await call('GET', '/me', boss)).json.user.id as string;
+    expect((await reset(bossId, boss)).json.error.reason).toBe('self_action');
+    // Bir nechta binodagi foydalanuvchi: har bino jurnalida bittadan yozuv.
+    expect((await reset(both, boss)).status).toBe(201);
+    const sites = (await audit('auth.password_reset')).filter((e) => e.result === 'succeeded').map((e) => e.siteId);
+    expect(sites.sort()).toEqual([siteId, otherSiteId].sort());
+  });
+});
+
+describe('user audit carries the site', () => {
+  test('create, roles and disable are visible to the site admin', async () => {
+    const created = await call('POST', '/users', boss, {
+      username: 'yangi',
+      displayName: 'Yangi',
+      password: 'Uzun-parol-123',
+      roles: [{ role: 'teacher', siteId }],
+    });
+    const userId = created.json.id as string;
+    const added = await call('POST', `/users/${userId}/roles`, boss, { role: 'teacher', siteId: otherSiteId });
+    await call('DELETE', `/users/${userId}/roles/${added.json.id}`, boss);
+    await call('PATCH', `/users/${userId}`, boss, { disabled: true });
+    expect((await audit('user.create')).map((e) => e.siteId)).toEqual([siteId]);
+    expect((await audit('role.assign')).map((e) => e.siteId)).toEqual([otherSiteId]);
+    expect((await audit('role.remove')).map((e) => e.siteId)).toEqual([otherSiteId]);
+    expect((await audit('user.disable')).map((e) => e.siteId)).toEqual([siteId]);
   });
 });
