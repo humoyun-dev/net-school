@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, session } from 'electron';
-import { allowedPermission, hubOrigin, sameOrigin } from './policy.ts';
+import { allowedPermission, hubOrigin, sameHost, sameOrigin } from './policy.ts';
 
 // Manzil: `--hub=https://...`, NETSCHOOL_HUB yoki userData/config.json `{"hub": "https://..."}`.
 function configuredHub(): string | null {
@@ -39,11 +39,14 @@ async function open(): Promise<void> {
     await window.loadURL(page('Hub manzili sozlanmagan', `${file} fayliga {"hub": "https://..."} yozing.`));
     return;
   }
-  const stay = (event: { preventDefault(): void }, url: string) => {
+  // Faqat asosiy oyna: ichki freym (masofaviy ekran) gateway origin'iga redirect bilan ochiladi va uni panelning
+  // CSP `frame-src`i cheklaydi.
+  window.webContents.on('will-navigate', (event, url) => {
     if (!sameOrigin(url, hub)) event.preventDefault();
-  };
-  window.webContents.on('will-navigate', stay);
-  window.webContents.on('will-redirect', stay);
+  });
+  window.webContents.on('will-redirect', (event) => {
+    if (event.isMainFrame && !sameOrigin(event.url, hub)) event.preventDefault();
+  });
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   try {
@@ -54,10 +57,13 @@ async function open(): Promise<void> {
 }
 
 void app.whenReady().then(async () => {
-  session.defaultSession.setPermissionRequestHandler((_c, permission, callback) =>
-    callback(allowedPermission(permission)),
+  const hub = configuredHub();
+  const allowed = (permission: string, from: string) =>
+    hub !== null && allowedPermission(permission) && sameHost(from, hub);
+  session.defaultSession.setPermissionRequestHandler((_c, permission, callback, details) =>
+    callback(allowed(permission, details.requestingUrl)),
   );
-  session.defaultSession.setPermissionCheckHandler((_c, permission) => allowedPermission(permission));
+  session.defaultSession.setPermissionCheckHandler((_c, permission, origin) => allowed(permission, origin));
   await open();
 });
 app.on('window-all-closed', () => app.quit());

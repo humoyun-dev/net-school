@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { allowedPermission, hubOrigin, sameOrigin } from '../src/policy.ts';
+import { allowedPermission, hubOrigin, sameHost, sameOrigin } from '../src/policy.ts';
 
 describe('desktop shell rules', () => {
   test('only an https hub origin is accepted', () => {
@@ -22,8 +22,15 @@ describe('desktop shell rules', () => {
     }
   });
 
+  test('permissions go only to the hub and its gateway port', () => {
+    expect(sameHost('https://hub.school.lan:8444/screen', 'https://hub.school.lan')).toBe(true);
+    for (const other of ['https://evil.example/', 'http://hub.school.lan/', 'x']) {
+      expect(sameHost(other, 'https://hub.school.lan'), other).toBe(false);
+    }
+  });
+
   test('only what the remote screen needs is allowed', () => {
-    for (const ok of ['fullscreen', 'keyboardLock', 'pointerLock', 'clipboard-sanitized-write']) {
+    for (const ok of ['fullscreen', 'keyboardLock', 'pointerLock', 'clipboard-sanitized-write', 'clipboard-read']) {
       expect(allowedPermission(ok)).toBe(true);
     }
     for (const no of ['media', 'geolocation', 'notifications', 'display-capture', 'openExternal']) {
