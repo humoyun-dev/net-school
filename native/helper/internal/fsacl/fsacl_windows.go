@@ -169,7 +169,7 @@ func listNames(dir windows.Handle) ([]string, error) {
 //   - aks holda: ichidagilar joyida ACL qilinmaydi — havolalarni kuzatmasdan o'chiriladi, katalog o'chiriladi va
 //     himoyalangan DACL bilan yangidan yaratiladi (eski katalogga ochilgan begona handle'lar ham kuchsiz qoladi).
 func Harden(dir string, rule Rule) (trusted bool, err error) {
-	defer enablePrivileges()()
+	defer EnablePrivileges()()
 	st, err := secure(dir, rule, true)
 	return st == stateTrusted, err
 }
@@ -177,7 +177,7 @@ func Harden(dir string, rule Rule) (trusted bool, err error) {
 // HardenDir Harden kabi, lekin ishonchli katalogning faqat o'zini qayta o'rnatadi (bolalariga boshqa qoida
 // qo'llanadi). Ishonchsiz katalog baribir tozalanib, yangidan yaratiladi.
 func HardenDir(dir string, rule Rule) (trusted bool, err error) {
-	defer enablePrivileges()()
+	defer EnablePrivileges()()
 	st, err := secure(dir, rule, false)
 	return st == stateTrusted, err
 }
@@ -189,7 +189,7 @@ func HardenDir(dir string, rule Rule) (trusted bool, err error) {
 // katalogini aylanib chiqish paytida almashtirishi mumkin edi. RootReplaced xato bo'lsa ham to'g'ri (o'chirish
 // bo'lib o'tgan bo'lishi mumkin).
 func HardenHelperData(dataRoot, helperData string) (DataResult, error) {
-	defer enablePrivileges()()
+	defer EnablePrivileges()()
 	var res DataResult
 	st, err := secure(dataRoot, Readable, false)
 	res.RootReplaced = st == stateReplaced
@@ -207,7 +207,7 @@ func HardenHelperData(dataRoot, helperData string) (DataResult, error) {
 // RemoveTree path'ni havolalarni kuzatmasdan o'chiradi (reparse point'ning o'zi o'chadi, nishoni emas). Yo'q bo'lsa
 // xato emas.
 func RemoveTree(path string) error {
-	defer enablePrivileges()()
+	defer EnablePrivileges()()
 	e, err := open(path, windows.DELETE|windows.READ_CONTROL|listAccess, shareNoDelete)
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 		return nil
@@ -224,14 +224,14 @@ func FreshDir(path string, rule Rule) error {
 	if err := RemoveTree(path); err != nil {
 		return err
 	}
-	defer enablePrivileges()()
+	defer EnablePrivileges()()
 	return create(path, rule.Dir)
 }
 
 // IsTrustedDir dir hozir ishonchli katalogmi: reparse point emas, egasi Administrators yoki SYSTEM, DACL
 // himoyalangan. Xizmat konfiguratsiyani faqat shunday katalogdan o'qiydi.
 func IsTrustedDir(dir string) (bool, error) {
-	defer enablePrivileges()()
+	defer EnablePrivileges()()
 	return isTrustedDir(dir)
 }
 
@@ -492,10 +492,10 @@ func apply(h windows.Handle, path, sddl string) error {
 
 var privilegeNames = []string{"SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege"}
 
-// enablePrivileges SeBackup, SeRestore va SeTakeOwnership'ni yoqadi (administrator va SYSTEM tokenida bor, odatda
+// EnablePrivileges SeBackup, SeRestore va SeTakeOwnership'ni yoqadi (administrator va SYSTEM tokenida bor, odatda
 // o'chiq) va ularni oldingi holatiga qaytaradigan funksiyani qaytaradi. Yoqilmasa ham davom etiladi: keyingi xato
 // sababini aytadi.
-func enablePrivileges() (restore func()) {
+func EnablePrivileges() (restore func()) {
 	var tok windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(),
 		windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok); err != nil {

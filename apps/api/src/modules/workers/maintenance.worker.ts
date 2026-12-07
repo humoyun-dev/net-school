@@ -5,6 +5,7 @@ import { CLOCK, type Clock } from '../../common/clock.ts';
 import { ApiError } from '../../common/errors.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { commands, commandTargets, events, idempotencyKeys, lessons, outbox } from '../../db/schema.ts';
+import { AccountsService } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { LessonsService } from '../lessons/lessons.service.ts';
@@ -17,7 +18,7 @@ const INTERVAL_MS = 1_000;
 const PURGE_EVERY_MS = 60_000;
 const OPEN = ['pending', 'sent', 'acknowledged'];
 
-// Muddat va tozalash: eskirgan target'lar, vaqti tugagan darslar, yangilanmagan masofaviy sessiyalar, eski yozuvlar.
+// Muddat va tozalash: eskirgan target'lar (buyruq va hisob amali), vaqti tugagan darslar, yangilanmagan masofaviy sessiyalar, eski yozuvlar.
 @Injectable()
 export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestroy {
   readonly #log = new Logger('MaintenanceWorker');
@@ -33,6 +34,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     @Inject(EventLog) private readonly events: EventLog,
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(AuditWriter) private readonly audit: AuditWriter,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -44,10 +46,15 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     clearInterval(this.#timer);
   }
 
-  async tick(
-    now: number,
-  ): Promise<{ expiredTargets: number; endedLessons: number; expiredSessions: number; purged: number }> {
+  async tick(now: number): Promise<{
+    expiredTargets: number;
+    expiredAccountTargets: number;
+    endedLessons: number;
+    expiredSessions: number;
+    purged: number;
+  }> {
     const expiredTargets = await this.#expire(now);
+    const expiredAccountTargets = await this.accounts.expireDue(now);
     const endedLessons = await this.#endOverdue(now);
     const expiredSessions = await this.#expireSessions(now);
     // Tozalash og'ir: daqiqada bir marta.
@@ -58,7 +65,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
       purged = await this.#purge(now);
       this.#lastPurge = now;
     }
-    return { expiredTargets, endedLessons, expiredSessions, purged };
+    return { expiredTargets, expiredAccountTargets, endedLessons, expiredSessions, purged };
   }
 
   // Shartli: receipt yoki dars tugashi bilan terminal bo'lgan target'ga tegilmaydi.

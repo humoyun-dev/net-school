@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
+import { AccountsPage } from './accounts/accounts-page.tsx';
 import { ApiProvider } from './api/api-context.tsx';
 import { createApi } from './api/client.ts';
 import { LoginPage } from './auth/login-page.tsx';
@@ -41,6 +42,7 @@ function Pages() {
                 { path: '/rooms/:roomId', element: <ClassroomRoute /> },
                 { path: '/power', element: <PowerPage /> },
                 { path: '/policies', element: <PoliciesPage /> },
+                { path: '/accounts', element: <AccountsPage /> },
                 { path: '*', element: <Navigate to="/rooms" replace /> },
               ],
             },

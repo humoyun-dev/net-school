@@ -10,7 +10,10 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -226,5 +229,67 @@ func TestHelperKeyResultJSON(t *testing.T) {
 	}
 	if string(raw) != `{"helperPublicKey":"A","helperProof":"B","dataRootReplaced":true}` {
 		t.Fatalf("JSON = %s", raw)
+	}
+}
+
+func TestUninstallKeepsOnlyTheAccountsJournal(t *testing.T) {
+	setup := func(journal string) (string, string) {
+		dir := filepath.Join(t.TempDir(), "helper")
+		if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "accounts-journal.json")
+		for name, data := range map[string]string{"helper.key": "k", "device.json": "{}", "sub/x": "y"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if journal != "" {
+			if err := os.WriteFile(path, []byte(journal), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir, path
+	}
+	names := func(dir string) []string {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+	for _, c := range []struct {
+		journal, said string
+		left          []string
+	}{
+		{`{"demoted":[{"sid":"S-1-5-21-1-2-3-1001","name":"student"}],"processed":[]}`, "student", []string{"accounts-journal.json"}},
+		{"{buzuq", "buzuq", []string{"accounts-journal.json"}},
+		{`{"demoted":[],"processed":[{"id":"a","results":[],"reported":true}]}`, "", nil},
+		{"", "", nil},
+	} {
+		dir, path := setup(c.journal)
+		var out strings.Builder
+		if err := purgeHelperData(dir, path, true, os.RemoveAll, &out); err != nil {
+			t.Fatal(err)
+		}
+		if got := names(dir); !slices.Equal(got, c.left) {
+			t.Fatalf("%q: qoldi %v", c.journal, got)
+		}
+		if !strings.Contains(out.String(), c.said) || (c.said == "" && out.Len() != 0) {
+			t.Fatalf("%q: chiqish %q", c.journal, out.String())
+		}
+	}
+	// Tiklash yiqilgan: hech narsa o'chmaydi, o'tkazilgan hisoblar baribir aytiladi.
+	dir, path := setup(`{"demoted":[{"sid":"S-1-5-21-1-2-3-1001","name":"student"}]}`)
+	var out strings.Builder
+	if err := purgeHelperData(dir, path, false, os.RemoveAll, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(names(dir)) != 4 || !strings.Contains(out.String(), "student") {
+		t.Fatalf("qoldi %v, chiqish %q", names(dir), out.String())
 	}
 }

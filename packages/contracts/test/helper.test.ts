@@ -19,6 +19,7 @@ describe('helper contracts', () => {
         sequence: null,
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
+        accountAction: null,
       }).success,
     ).toBe(true);
     expect(
@@ -27,17 +28,34 @@ describe('helper contracts', () => {
         sequence: '42',
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
+        accountAction: '6f1c2f0e-8d5b-4c53-9a53-2b8f3b1a7c11',
       }).success,
     ).toBe(true);
     expect(
-      helperLockStateSchema.safeParse({ locked: true, sequence: 42, leaseSeconds: 120, baseline: { org: 0, site: 0 } })
-        .success,
+      helperLockStateSchema.safeParse({
+        locked: true,
+        sequence: 42,
+        leaseSeconds: 120,
+        baseline: { org: 0, site: 0 },
+        accountAction: null,
+      }).success,
     ).toBe(false);
     expect(
-      helperLockStateSchema.safeParse({ locked: true, sequence: '42', leaseSeconds: 0, baseline: { org: 0, site: 0 } })
-        .success,
+      helperLockStateSchema.safeParse({
+        locked: true,
+        sequence: '42',
+        leaseSeconds: 0,
+        baseline: { org: 0, site: 0 },
+        accountAction: null,
+      }).success,
     ).toBe(false);
-    expect(helperLockStateSchema.safeParse({ locked: false, sequence: null, leaseSeconds: 120 }).success).toBe(false);
+    // Revision va hisob amali ishorasi majburiy.
+    const idle = { locked: false, sequence: null, leaseSeconds: 120 };
+    expect(helperLockStateSchema.safeParse({ ...idle, accountAction: null }).success).toBe(false);
+    expect(helperLockStateSchema.safeParse({ ...idle, baseline: { org: 0, site: 0 } }).success).toBe(false);
+    expect(
+      helperLockStateSchema.safeParse({ ...idle, baseline: { org: 0, site: 0 }, accountAction: 'x' }).success,
+    ).toBe(false);
   });
 
   test('status accepts only the documented values', () => {
@@ -51,6 +69,46 @@ describe('helper contracts', () => {
       { ...status, policy: undefined },
     ]) {
       expect(helperStatusSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  test('helper status accepts an optional inventory', () => {
+    const admin = { sid: 'S-1-5-21-1-2-3-1001', name: 'student', kind: 'local', enabled: true, builtin: false };
+    const inventory = {
+      admins: [admin],
+      consoleUser: { sid: admin.sid, name: 'student', admin: true },
+      domainJoined: false,
+      edition: 'Professional',
+      build: 19045,
+    };
+    expect(helperStatusSchema.safeParse(status).success).toBe(true);
+    expect(helperStatusSchema.parse({ ...status, inventory }).inventory).toEqual(inventory);
+    expect(helperStatusSchema.safeParse({ ...status, inventory: { ...inventory, consoleUser: null } }).success).toBe(
+      true,
+    );
+    // Helper jurnalidagi o'tkazilgan hisoblar (ixtiyoriy).
+    expect(
+      helperStatusSchema.parse({ ...status, inventory: { ...inventory, demoted: ['student'] } }).inventory,
+    ).toEqual({
+      ...inventory,
+      demoted: ['student'],
+    });
+  });
+
+  test('an invalid inventory is dropped and the rest of the status is kept', () => {
+    const admin = { sid: 'S-1-5-21-1-2-3-1001', name: 'student', kind: 'local', enabled: true, builtin: false };
+    const inventory = { admins: [admin], consoleUser: null, domainJoined: false, edition: 'Pro', build: 19045 };
+    for (const bad of [
+      { ...inventory, admins: [{ ...admin, kind: 'robot' }] },
+      { ...inventory, admins: Array.from({ length: 101 }, () => admin) },
+      { ...inventory, admins: [{ ...admin, sid: 'S-1-0x5-1' }] },
+      { ...inventory, admins: [{ ...admin, name: 'x'.repeat(257) }] },
+      { ...inventory, demoted: [''] },
+      'inventar',
+    ]) {
+      const parsed = helperStatusSchema.safeParse({ ...status, inventory: bad });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data).toEqual(status);
     }
   });
 });

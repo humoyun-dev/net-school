@@ -76,5 +76,5 @@ test('device tile shows partial policy reason', () => {
     </LocaleProvider>,
   );
   const badge = screen.getByText('Siyosat qisman');
-  expect(badge.closest('[title]')?.getAttribute('title')).toBe('unmanaged_browser');
+  expect(badge.closest('[title]')?.getAttribute('title')).toBe('NetSchool boshqarmaydigan brauzer bor');
 });

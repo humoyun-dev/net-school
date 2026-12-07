@@ -6,6 +6,7 @@ import { canonical } from '../../common/canonical-json.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { deviceCapabilities, devices, lessonDevices, lessons } from '../../db/schema.ts';
+import { pendingAccountActionOf } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
@@ -36,7 +37,9 @@ export class PresenceService {
   ) {}
 
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
-  async #activeLock(deviceId: string): Promise<(Omit<HelperLockState, 'baseline'> & { lessonId: string }) | null> {
+  async #activeLock(
+    deviceId: string,
+  ): Promise<(Omit<HelperLockState, 'baseline' | 'accountAction'> & { lessonId: string }) | null> {
     const [joined] = await this.db
       .select({ lessonId: lessonDevices.lessonId, locked: lessonDevices.overlayLocked, seq: lessonDevices.overlaySeq })
       .from(lessonDevices)
@@ -60,6 +63,7 @@ export class PresenceService {
       sequence: active?.sequence ?? null,
       leaseSeconds: OVERLAY_LEASE_MS / 1000,
       baseline: await this.policy.baselineRevision(device.organizationId, device.siteId),
+      accountAction: (await pendingAccountActionOf(this.db, device.id, this.now()))?.id ?? null,
     };
   }
 
