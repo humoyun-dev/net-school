@@ -13,6 +13,8 @@ export const helperLockStateSchema = z.object({
   baseline: baselineRevisionSchema,
   // P2h: eng eski kutilayotgan hisob amali; bo'lsa helper `/device/helper/account-action`ni oladi.
   accountAction: z.uuid().nullable(),
+  // P2g: kutilayotgan dastur amali; bo'lsa helper `/device/helper/software-action`ni oladi.
+  softwareAction: z.uuid().nullable(),
 });
 export type HelperLockState = z.infer<typeof helperLockStateSchema>;
 

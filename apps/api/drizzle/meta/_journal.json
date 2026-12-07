@@ -127,6 +127,13 @@
       "when": 1796669873262,
       "tag": "0017_sturdy_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796680958205,
+      "tag": "0018_supreme_zaladane",
+      "breakpoints": true
     }
   ]
 }

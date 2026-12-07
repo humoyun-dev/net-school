@@ -106,7 +106,10 @@ describe('api to meshcentral wiring', () => {
   });
 
   test('meshcentral private data is not mounted into api', () => {
-    expect(services.api?.volumes).toEqual(['meshcentral-ca:/run/meshcentral-ca:ro']);
+    expect(services.api?.volumes).toEqual([
+      'meshcentral-ca:/run/meshcentral-ca:ro',
+      'packages:/var/lib/netschool/packages',
+    ]);
     expect(services.meshcentral?.volumes).toContain('meshcentral-ca:/run/meshcentral-ca');
     for (const name of ['api', 'api-migrate']) {
       const volumes = services[name]?.volumes ?? [];

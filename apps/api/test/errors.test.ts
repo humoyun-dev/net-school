@@ -114,6 +114,7 @@ describe('loadConfig', () => {
       gateway: null,
       webDistDir: null,
       extensionIds: { chrome: null, edge: null },
+      software: null,
     });
   });
 

@@ -10,6 +10,7 @@ import { pendingAccountActionOf } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
+import { pendingSoftwareOf } from '../software/rollout.service.ts';
 import type { AuthenticatedDevice } from './device-auth.guard.ts';
 
 // O'zgargan capability kalitlari va yuqori darajadagi maydonlar (os, desktopSession, …).
@@ -39,7 +40,7 @@ export class PresenceService {
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
   async #activeLock(
     deviceId: string,
-  ): Promise<(Omit<HelperLockState, 'baseline' | 'accountAction'> & { lessonId: string }) | null> {
+  ): Promise<(Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction'> & { lessonId: string }) | null> {
     const [joined] = await this.db
       .select({ lessonId: lessonDevices.lessonId, locked: lessonDevices.overlayLocked, seq: lessonDevices.overlaySeq })
       .from(lessonDevices)
@@ -64,6 +65,7 @@ export class PresenceService {
       leaseSeconds: OVERLAY_LEASE_MS / 1000,
       baseline: await this.policy.baselineRevision(device.organizationId, device.siteId),
       accountAction: (await pendingAccountActionOf(this.db, device.id, this.now()))?.id ?? null,
+      softwareAction: (await pendingSoftwareOf(this.db, device.id))?.id ?? null,
     };
   }
 

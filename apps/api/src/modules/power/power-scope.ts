@@ -13,7 +13,7 @@ export interface ScopeDevice {
   bound: boolean;
 }
 
-type ScopeAction = 'power.manage' | 'policy.manage';
+type ScopeAction = 'power.manage' | 'policy.manage' | 'software.deploy';
 
 // Ko'lamning har site'i uchun `action`; organization — faqat org-wide admin. Noma'lum yoki begona id —
 // xuddi ruxsatsizlik kabi audit qilingan 403. Ko'lam site'larini qaytaradi.

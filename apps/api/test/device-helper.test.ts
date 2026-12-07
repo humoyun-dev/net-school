@@ -152,6 +152,7 @@ describe('helper lock state', () => {
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
       accountAction: null,
+      softwareAction: null,
     });
   });
 
@@ -163,6 +164,7 @@ describe('helper lock state', () => {
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
       accountAction: null,
+      softwareAction: null,
     });
     const lock = (await issueCommand(app, teacher, lessonId, { type: 'overlay.lock', payload: {} })).json;
     expect(lock.sequence).toEqual(expect.any(String));
@@ -174,6 +176,7 @@ describe('helper lock state', () => {
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
       accountAction: null,
+      softwareAction: null,
     });
     // Heartbeat bilan bir manba: overlay holati mos.
     const beat = await asCompanion('POST', HEARTBEAT, {});
@@ -185,6 +188,7 @@ describe('helper lock state', () => {
       leaseSeconds: 120,
       baseline: { org: 0, site: 0 },
       accountAction: null,
+      softwareAction: null,
     });
   });
 

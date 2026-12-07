@@ -18,6 +18,8 @@ export interface ApiConfig {
   webDistDir?: string | null;
   // P2c: do'kondagi NetSchool extension ID'lari (Helper forcelist'i uchun); null — hali chiqarilmagan.
   extensionIds?: { chrome: string | null; edge: string | null };
+  // P2g: paketlar katalogi (PACKAGES_DIR) va bitta paket chegarasi; null — katalog o'chiq.
+  software?: { dir: string; maxBytes: number } | null;
 }
 
 export interface GatewayConfig {
@@ -105,6 +107,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     edge: extensionId('NETSCHOOL_EXTENSION_ID_EDGE'),
   };
 
+  const packagesDir = read(env, 'PACKAGES_DIR') || null;
+  const maxBytes = Number(env.SOFTWARE_MAX_BYTES ?? 2 * 1024 ** 3);
+  // DB'da o'lcham 32 bitli butun son.
+  if (!Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > 2 ** 31)
+    problems.push('SOFTWARE_MAX_BYTES must be a positive integer up to 2147483648');
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -118,6 +126,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     gateway,
     webDistDir,
     extensionIds,
+    software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1) } : null,
   };
 }
 

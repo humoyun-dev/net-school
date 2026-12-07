@@ -925,3 +925,99 @@ export const accountActionTargets = pgTable(
     index('account_action_targets_pending').on(t.deviceId).where(sql`${t.status} = 'pending'`),
   ],
 );
+
+// P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.msi`; yozuv o'zgarmas, faqat olib tashlanadi.
+export const softwarePackages = pgTable(
+  'software_packages',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    name: text('name').notNull(),
+    version: text('version').notNull(),
+    fileName: text('file_name').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'software_packages_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    unique('software_packages_org_id').on(t.organizationId, t.id),
+    index('software_packages_org_sha').on(t.organizationId, t.sha256),
+  ],
+);
+
+export const softwareActions = pgTable(
+  'software_actions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    packageId: uuid('package_id').notNull(),
+    type: text('type').notNull(),
+    scope: jsonb('scope').notNull(),
+    siteIds: jsonb('site_ids').$type<string[]>().notNull(),
+    batchSize: integer('batch_size').notNull(),
+    status: text('status').notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'software_actions_package_fk',
+      columns: [t.organizationId, t.packageId],
+      foreignColumns: [softwarePackages.organizationId, softwarePackages.id],
+    }),
+    foreignKey({
+      name: 'software_actions_requester_fk',
+      columns: [t.organizationId, t.requestedBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    check('software_actions_type', sql`${t.type} in ('install', 'uninstall')`),
+    check('software_actions_status', sql`${t.status} in ('running', 'paused', 'completed', 'cancelled')`),
+    index('software_actions_org_created').on(t.organizationId, t.createdAt.desc()),
+  ],
+);
+
+export const softwareActionTargets = pgTable(
+  'software_action_targets',
+  {
+    actionId: uuid('action_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    // null — navbatsiz yakunlangan (helper yo'q).
+    batch: integer('batch'),
+    status: text('status').notNull(),
+    code: text('code'),
+    rebootRequired: boolean('reboot_required').notNull().default(false),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    // Helper amalni olib ketgan payt.
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'software_action_targets_pk', columns: [t.actionId, t.deviceId] }),
+    foreignKey({
+      name: 'software_action_targets_action_fk',
+      columns: [t.actionId],
+      foreignColumns: [softwareActions.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'software_action_targets_device_fk',
+      columns: [t.siteId, t.deviceId],
+      foreignColumns: [devices.siteId, devices.id],
+    }),
+    check(
+      'software_action_targets_status',
+      sql`${t.status} in ('queued', 'pending', 'done', 'failed', 'expired', 'cancelled')`,
+    ),
+    index('software_action_targets_pending').on(t.deviceId).where(sql`${t.status} = 'pending'`),
+  ],
+);
