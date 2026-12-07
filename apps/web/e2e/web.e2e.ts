@@ -159,7 +159,9 @@ describe('web panel in a headless browser', () => {
     await click('Yangi bino');
     await click("201 o'qituvchilari");
     await dialog().getByLabel('Yangi Ustoz').check();
-    await expect.poll(() => page.locator('.group-row', { hasText: '201' }).first().textContent()).toContain('Yangi Ustoz');
+    await expect
+      .poll(() => page.locator('.group-row', { hasText: '201' }).first().textContent())
+      .toContain('Yangi Ustoz');
     await submit('Yopish');
 
     await goTo('Kompyuterlar');
@@ -181,7 +183,13 @@ describe('web panel in a headless browser', () => {
           publicKey: key.publicKey,
           proof: key.sign(`NSCLAIM1\n${token}\n${key.publicKey}`),
           hostname: `pc-new-${i + 1}`,
-          capabilities: { protocolVersion: 1, os: 'windows', architecture: 'x64', desktopSession: 'windows', capabilities: {} },
+          capabilities: {
+            protocolVersion: 1,
+            os: 'windows',
+            architecture: 'x64',
+            desktopSession: 'windows',
+            capabilities: {},
+          },
         },
       });
       expect(res.status).toBe(201);
