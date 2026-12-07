@@ -131,6 +131,15 @@ importers:
         specifier: ^0.28.2
         version: 0.28.2
 
+  apps/desktop:
+    devDependencies:
+      electron:
+        specifier: 45.2.1
+        version: 45.2.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+
   apps/web:
     dependencies:
       '@netschool/contracts':

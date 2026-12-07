@@ -36,6 +36,16 @@ export default defineConfig({
         },
       },
       {
+        // Haqiqiy Electron qobig'i (displey kerak): `pnpm test:e2e:desktop`.
+        test: {
+          name: 'desktop-e2e',
+          include: ['apps/desktop/e2e/**/*.e2e.ts'],
+          testTimeout: 90_000,
+          hookTimeout: 120_000,
+          fileParallelism: false,
+        },
+      },
+      {
         // P2f sintetik yuk sinovi (`pnpm test:load`, TEST_DATABASE_URL bilan); CI va `pnpm test`ga kirmaydi.
         test: {
           name: 'load',

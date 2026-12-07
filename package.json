@@ -21,7 +21,8 @@
     "test:helper": "cd native/helper && go vet ./... && go test ./...",
     "test:e2e:companion": "NETSCHOOL_COMPANION_TEST_BUILD=1 pnpm --filter @netschool/companion build && vitest run --project companion-e2e",
     "test:e2e:web": "pnpm --filter @netschool/web build && vitest run --project web-e2e",
-    "test:load": "vitest run --project load"
+    "test:load": "vitest run --project load",
+    "test:e2e:desktop": "pnpm --filter @netschool/web build && vitest run --project desktop-e2e"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.3",
