@@ -142,4 +142,22 @@ describe('update rollout', () => {
     }
     expect((await app.db.db.select().from(softwareActions))[0]?.status).toBe('running');
   });
+
+  test('is delivered once the lesson has ended', async () => {
+    await setHeartbeat(app.db.db, pc.id, now);
+    await seedUser(app.db.db, orgId, 'teacher1', [{ role: 'teacher', siteId }], { roomIds: [roomId] });
+    const teacher = await loginAs(app, 'teacher1');
+    const lesson = (await startLesson(app, teacher, roomId)).json.id as string;
+    await deploy();
+    await call('POST', `/lessons/${lesson}/end`, teacher, { restart: false }, idem());
+    expect((await helper('/software-action')).action).toMatchObject({ type: 'update' });
+  });
+
+  test('only the organization admin resumes or cancels it', async () => {
+    const id = (await deploy()).json.id as string;
+    expect((await call('POST', `/software/actions/${id}/cancel`, siteAdmin, {})).status).toBe(403);
+    expect((await call('POST', `/software/actions/${id}/resume`, siteAdmin, {})).status).toBe(403);
+    expect((await call('GET', `/software/actions/${id}`, siteAdmin)).status).toBe(200);
+    expect((await call('POST', `/software/actions/${id}/cancel`, boss, {})).status).toBe(200);
+  });
 });

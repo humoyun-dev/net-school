@@ -215,7 +215,7 @@ export class RolloutService {
   }
 
   async resume(ctx: RequestContext, id: string): Promise<SoftwareAction> {
-    const found = await this.#manageable(ctx, id);
+    const found = await this.#changeable(ctx, id);
     return this.db.transaction(async (tx) => {
       const action = await this.#lock(tx, found.id);
       if (action.status !== 'paused') throw new ApiError('conflict', 'Action is not paused', 'action_not_paused');
@@ -227,7 +227,7 @@ export class RolloutService {
   }
 
   async cancel(ctx: RequestContext, id: string): Promise<SoftwareAction> {
-    const found = await this.#manageable(ctx, id);
+    const found = await this.#changeable(ctx, id);
     return this.db.transaction(async (tx) => {
       const action = await this.#lock(tx, found.id);
       if (action.status !== 'running' && action.status !== 'paused') {
@@ -499,6 +499,20 @@ export class RolloutService {
     const [row] = await tx.select().from(softwareActions).where(eq(softwareActions.id, id)).for('update');
     if (!row) throw new Error('software action missing');
     return row;
+  }
+
+  // NetSchool yangilanishini davom ettirish va bekor qilish ham faqat bosh administratorda.
+  async #changeable(ctx: RequestContext, id: string): Promise<ActionRow> {
+    const action = await this.#manageable(ctx, id);
+    if (action.type === 'update') {
+      await this.access.require(
+        ctx,
+        'software.publish',
+        { organizationId: action.organizationId, siteId: null },
+        { targetType: 'software_action', targetId: action.id },
+      );
+    }
+    return action;
   }
 
   async #manageable(ctx: RequestContext, id: string): Promise<ActionRow> {

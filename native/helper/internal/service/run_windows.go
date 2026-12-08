@@ -436,7 +436,8 @@ func runUpdate(ctx context.Context, p paths, h SoftwareHub, a hub.SoftwareAction
 }
 
 // startInstaller paketdagi o'rnatuvchini xizmat Job'idan tashqarida va ctx'siz ishga tushiradi: u shu xizmatni
-// to'xtatadi va o'zi ishlashda davom etishi kerak (o'rtada o'ldirilsa orqaga qaytarish ham bajarilmaydi).
+// to'xtatadi va o'zi ishlashda davom etishi kerak (o'rtada o'ldirilsa orqaga qaytarish ham bajarilmaydi). Job'ga faqat
+// session paketi aniq qo'shgan jarayonlar kiradi (xizmatning o'zi emas), shuning uchun oddiy exec yetarli.
 func startInstaller(dir, logPath string) error {
 	log, err := os.Create(logPath)
 	if err != nil {
