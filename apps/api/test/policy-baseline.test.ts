@@ -2,20 +2,22 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, policyVersions } from '../src/db/schema.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
+import { makeDeviceKey, seedDevice } from './support/device.ts';
 import { loginAs } from './support/login.ts';
+import { retireDevice } from './support/power.ts';
 import { seedOrg, seedUser } from './support/seed.ts';
 
 let app: TestApp;
 let siteId: string;
 let otherSiteId: string;
 let admin: string;
+let orgId: string;
 
 beforeAll(async () => {
   app = await startTestApp({});
 });
 beforeEach(async () => {
   await app.db.reset();
-  let orgId: string;
   ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
   await seedUser(app.db.db, orgId, 'admin1', [{ role: 'school_admin', siteId: null }]);
   await seedUser(app.db.db, orgId, 'it1', [{ role: 'it_support', siteId }]);
@@ -28,8 +30,23 @@ afterAll(async () => {
 
 const doc = (over: Record<string, unknown> = {}) => ({ schemaVersion: 1, ...over });
 const path = (site?: string) => `/api/v1/policies/baseline${site ? `?siteId=${site}` : ''}`;
-const put = (body: unknown, ifMatch: string | null, cookie = admin, site?: string) =>
-  app.request('PUT', path(site), { body, cookie, headers: ifMatch === null ? {} : { 'if-match': ifMatch } });
+const put = (body: unknown, ifMatch: string | null, cookie = admin, site?: string, confirm?: number) =>
+  app.request(
+    'PUT',
+    `${path(site)}${confirm === undefined ? '' : `${site ? '&' : '?'}confirmDeviceCount=${confirm}`}`,
+    {
+      body,
+      cookie,
+      headers: ifMatch === null ? {} : { 'if-match': ifMatch },
+    },
+  );
+const blocking = (on = true) => doc({ os: { blockAppInstall: on } });
+const pcs = (site: string, n: number) =>
+  Promise.all(
+    Array.from({ length: n }, (_, i) =>
+      seedDevice(app.db.db, orgId, site, makeDeviceKey().publicKey, { hostname: `pc-${i}` }),
+    ),
+  );
 
 describe('baseline policy', () => {
   test('org admin creates org and site baseline versions', async () => {
@@ -146,5 +163,66 @@ describe('baseline policy', () => {
       const res = await put(body, '0');
       expect(res.status, JSON.stringify(body).slice(0, 80)).toBe(400);
     }
+  });
+
+  describe('app blocking confirmation', () => {
+    test('enabling app blocking needs the device count', async () => {
+      await pcs(siteId, 2);
+      const bare = await put(blocking(), '0');
+      expect(bare.status).toBe(409);
+      expect(bare.json.error.code).toBe('confirmation_required');
+      expect((await put(blocking(), '0', admin, undefined, 3)).status).toBe(409);
+      expect(await app.db.db.select().from(policyVersions)).toHaveLength(0);
+      const impact = await app.request('GET', '/api/v1/policies/baseline/impact', { cookie: admin });
+      expect(impact.json).toEqual({ deviceCount: 2 });
+      expect((await put(blocking(), '0', admin, undefined, 2)).status).toBe(201);
+    });
+
+    test('keeping it enabled needs no confirmation', async () => {
+      await pcs(siteId, 2);
+      expect((await put(blocking(), '0', admin, undefined, 2)).status).toBe(201);
+      expect((await put(doc({ os: { blockAppInstall: true, lockWallpaper: true } }), '1')).status).toBe(201);
+      // O'chirish ham tasdiqsiz.
+      expect((await put(blocking(false), '2')).status).toBe(201);
+    });
+
+    test('restoring a version that enables it needs confirmation', async () => {
+      await pcs(siteId, 2);
+      const on = await put(blocking(), '0', admin, undefined, 2);
+      await put(blocking(false), '1');
+      const restore = (confirm = '') =>
+        app.request('POST', `/api/v1/policies/baseline/versions/${on.json.id}/restore${confirm}`, {
+          cookie: admin,
+          headers: { 'if-match': '2' },
+        });
+      const bare = await restore();
+      expect(bare.status).toBe(409);
+      expect(bare.json.error.code).toBe('confirmation_required');
+      expect((await restore('?confirmDeviceCount=2')).status).toBe(201);
+    });
+
+    test('site scope counts only that site, without retired devices', async () => {
+      const [, b] = await pcs(siteId, 2);
+      await pcs(otherSiteId, 3);
+      await retireDevice(app.db.db, b as string);
+      const impact = await app.request('GET', path(siteId).replace('baseline', 'baseline/impact'), { cookie: admin });
+      expect(impact.json).toEqual({ deviceCount: 1 });
+      // Bitta qurilma: tasdiq talab qilinmaydi.
+      expect((await put(blocking(), '0', admin, siteId)).status).toBe(201);
+      const org = await app.request('GET', '/api/v1/policies/baseline/impact', { cookie: admin });
+      expect(org.json).toEqual({ deviceCount: 4 });
+    });
+
+    test('impact needs policy.manage', async () => {
+      const it = await loginAs(app, 'it1');
+      const own = await app.request('GET', `/api/v1/policies/baseline/impact?siteId=${siteId}`, { cookie: it });
+      expect(own.status).toBe(200);
+      for (const [cookie, q] of [
+        [it, `?siteId=${otherSiteId}`],
+        [await loginAs(app, 'teacher1'), `?siteId=${siteId}`],
+      ] as const) {
+        expect((await app.request('GET', `/api/v1/policies/baseline/impact${q}`, { cookie })).status).toBe(403);
+      }
+    });
   });
 });

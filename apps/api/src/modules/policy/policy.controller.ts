@@ -3,7 +3,7 @@ import { baselineDocumentSchema, lessonDocumentSchema } from '@netschool/contrac
 import type { Request, Response } from 'express';
 import { requestContext } from '../../common/request-context.ts';
 import { parseBody } from '../../common/validation.ts';
-import { PolicyService, parseIfMatch, parseSiteId } from './policy.service.ts';
+import { PolicyService, parseConfirmCount, parseIfMatch, parseSiteId } from './policy.service.ts';
 
 // Bazaviy (IT admin) va dars (o'qituvchi) siyosati: versiyalar immutable, yozish `If-Match` bilan.
 @Controller('api/v1')
@@ -15,9 +15,15 @@ export class PolicyController {
     return this.policies.getBaseline(requestContext(req), parseSiteId(siteId));
   }
 
+  @Get('policies/baseline/impact')
+  impact(@Query('siteId') siteId: unknown, @Req() req: Request) {
+    return this.policies.impact(requestContext(req), parseSiteId(siteId));
+  }
+
   @Put('policies/baseline')
   async putBaseline(
     @Query('siteId') siteId: unknown,
+    @Query('confirmDeviceCount') confirm: unknown,
     @Headers('if-match') ifMatch: unknown,
     @Body() body: unknown,
     @Req() req: Request,
@@ -26,7 +32,13 @@ export class PolicyController {
     const site = parseSiteId(siteId);
     const expected = parseIfMatch(ifMatch);
     const doc = parseBody(baselineDocumentSchema, body);
-    const result = await this.policies.putBaseline(requestContext(req), site, expected, doc);
+    const result = await this.policies.putBaseline(
+      requestContext(req),
+      site,
+      expected,
+      doc,
+      parseConfirmCount(confirm),
+    );
     res.status(result.status);
     return result.body;
   }
@@ -39,11 +51,17 @@ export class PolicyController {
   @Post('policies/baseline/versions/:id/restore')
   async restore(
     @Param('id') id: string,
+    @Query('confirmDeviceCount') confirm: unknown,
     @Headers('if-match') ifMatch: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.policies.restoreBaseline(requestContext(req), id, parseIfMatch(ifMatch));
+    const result = await this.policies.restoreBaseline(
+      requestContext(req),
+      id,
+      parseIfMatch(ifMatch),
+      parseConfirmCount(confirm),
+    );
     res.status(result.status);
     return result.body;
   }

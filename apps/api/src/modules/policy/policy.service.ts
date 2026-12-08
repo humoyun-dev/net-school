@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PolicyVersion } from '@netschool/contracts';
 import { type BaselineDocument, type EffectiveBaseline, type LessonDocument, mergeBaseline } from '@netschool/domain';
-import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { canonical } from '../../common/canonical-json.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
@@ -10,8 +10,9 @@ import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { lessons, policyAssignments, policyVersions, sites } from '../../db/schema.ts';
+import { devices, lessons, policyAssignments, policyVersions, sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
+import { requireConfirmation } from '../power/power.service.ts';
 
 type VersionRow = typeof policyVersions.$inferSelect;
 export type Layer = 'baseline' | 'lesson';
@@ -44,6 +45,12 @@ export function toPolicyVersion(row: VersionRow): PolicyVersion {
 export function parseIfMatch(value: unknown): number {
   if (typeof value !== 'string' || !/^\d{1,9}$/.test(value.trim())) throw new ApiError('validation_failed');
   return Number(value.trim());
+}
+
+export function parseConfirmCount(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d{1,9}$/.test(value)) throw new ApiError('validation_failed');
+  return Number(value);
 }
 
 export function parseSiteId(value: unknown): string | null {
@@ -120,12 +127,25 @@ export class PolicyService {
     return { versions: rows.map(toPolicyVersion) };
   }
 
-  async putBaseline(ctx: RequestContext, siteId: string | null, ifMatch: number, document: BaselineDocument) {
+  // Dastur taqiqini yoqish ta'sir qiladigan qurilmalar (ko'lam bo'yicha, ro'yxatdan chiqarilmagan).
+  async impact(ctx: RequestContext, siteId: string | null) {
     const scope = await this.#baselineScope(ctx, siteId, 'policy.manage');
+    return { deviceCount: await this.#deviceCount(scope) };
+  }
+
+  async putBaseline(
+    ctx: RequestContext,
+    siteId: string | null,
+    ifMatch: number,
+    document: BaselineDocument,
+    confirmDeviceCount?: number,
+  ) {
+    const scope = await this.#baselineScope(ctx, siteId, 'policy.manage');
+    await this.#confirmAppBlocking(scope, document, confirmDeviceCount);
     return this.createVersion(ctx, scope, ifMatch, document, null);
   }
 
-  async restoreBaseline(ctx: RequestContext, versionId: string, ifMatch: number) {
+  async restoreBaseline(ctx: RequestContext, versionId: string, ifMatch: number, confirmDeviceCount?: number) {
     const actor = this.access.actor(ctx);
     const on = { targetType: 'policy_version', targetId: versionId };
     const [old] = isUuid(versionId)
@@ -136,6 +156,7 @@ export class PolicyService {
       : [];
     if (old?.layer !== 'baseline') return this.access.deny(ctx, 'policy.manage', on);
     const scope = await this.#baselineScope(ctx, old.siteId, 'policy.manage');
+    await this.#confirmAppBlocking(scope, old.document, confirmDeviceCount);
     return this.createVersion(ctx, scope, ifMatch, old.document, old.id);
   }
 
@@ -238,6 +259,27 @@ export class PolicyService {
       if (isUniqueViolation(err)) throw new ApiError('conflict');
       throw err;
     }
+  }
+
+  // Faqat joriy versiyada o'chiq, yangisida yoqiq bo'lganda (R24): ommaviy xavfli amal — son tasdiqlanadi.
+  async #confirmAppBlocking(scope: PolicyScope, document: unknown, confirmed: number | undefined) {
+    const blocks = (d: unknown) => (d as BaselineDocument | null | undefined)?.os?.blockAppInstall === true;
+    if (!blocks(document) || blocks((await this.current(this.db, scope))?.document)) return;
+    requireConfirmation(await this.#deviceCount(scope), confirmed);
+  }
+
+  async #deviceCount(scope: PolicyScope): Promise<number> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(devices)
+      .where(
+        and(
+          eq(devices.organizationId, scope.organizationId),
+          isNull(devices.retiredAt),
+          scope.siteId === null ? undefined : eq(devices.siteId, scope.siteId),
+        ),
+      );
+    return row?.n ?? 0;
   }
 
   async #lessonScope(

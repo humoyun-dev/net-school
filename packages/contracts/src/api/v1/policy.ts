@@ -69,6 +69,8 @@ export const baselinePolicyResponseSchema = z.object({
   current: policyVersionSchema.nullable(),
   effective: effectiveBaselineSchema,
 });
+// GET /policies/baseline/impact: dastur taqiqini yoqishda tasdiqlanadigan qurilmalar soni (spec §5.1).
+export const policyImpactSchema = z.object({ deviceCount: z.int().nonnegative() });
 export const policyVersionsResponseSchema = z.object({ versions: z.array(policyVersionSchema) });
 export const lessonPolicyResponseSchema = z.object({ current: policyVersionSchema.nullable() });
 
