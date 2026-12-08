@@ -64,6 +64,8 @@ type Engine struct {
 	loaded bool
 	st     state
 	saved  []byte
+	// lifted istisno tugagandan beri AppBlock hali `applied` bermagan: bu orada qoidalarni qayta yozish drift emas.
+	lifted bool
 }
 
 func NewEngine(d Deps) *Engine {
@@ -127,6 +129,7 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 	case !r.BlockAppInstall:
 		e.logError("dastur taqiqini qaytarish", e.d.AppBlock.Restore())
 	case suspended:
+		e.lifted = true
 		rules[keyBlockAppInstall] = failed(codeSuspended)
 		if err := e.d.AppBlock.Suspend(); err != nil {
 			e.logError("dastur taqiqini olib turish", err)
@@ -135,9 +138,10 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 	default:
 		result, changed := e.d.AppBlock.Apply()
 		if result.State == hub.RuleApplied {
-			if changed {
+			if changed && !e.lifted {
 				repaired = append(repaired, keyBlockAppInstall)
 			}
+			e.lifted = false
 			result = user
 		}
 		rules[keyBlockAppInstall] = result

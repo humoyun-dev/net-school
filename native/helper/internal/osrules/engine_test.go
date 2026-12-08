@@ -213,6 +213,25 @@ func TestAppBlockDriftReported(t *testing.T) {
 	}
 }
 
+// Istisno tugagach qoidalarni qayta yozish drift emas (Async'da yozish natijasi keyingi chaqiruvda keladi); birinchi
+// `applied`dan keyingisi esa drift.
+func TestSuspensionLiftIsNotDrift(t *testing.T) {
+	w := newWorld()
+	e := w.engine()
+	only := hub.OSRules{BlockAppInstall: true}
+	e.Apply(only, student, true)
+	w.apps.result, w.apps.changed = hub.RuleResult{State: hub.RuleFailed, Code: "applocker_unavailable"}, true
+	for i, result := range []hub.RuleResult{w.apps.result, applied} {
+		w.apps.result = result
+		if _, repaired := e.Apply(only, student, false); repaired != nil {
+			t.Fatalf("%d: istisno tugashi drift deb sanaldi: %v", i, repaired)
+		}
+	}
+	if _, repaired := e.Apply(only, student, false); !reflect.DeepEqual(repaired, []string{"os.blockAppInstall"}) {
+		t.Fatalf("repaired = %v", repaired)
+	}
+}
+
 func TestDetectFailed(t *testing.T) {
 	w := newWorld()
 	w.engine().Apply(all, student, false)

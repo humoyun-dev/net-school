@@ -192,7 +192,7 @@ func TestUnknownSessionIsNotReportedAsNobody(t *testing.T) {
 		a.d.OS = osPort(osrules.NewEngine(osrules.Deps{}), func(uint32) (hub.ConsoleUser, error) {
 			return hub.ConsoleUser{SID: sidA}, nil
 		}, h.svc.d.Worker, func(string, ...any) {})
-		a.Hint(&hub.Revision{Org: 1})
+		a.Hint(&hub.Revision{Org: 1}, nil)
 		h.svc.d.Baseline = a
 	})
 	h.steps(3)
