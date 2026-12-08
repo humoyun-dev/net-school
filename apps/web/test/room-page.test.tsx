@@ -69,6 +69,7 @@ function fakeApi(opts: {
       if (path.endsWith('/lessons/active')) return { lesson: current };
       if (path.endsWith('/restart')) return { restart: opts.restart ?? null };
       if (path.endsWith('/lesson-files')) return { lessonId: null, files: [] };
+      if (path === '/api/v1/media') return { enabled: false };
       throw new Error(`unexpected GET ${path}`);
     }),
     send: vi.fn(

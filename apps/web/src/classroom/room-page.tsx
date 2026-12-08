@@ -18,6 +18,7 @@ import { DeviceTile } from './device-tile.tsx';
 import { LessonFilesPanel } from './lesson-files-panel.tsx';
 import { latestResultFor } from './lesson-state.ts';
 import { RestartBanner } from './restart-banner.tsx';
+import { ShowControl } from './show-control.tsx';
 import { ThumbnailFeed } from './thumbnail-feed.ts';
 import { useRoomDevices } from './use-devices.ts';
 import { useLessonEvents } from './use-events.ts';
@@ -140,6 +141,7 @@ export function RoomPage(props: {
         )}
         {lesson && canCommand && <CommandResults commands={[...state.commands.values()]} />}
         {lesson && canCommand && <WebPolicyControl lessonId={lesson.id} />}
+        {lesson && canCommand && <ShowControl key={lesson.id} lessonId={lesson.id} />}
         {lesson && canCommand && !confirmEnd && (
           <Button variant="secondary" onClick={() => setConfirmEnd(true)}>
             {t('lesson.end')}

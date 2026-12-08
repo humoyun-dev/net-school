@@ -525,6 +525,11 @@ export const uz = {
   'software.confirm.outdated': 'Helper eskirgan: {n}',
   'software.code.outdated': "NetSchool Helper eskirgan, qayta o'rnating",
   'devices.helper': 'Helper {version}',
+  'show.start': "Ekranni ko'rsatish",
+  'show.stop': "Ko'rsatishni to'xtatish",
+  'error.conflict.not_showing': "Hozir ekran ko'rsatilmayapti",
+  'audit.a.lesson.show_start': "Ekran ko'rsatish boshlandi",
+  'audit.a.lesson.show_stop': "Ekran ko'rsatish to'xtatildi",
 };
 
 export type StringKey = keyof typeof uz;
@@ -1056,6 +1061,11 @@ const ru: Strings = {
   'software.confirm.outdated': 'Помощник устарел: {n}',
   'software.code.outdated': 'NetSchool Helper устарел, переустановите',
   'devices.helper': 'Helper {version}',
+  'show.start': 'Показать экран',
+  'show.stop': 'Остановить показ',
+  'error.conflict.not_showing': 'Показ не идёт',
+  'audit.a.lesson.show_start': 'Начат показ экрана',
+  'audit.a.lesson.show_stop': 'Показ экрана остановлен',
 };
 
 const en: Strings = {
@@ -1583,6 +1593,11 @@ const en: Strings = {
   'software.confirm.outdated': 'Helper out of date: {n}',
   'software.code.outdated': 'NetSchool Helper is out of date, reinstall it',
   'devices.helper': 'Helper {version}',
+  'show.start': 'Show my screen',
+  'show.stop': 'Stop showing',
+  'error.conflict.not_showing': 'Nothing is being shown',
+  'audit.a.lesson.show_start': 'Screen show started',
+  'audit.a.lesson.show_stop': 'Screen show stopped',
 };
 
 export type Locale = 'uz' | 'ru' | 'en';
