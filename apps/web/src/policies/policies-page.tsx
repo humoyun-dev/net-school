@@ -19,6 +19,7 @@ import { Button } from '../ui/button.tsx';
 import { Field, inputClass, Select } from '../ui/input.tsx';
 import { Section } from '../ui/section.tsx';
 import { parsePatterns } from './patterns.ts';
+import { SuspensionsSection } from './suspensions.tsx';
 
 const sitesSchema = z.object({ sites: z.array(siteSchema) });
 
@@ -261,6 +262,11 @@ function PoliciesPanel() {
             {t('policy.save')}
           </Button>
         </form>
+        {siteId !== null && (
+          <div className="md:col-span-2">
+            <SuspensionsSection siteId={siteId} />
+          </div>
+        )}
         <aside className="flex flex-col gap-5">
           {effective && siteId !== null && (
             <Section title={t('policy.effective')}>

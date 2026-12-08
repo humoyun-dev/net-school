@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import { useApi } from '../api/api-context.tsx';
 
 export interface TilePolicy {
-  status: 'pending' | 'partial' | 'failed';
+  status: 'pending' | 'partial' | 'failed' | 'suspended';
   reasons: string[];
+  // Dastur taqiqi vaqtincha olib turilgan bo'lsa — tugash vaqti (ISO).
+  until?: string;
 }
 
 const POLL_MS = 10_000;
@@ -30,13 +32,19 @@ export function usePolicyStatus(roomId: string): Map<string, TilePolicy> {
           for (const d of r.devices) {
             const statuses = [d.baseline.status, ...(d.lesson ? [d.lesson.status] : [])];
             const status = ORDER.find((s) => statuses.includes(s)) ?? 'applied';
-            if (status === 'applied') continue;
+            if (status === 'applied' && !d.suspendedUntil) continue;
             const reasons = [
               ...reasonsOf(d.baseline.helper?.rules as Rules | undefined),
               ...reasonsOf(d.baseline.companion?.rules as Rules | undefined),
               ...reasonsOf(d.lesson?.companion?.rules as Rules | undefined),
             ];
-            next.set(d.deviceId, { status, reasons: [...new Set(reasons)] });
+            // Olib turish tugamaguncha qurilma `applied` ko'rinmaydi: nishon "vaqtincha olib turilgan" deydi.
+            next.set(
+              d.deviceId,
+              d.suspendedUntil
+                ? { status: 'suspended', reasons: [...new Set(reasons)], until: d.suspendedUntil }
+                : { status: status as 'pending' | 'partial' | 'failed', reasons: [...new Set(reasons)] },
+            );
           }
           setByDevice(next);
         })

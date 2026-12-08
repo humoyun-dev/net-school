@@ -2,6 +2,7 @@ import type { Device } from '@netschool/contracts';
 import { Hand, MonitorOff } from 'lucide-react';
 import { useT } from '../i18n/i18n.tsx';
 import { type StringKey, strings } from '../i18n/strings.ts';
+import { hhmm } from '../policies/hhmm.ts';
 import { Button } from '../ui/button.tsx';
 import { cn } from '../ui/cn.ts';
 
@@ -35,7 +36,7 @@ export function DeviceTile(props: {
   onClearHelp: (helpId: string) => void;
   actions?: React.ReactNode;
   // Siyosat holati (applied bo'lsa ko'rsatilmaydi); reasons — qo'llanmagan qoidalar kodlari.
-  policy?: { status: 'pending' | 'partial' | 'failed'; reasons: string[] } | null;
+  policy?: { status: 'pending' | 'partial' | 'failed' | 'suspended'; reasons: string[]; until?: string } | null;
 }) {
   const t = useT();
   const { device, help, result } = props;
@@ -116,7 +117,9 @@ export function DeviceTile(props: {
                 className={props.policy.status === 'pending' ? 'text-stage-muted' : 'text-warning'}
                 title={props.policy.reasons.map(reasonText).join('; ')}
               >
-                {t(`policy.status.${props.policy.status}`)}
+                {t(`policy.status.${props.policy.status}`, {
+                  time: props.policy.until ? hhmm(props.policy.until) : '',
+                })}
               </li>
             )}
           </ul>
