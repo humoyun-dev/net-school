@@ -279,8 +279,8 @@ export class LessonsService {
     // yordam voqealari sessiyalardan keyin.
     const clearedHelp = await this.help.clearOpen(tx, { lessonId: lesson.id }, 'lesson_ended', endedBy);
     // P2a: SFU sessiyasi alohida bekor qilinadi (spec §5).
-    if (lesson.showStartedAt) {
-      await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { lessonId: lesson.id });
+    if (lesson.showId) {
+      await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { roomName: lesson.showId });
     }
     await closeRemoteSessions(tx, { lessonId: lesson.id }, 'lesson_ended', at, endedBy, correlationId, {
       events: this.events,

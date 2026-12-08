@@ -74,8 +74,8 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
       return revokeRemoteSession(gateway, p.sessionId);
     });
     this.register('media.close', (p) => {
-      if (!p.lessonId) throw new Error('media.close without lessonId');
-      return media.closeRoom(p.lessonId);
+      if (!p.roomName) throw new Error('media.close without roomName');
+      return media.closeRoom(p.roomName);
     });
     outbox.onKick(() => this.kick());
   }

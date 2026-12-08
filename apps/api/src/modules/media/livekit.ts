@@ -50,3 +50,10 @@ export async function roomService(
     throw new Error(`media server answered ${res.status}`);
   }
 }
+
+// O'qituvchi paneli har 10 s yangilaydi; shuncha vaqt jim bo'lsa ko'rsatuv tugagan hisoblanadi (tab yopilgan,
+// aloqa uzilgan).
+export const SHOW_LEASE_MS = 30_000;
+
+export const liveShow = (lesson: { showId: string | null; showSeenAt: Date | null }, now: number): string | null =>
+  lesson.showId && lesson.showSeenAt && now - lesson.showSeenAt.getTime() < SHOW_LEASE_MS ? lesson.showId : null;

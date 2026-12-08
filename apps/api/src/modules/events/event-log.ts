@@ -51,7 +51,8 @@ export interface OutboxPayload {
   deviceIds?: string[];
   roomIds?: string[];
   sessionId?: string;
-  lessonId?: string;
+  // media.close: o'chiriladigan media xonasi.
+  roomName?: string;
 }
 
 // Tashqi effektlar (uyg'otish, keyin MeshCentral) worker orqali, qayta urinish bilan.

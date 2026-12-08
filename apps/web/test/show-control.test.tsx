@@ -34,7 +34,7 @@ describe('show my screen', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: "Ekranni ko'rsatish" }));
     fireEvent.click(await screen.findByRole('button', { name: "Ko'rsatishni to'xtatish" }));
-    expect(publish).toHaveBeenCalledWith(access, track);
+    expect(publish).toHaveBeenCalledWith(access, track, expect.any(Function));
     await waitFor(() => expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']));
     expect(sent[0]?.path).toBe(`/api/v1/lessons/${LESSON}/show`);
     expect(track.stop).toHaveBeenCalled();
@@ -89,5 +89,66 @@ describe('show my screen', () => {
     await screen.findByRole('button', { name: "Ko'rsatishni to'xtatish" });
     track.onended?.();
     await waitFor(() => expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']));
+  });
+
+  test('closing or reloading the tab stops the show on the hub', async () => {
+    const { capture } = screenStream();
+    const { sent } = renderPage(
+      <ShowControl lessonId={LESSON} capture={capture} publish={async () => ({ close: async () => {} })} />,
+      orgAdmin,
+      { get: () => ({ enabled: true }), send: () => access },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: "Ekranni ko'rsatish" }));
+    await screen.findByRole('button', { name: "Ko'rsatishni to'xtatish" });
+    window.dispatchEvent(new Event('pagehide'));
+    await waitFor(() => expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']));
+  });
+
+  test('a lost media connection stops the show', async () => {
+    const { track, capture } = screenStream();
+    let drop: () => void = () => {};
+    const { sent } = renderPage(
+      <ShowControl
+        lessonId={LESSON}
+        capture={capture}
+        publish={async (_a, _t, onLost) => {
+          drop = onLost;
+          return { close: async () => {} };
+        }}
+      />,
+      orgAdmin,
+      { get: () => ({ enabled: true }), send: () => access },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: "Ekranni ko'rsatish" }));
+    await screen.findByRole('button', { name: "Ko'rsatishni to'xtatish" });
+    drop();
+    await waitFor(() => expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']));
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  test('leaving while it is still connecting leaves nothing publishing', async () => {
+    const { track, capture } = screenStream();
+    let finish: (s: { close(): Promise<void> }) => void = () => {};
+    const close = vi.fn(async () => {});
+    const { sent, unmount } = renderPage(
+      <ShowControl
+        lessonId={LESSON}
+        capture={capture}
+        publish={() =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+        }
+      />,
+      orgAdmin,
+      { get: () => ({ enabled: true }), send: () => access },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: "Ekranni ko'rsatish" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    unmount();
+    finish({ close });
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(track.stop).toHaveBeenCalled();
+    expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']);
   });
 });

@@ -10,6 +10,7 @@ import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { LessonFilesService } from '../lesson-files/lesson-files.service.ts';
 import { LessonsService } from '../lessons/lessons.service.ts';
+import { MediaService } from '../media/media.service.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
 import { RolloutService } from '../software/rollout.service.ts';
 import { WORKERS_ENABLED } from './outbox.worker.ts';
@@ -39,6 +40,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(RolloutService) private readonly rollout: RolloutService,
     @Inject(LessonFilesService) private readonly files: LessonFilesService,
+    @Inject(MediaService) private readonly media: MediaService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -60,6 +62,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     const expiredTargets = await this.#expire(now);
     const expiredAccountTargets = await this.accounts.expireDue(now);
     await this.rollout.advanceAll(now);
+    await this.media.expireShows(now);
     const endedLessons = await this.#endOverdue(now);
     const expiredSessions = await this.#expireSessions(now);
     // Tozalash og'ir: daqiqada bir marta.

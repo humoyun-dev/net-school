@@ -177,6 +177,10 @@ export class Windows {
     this.#showWindow = win;
   }
 
+  isShowSender(contents: Electron.WebContents): boolean {
+    return this.#showWindow !== null && !this.#showWindow.isDestroyed() && this.#showWindow.webContents === contents;
+  }
+
   hideShow(): void {
     if (this.#showWindow && !this.#showWindow.isDestroyed()) this.#showWindow.destroy();
     this.#showWindow = null;

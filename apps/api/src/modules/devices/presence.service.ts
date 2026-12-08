@@ -9,6 +9,7 @@ import { deviceCapabilities, devices, lessonDevices, lessons } from '../../db/sc
 import { pendingAccountActionOf } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
+import { liveShow } from '../media/livekit.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
 import { pendingSoftwareOf } from '../software/rollout.service.ts';
 import type { AuthenticatedDevice } from './device-auth.guard.ts';
@@ -38,10 +39,11 @@ export class PresenceService {
   ) {}
 
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
-  async #activeLock(
-    deviceId: string,
-  ): Promise<
-    | (Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction'> & { lessonId: string; show: boolean })
+  async #activeLock(deviceId: string): Promise<
+    | (Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction'> & {
+        lessonId: string;
+        show: string | null;
+      })
     | null
   > {
     const [joined] = await this.db
@@ -49,7 +51,8 @@ export class PresenceService {
         lessonId: lessonDevices.lessonId,
         locked: lessonDevices.overlayLocked,
         seq: lessonDevices.overlaySeq,
-        showStartedAt: lessons.showStartedAt,
+        showId: lessons.showId,
+        showSeenAt: lessons.showSeenAt,
       })
       .from(lessonDevices)
       .innerJoin(lessons, eq(lessons.id, lessonDevices.lessonId))
@@ -57,7 +60,7 @@ export class PresenceService {
     if (!joined) return null;
     return {
       lessonId: joined.lessonId,
-      show: joined.showStartedAt !== null,
+      show: liveShow(joined, this.now()),
       locked: joined.locked,
       sequence: joined.seq === null ? null : String(joined.seq),
       // Qurilma lease'ni monoton taymer bilan hisoblaydi; absolyut vaqt faqat ma'lumot uchun (spec §10).

@@ -25,6 +25,9 @@ Bu ish mavjud xavfsizlik chegaralarini o'zgartiradi:
 
 ## 3. Qarorlar (A uchun)
 
+> Qurilgan variant [ADR 0020](../../adr/0020-teacher-screen-share.md)da: quyidagi o'z sertifikat tekshiruvi va
+> `secrets/` bandlari **qilinmagan** (CA Windows'ga o'rnatiladi, kalit `.env`da).
+
 - Hub: `POST/DELETE /api/v1/lessons/{id}/show` (dars egasi yoki bino admini). Token — HS256, qisqa umrli, xona =
   dars id'si; o'qituvchi faqat `screen_share` publish, o'quvchi faqat subscribe. Dars tugasa yoki "to'xtatish"
   bosilsa LiveKit xonasi o'chiriladi (outbox orqali, qayta urinish bilan) va bu testlanadi.

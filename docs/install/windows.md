@@ -61,5 +61,5 @@ Yangilash tartibi: avval hub, keyin kompyuterlar. Eski komponent bilan quyidagic
 | Dastur o'rnatish (P2g) | `software` bildiradigan Helper | darhol "Helper eskirgan" |
 | Lokal hisob amallari (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
 | Oboi qulfi (P2h siyosati) | Helper (2026-12-07 yoki yangi) | siyosat qo'llanmaydi |
-| O'qituvchi ekrani (P2a) | yangi Companion va Windows'dagi hub CA | oyna ochilmaydi |
+| O'qituvchi ekrani (P2a) | yangi Companion va Windows'dagi hub CA | eski Companion: oyna ochilmaydi; CA yo'q: oyna ochilib o'zi yopiladi |
 | Dars oxirida qayta yuklash, quvvat | MeshAgent bog'langan | natijada "bog'lanmagan" |

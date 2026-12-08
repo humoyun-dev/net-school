@@ -320,8 +320,9 @@ export const lessons = pgTable(
     endedAt: timestamp('ended_at', { withTimezone: true }),
     endReason: text('end_reason'),
     endedBy: uuid('ended_by'),
-    // P2a: o'qituvchi ekranini uzatayotgan bo'lsa boshlangan vaqt.
-    showStartedAt: timestamp('show_started_at', { withTimezone: true }),
+    // P2a: joriy ko'rsatuv (media xonasi nomi) va o'qituvchi panelidan oxirgi yangilanish. Yangilanmasa eskiradi.
+    showId: uuid('show_id'),
+    showSeenAt: timestamp('show_seen_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({

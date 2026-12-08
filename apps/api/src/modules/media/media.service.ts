@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ShowAccess } from '@netschool/contracts';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lte } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -12,11 +13,11 @@ import { lessonDevices, lessons } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import type { AuthenticatedDevice } from '../devices/device-auth.guard.ts';
 import { Outbox } from '../events/event-log.ts';
-import { accessToken, type MediaConfig, roomService } from './livekit.ts';
+import { accessToken, liveShow, type MediaConfig, roomService, SHOW_LEASE_MS } from './livekit.ts';
 
 type LessonRow = typeof lessons.$inferSelect;
 
-// Xona nomi = dars id'si. LiveKit'da `auto_create: false`: o'chirilgan xonaga eski token bilan qayta kirib bo'lmaydi.
+// Har ko'rsatuvning o'z xonasi (nomi — yangi id): qayta boshlash eskisi bilan aralashmaydi. LiveKit'da `auto_create: false`: o'chirilgan xonaga eski token bilan qayta kirib bo'lmaydi.
 @Injectable()
 export class MediaService {
   constructor(
@@ -36,26 +37,33 @@ export class MediaService {
     const lesson = await this.#owned(ctx, lessonId);
     const media = this.#media();
     if (lesson.status !== 'active') throw new ApiError('conflict', 'Lesson has ended', 'lesson_ended');
+    const showId = randomUUID();
     try {
-      await roomService(media, 'CreateRoom', { name: lesson.id, emptyTimeout: 600 }, this.now());
+      await roomService(media, 'CreateRoom', { name: showId, emptyTimeout: 600 }, this.now());
     } catch {
       throw new ApiError('upstream_unavailable', 'Media server is not available');
     }
     const live = await this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select({ showId: lessons.showId })
+        .from(lessons)
+        .where(eq(lessons.id, lesson.id))
+        .for('update');
       const [row] = await tx
         .update(lessons)
-        .set({ showStartedAt: new Date(this.now()) })
+        .set({ showId, showSeenAt: new Date(this.now()) })
         .where(and(eq(lessons.id, lesson.id), eq(lessons.status, 'active')))
         .returning({ id: lessons.id });
-      // Shu orada dars tugagan: yaratilgan xona o'chiriladi.
-      if (!row) await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { lessonId: lesson.id });
-      else await this.#audit(tx, ctx, lesson, 'lesson.show_start');
+      // Shu orada dars tugagan: yaratilgan xona o'chiriladi. Oldingi ko'rsatuv xonasi ham yopiladi.
+      const stale = row ? before?.showId : showId;
+      if (stale) await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { roomName: stale });
+      if (row) await this.#audit(tx, ctx, lesson, 'lesson.show_start');
       return Boolean(row);
     });
     this.outbox.kick();
     if (!live) throw new ApiError('conflict', 'Lesson has ended', 'lesson_ended');
     return this.#access(this.access.actor(ctx).userId, {
-      room: lesson.id,
+      room: showId,
       roomJoin: true,
       canPublish: true,
       canSubscribe: false,
@@ -64,14 +72,54 @@ export class MediaService {
     });
   }
 
+  async renew(ctx: RequestContext, lessonId: string): Promise<void> {
+    const lesson = await this.#owned(ctx, lessonId);
+    const [row] = await this.db
+      .update(lessons)
+      .set({ showSeenAt: new Date(this.now()) })
+      .where(
+        and(
+          eq(lessons.id, lesson.id),
+          eq(lessons.status, 'active'),
+          isNotNull(lessons.showId),
+          gt(lessons.showSeenAt, new Date(this.now() - SHOW_LEASE_MS)),
+        ),
+      )
+      .returning({ id: lessons.id });
+    if (!row) throw new ApiError('conflict', 'Nothing is being shown', 'not_showing');
+  }
+
   async stop(ctx: RequestContext, lessonId: string): Promise<void> {
     const lesson = await this.#owned(ctx, lessonId);
     await this.db.transaction(async (tx) => {
-      await tx.update(lessons).set({ showStartedAt: null }).where(eq(lessons.id, lesson.id));
-      await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { lessonId: lesson.id });
+      const [before] = await tx
+        .select({ showId: lessons.showId })
+        .from(lessons)
+        .where(eq(lessons.id, lesson.id))
+        .for('update');
+      if (!before?.showId) return;
+      await tx.update(lessons).set({ showId: null, showSeenAt: null }).where(eq(lessons.id, lesson.id));
+      await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { roomName: before.showId });
       await this.#audit(tx, ctx, lesson, 'lesson.show_stop');
     });
     this.outbox.kick();
+  }
+
+  // Yangilanmay qolgan ko'rsatuvlar (tab yopilgan, aloqa uzilgan): xona o'chiriladi.
+  async expireShows(now: number): Promise<void> {
+    if (!this.config.media) return;
+    const stale = lte(lessons.showSeenAt, new Date(now - SHOW_LEASE_MS));
+    await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ id: lessons.id, showId: lessons.showId, organizationId: lessons.organizationId })
+        .from(lessons)
+        .where(and(isNotNull(lessons.showId), stale))
+        .for('update');
+      for (const row of rows) {
+        await tx.update(lessons).set({ showId: null, showSeenAt: null }).where(eq(lessons.id, row.id));
+        await this.outbox.enqueue(tx, row.organizationId, 'media.close', { roomName: row.showId as string });
+      }
+    });
   }
 
   // Qurilma: o'z faol darsida ko'rsatuv bo'lsa faqat tomosha tokeni.
@@ -84,19 +132,22 @@ export class MediaService {
       .where(
         and(eq(lessonDevices.deviceId, device.id), isNull(lessonDevices.releasedAt), eq(lessons.status, 'active')),
       );
-    if (!row?.lesson.showStartedAt) throw new ApiError('conflict', 'Nothing is being shown', 'not_showing');
+    const showId = row ? liveShow(row.lesson, this.now()) : null;
+    if (!showId) throw new ApiError('conflict', 'Nothing is being shown', 'not_showing');
     return this.#access(device.id, {
-      room: row.lesson.id,
+      room: showId,
       roomJoin: true,
       canPublish: false,
       canSubscribe: true,
       canPublishData: false,
+      // Sinfdoshlar bir-birining qurilma id'sini ko'rmaydi.
+      hidden: true,
     });
   }
 
   // Outbox orqali: media server javob bermasa qayta uriniladi.
-  async closeRoom(lessonId: string): Promise<void> {
-    if (this.config.media) await roomService(this.config.media, 'DeleteRoom', { room: lessonId }, this.now());
+  async closeRoom(roomName: string): Promise<void> {
+    if (this.config.media) await roomService(this.config.media, 'DeleteRoom', { room: roomName }, this.now());
   }
 
   #access(identity: string, video: Record<string, unknown>): ShowAccess {

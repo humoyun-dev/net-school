@@ -1,9 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
+import { connect as tlsConnect } from 'node:tls';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { auditEvents } from '../src/db/schema.ts';
+import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { OutboxWorker } from '../src/modules/workers/outbox.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
@@ -82,6 +84,9 @@ const asDevice = (method: string, path: string, body?: unknown) => {
 };
 const heartbeat = async () => (await asDevice('POST', '/api/v1/device/heartbeat', {})).json.lesson;
 const drain = () => app.get<OutboxWorker>(OutboxWorker).tick(now);
+const renew = () => app.request('POST', `/api/v1/lessons/${lessonId}/show/renew`, { cookie: teacher, body: {} });
+// Har ko'rsatuvning o'z xonasi: nomi token ichida.
+const roomOf = (token: string) => (claims(token).video as { room: string }).room;
 
 describe('teacher show', () => {
   test('the panel learns whether media is configured', async () => {
@@ -96,7 +101,7 @@ describe('teacher show', () => {
     expect(claims(res.json.token)).toMatchObject({
       iss: KEY,
       video: {
-        room: lessonId,
+        room: roomOf(res.json.token),
         roomJoin: true,
         canPublish: true,
         canSubscribe: false,
@@ -105,43 +110,40 @@ describe('teacher show', () => {
       },
     });
     expect(calls.map((c) => c.path)).toEqual(['/twirp/livekit.RoomService/CreateRoom']);
-    expect(calls[0]?.body).toMatchObject({ name: lessonId });
+    expect(calls[0]?.body).toMatchObject({ name: roomOf(res.json.token) });
+    expect(roomOf(res.json.token)).not.toBe(lessonId);
     expect(await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'lesson.show_start'))).toHaveLength(
       1,
     );
   });
 
   test('computers of the lesson see it and get a watch-only token', async () => {
-    expect((await heartbeat()).show).toBe(false);
+    expect((await heartbeat()).show).toBeNull();
     expect((await asDevice('GET', '/api/v1/device/show')).status).toBe(409);
-    await show('POST');
-    expect((await heartbeat()).show).toBe(true);
+    const room = roomOf((await show('POST')).json.token);
+    expect((await heartbeat()).show).toBe(room);
     const res = await asDevice('GET', '/api/v1/device/show');
     expect(claims(res.json.token)).toMatchObject({
       sub: pc.id,
-      video: { room: lessonId, roomJoin: true, canPublish: false, canSubscribe: true, canPublishData: false },
+      video: { room, roomJoin: true, canPublish: false, canSubscribe: true, canPublishData: false, hidden: true },
     });
   });
 
   test('only the lesson owner starts or stops it', async () => {
     expect((await show('POST', other)).status).toBe(403);
-    await show('POST');
+    const room = roomOf((await show('POST')).json.token);
     expect((await show('DELETE', other)).status).toBe(403);
-    expect((await heartbeat()).show).toBe(true);
+    expect((await heartbeat()).show).toBe(room);
   });
 
   test('stopping removes the room so that old tokens are useless', async () => {
-    await show('POST');
+    const room = roomOf((await show('POST')).json.token);
     calls.length = 0;
     expect((await show('DELETE')).status).toBe(204);
-    expect((await heartbeat()).show).toBe(false);
+    expect((await heartbeat()).show).toBeNull();
     await drain();
     expect(calls).toMatchObject([
-      {
-        path: '/twirp/livekit.RoomService/DeleteRoom',
-        body: { room: lessonId },
-        claims: { video: { roomCreate: true } },
-      },
+      { path: '/twirp/livekit.RoomService/DeleteRoom', body: { room }, claims: { video: { roomCreate: true } } },
     ]);
   });
 
@@ -160,11 +162,42 @@ describe('teacher show', () => {
   test('a media server that is down fails the start and shows nothing', async () => {
     failTwirp = true;
     expect((await show('POST')).status).toBe(503);
-    expect((await heartbeat()).show).toBe(false);
+    expect((await heartbeat()).show).toBeNull();
   });
 
+  // Tez qayta boshlash: kompyuter yangi ko'rsatuvni eskisidan farqlay olishi kerak, kechikkan o'chirish yangisiga
+  // tegmasligi kerak.
+  test('a restarted show gets a new room', async () => {
+    const first = roomOf((await show('POST')).json.token);
+    await show('DELETE');
+    const second = roomOf((await show('POST')).json.token);
+    expect(second).not.toBe(first);
+    calls.length = 0;
+    await drain();
+    expect(calls.map((c) => c.body)).toEqual([{ room: first }]);
+  });
+
+  // O'qituvchi tabni yopsa yoki aloqasi uzilsa ko'rsatuv o'zi tugaydi: o'quvchi ekrani qotib qolmaydi.
+  test('a show the teacher stops renewing ends by itself', async () => {
+    const room = roomOf((await show('POST')).json.token);
+    now += 20_000;
+    expect((await renew()).status).toBe(204);
+    now += 20_000;
+    expect((await heartbeat()).show).toBe(room);
+    now += 11_000;
+    expect((await heartbeat()).show).toBeNull();
+    expect((await asDevice('GET', '/api/v1/device/show')).status).toBe(409);
+    calls.length = 0;
+    await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
+    await drain();
+    expect(calls.map((c) => c.body)).toEqual([{ room }]);
+    expect((await renew()).status).toBe(409);
+  });
+
+  const signal = (path: string) => `${app.origin.replace('https:', 'wss:')}${path}`;
+
   test('the signalling socket is passed through to the media server', async () => {
-    const ws = new WebSocket(`${app.origin.replace('https:', 'wss:')}/rtc?access_token=abc`, { ca: app.ca });
+    const ws = new WebSocket(signal('/rtc?access_token=abc'), { ca: app.ca, headers: { cookie: teacher } });
     const reply = await new Promise<string>((resolve, reject) => {
       ws.on('open', () => ws.send('salom'));
       ws.on('message', (m) => resolve(String(m)));
@@ -172,6 +205,29 @@ describe('teacher show', () => {
     });
     ws.close();
     expect(reply).toBe('/rtc?access_token=abc salom');
+  });
+
+  // Proxy faqat signalizatsiya WebSocket'i: media serverning boshqa HTTP yo'llariga (Twirp) tunnel emas.
+  test('nothing else reaches the media server through it', async () => {
+    const noToken = new WebSocket(signal('/rtc'), { ca: app.ca });
+    const status = await new Promise<number>((resolve) => {
+      noToken.on('unexpected-response', (_r, res) => resolve(res.statusCode ?? 0));
+      noToken.on('error', () => resolve(0));
+    });
+    expect(status).toBe(400);
+    calls.length = 0;
+    const url = new URL(app.origin);
+    const socket = tlsConnect({ host: '127.0.0.1', port: Number(url.port), servername: 'localhost', ca: app.ca });
+    await new Promise<void>((resolve) => socket.once('secureConnect', () => resolve()));
+    // Upgrade'siz so'rov ortidan quvurga qo'yilgan Twirp chaqiruvi.
+    socket.write(
+      'GET /rtc?access_token=x HTTP/1.1\r\nHost: localhost\r\nUpgrade: h2c\r\nConnection: Upgrade\r\n\r\n' +
+        'POST /twirp/livekit.RoomService/ListRooms HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}',
+    );
+    socket.resume();
+    await new Promise((r) => setTimeout(r, 500));
+    socket.destroy();
+    expect(calls).toEqual([]);
   });
 });
 

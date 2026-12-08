@@ -54,7 +54,7 @@ export interface AgentDeps {
   // P2c siyosati (berilmasa siyosat ishorasi e'tiborsiz).
   policy?: PolicySync;
   // P2a: o'qituvchi ekrani oynasi.
-  show?: { onHeartbeat(show: boolean): Promise<void> };
+  show?: { onHeartbeat(showId: string | null): Promise<void> };
   onStatus: (status: AgentStatus) => void;
 }
 
@@ -147,7 +147,7 @@ export class CompanionAgent {
         this.#deps.overlay.applyHeartbeat(hb.lesson);
         // Siyosatni olish xatosi heartbeat'ni buzmaydi: keyingi ishorada qayta urinadi, kesh qoladi.
         await this.#deps.policy?.onHint(hb.policy).catch(() => undefined);
-        await this.#deps.show?.onHeartbeat(hb.lesson?.show ?? false);
+        await this.#deps.show?.onHeartbeat(hb.lesson?.show ?? null);
         this.#directive = hb.lesson?.thumbnails ?? null;
         this.#status = {
           ...this.#status,
@@ -162,6 +162,8 @@ export class CompanionAgent {
       } catch (err) {
         if (!this.#running) return;
         const hub = this.#classify(err);
+        // Hub bilan aloqa yo'q: o'qituvchi ekrani oynasi o'quvchini to'sib turmasin.
+        await this.#deps.show?.onHeartbeat(null);
         this.#status = { ...this.#status, hub };
         this.#emit();
         await this.#sleep(hub === 'rejected' ? this.#opts.rejectedProbeMs : backoff);

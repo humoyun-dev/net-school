@@ -21,6 +21,12 @@ export class MediaController {
     return this.media.start(requestContext(req), lessonId);
   }
 
+  @Post('lessons/:lessonId/show/renew')
+  @HttpCode(204)
+  async renew(@Param('lessonId') lessonId: string, @Req() req: Request): Promise<void> {
+    await this.media.renew(requestContext(req), lessonId);
+  }
+
   @Delete('lessons/:lessonId/show')
   @HttpCode(204)
   async stop(@Param('lessonId') lessonId: string, @Req() req: Request): Promise<void> {

@@ -139,13 +139,14 @@ async function main(): Promise<void> {
     const show: ShowController = new ShowController({
       hub,
       open: (access) =>
-        windows.showScreen(
-          { ...access, connecting: text.showConnecting, failed: text.showFailed },
-          origin,
-          join(here, 'show-preload.cjs'),
-          () => show.windowGone(),
+        windows.showScreen({ ...access, connecting: text.showConnecting }, origin, join(here, 'show-preload.cjs'), () =>
+          show.windowGone(),
         ),
       close: () => windows.hideShow(),
+      locked: () => overlay.view().locked,
+    });
+    ipcMain.on('show:failed', (event) => {
+      if (windows.isShowSender(event.sender)) show.windowFailed();
     });
     const agent = new CompanionAgent({
       hub,

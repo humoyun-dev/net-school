@@ -8,6 +8,7 @@ function setup(fail = 0) {
   const opened: unknown[] = [];
   let closed = 0;
   let requests = 0;
+  const state = { now: 0, locked: false };
   const controller = new ShowController({
     hub: {
       json: async () => {
@@ -18,37 +19,64 @@ function setup(fail = 0) {
     },
     open: (a) => opened.push(a),
     close: () => closed++,
+    locked: () => state.locked,
+    now: () => state.now,
   });
-  return { controller, opened, closed: () => closed, requests: () => requests };
+  return { controller, opened, closed: () => closed, requests: () => requests, state };
 }
 
 describe('teacher screen on a student computer', () => {
   test('opens once while the lesson shows and closes when it stops', async () => {
     const s = setup();
-    await s.controller.onHeartbeat(true);
-    await s.controller.onHeartbeat(true);
+    await s.controller.onHeartbeat('a');
+    await s.controller.onHeartbeat('a');
     expect(s.opened).toEqual([access]);
     expect(s.requests()).toBe(1);
-    await s.controller.onHeartbeat(false);
-    await s.controller.onHeartbeat(false);
+    await s.controller.onHeartbeat(null);
+    await s.controller.onHeartbeat(null);
     expect(s.closed()).toBe(1);
-    await s.controller.onHeartbeat(true);
+    await s.controller.onHeartbeat('a');
+    expect(s.opened).toHaveLength(2);
+  });
+
+  test('a restarted show replaces the old window', async () => {
+    const s = setup();
+    await s.controller.onHeartbeat('a');
+    await s.controller.onHeartbeat('b');
+    expect(s.closed()).toBe(1);
     expect(s.opened).toHaveLength(2);
   });
 
   test('retries on the next heartbeat after a failure', async () => {
     const s = setup(1);
-    await s.controller.onHeartbeat(true);
+    await s.controller.onHeartbeat('a');
     expect(s.opened).toEqual([]);
-    await s.controller.onHeartbeat(true);
+    await s.controller.onHeartbeat('a');
     expect(s.opened).toHaveLength(1);
   });
 
-  test('reopens if the window disappeared', async () => {
+  // Ulanolmagan oyna (sertifikat, tarmoq) o'quvchini to'sib turmaydi va har 10 s da qayta ochilib miltillamaydi.
+  test('a window that cannot play is closed and not reopened for a minute', async () => {
     const s = setup();
-    await s.controller.onHeartbeat(true);
-    s.controller.windowGone();
-    await s.controller.onHeartbeat(true);
+    await s.controller.onHeartbeat('a');
+    s.controller.windowFailed();
+    expect(s.closed()).toBe(1);
+    await s.controller.onHeartbeat('a');
+    expect(s.opened).toHaveLength(1);
+    s.state.now += 60_000;
+    await s.controller.onHeartbeat('a');
+    expect(s.opened).toHaveLength(2);
+  });
+
+  test('a locked screen is never covered by the show', async () => {
+    const s = setup();
+    await s.controller.onHeartbeat('a');
+    s.state.locked = true;
+    await s.controller.onHeartbeat('a');
+    expect(s.closed()).toBe(1);
+    expect(s.opened).toHaveLength(1);
+    s.state.locked = false;
+    await s.controller.onHeartbeat('a');
     expect(s.opened).toHaveLength(2);
   });
 

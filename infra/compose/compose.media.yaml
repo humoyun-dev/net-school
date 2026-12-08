@@ -1,7 +1,7 @@
 # O'qituvchi ekranini sinfga uzatish (P2a, ixtiyoriy). Standart o'rnatishda yo'q — yoqish:
 #   docker compose -f compose.yaml -f compose.media.yaml up -d --build
 # .env: LIVEKIT_API_KEY, LIVEKIT_API_SECRET (kamida 32 belgi), LIVEKIT_NODE_IP (hub'ning maktab tarmog'idagi IP'si).
-# Signalizatsiya hub'ning 443 porti orqali (/rtc); tashqariga faqat media portlari ochiladi (DTLS-SRTP).
+# Signalizatsiya hub'ning 443 porti orqali (faqat tokenli /rtc WebSocket); tashqariga faqat media portlari ochiladi.
 services:
   livekit:
     # livekit-server 1.13.11 (Apache-2.0), digest bilan qotirilgan.

@@ -1,5 +1,5 @@
 {
-  "id": "85634f90-5f69-43a9-85f2-fd0662f45791",
+  "id": "1709b03e-f1f3-4e58-b375-2adaa04ae794",
   "prevId": "eb5f1a0b-ef8e-455f-be45-f1fc898977ae",
   "version": "7",
   "dialect": "postgresql",
@@ -2049,8 +2049,14 @@
           "primaryKey": false,
           "notNull": false
         },
-        "show_started_at": {
-          "name": "show_started_at",
+        "show_id": {
+          "name": "show_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "show_seen_at": {
+          "name": "show_seen_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

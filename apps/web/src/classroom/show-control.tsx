@@ -3,20 +3,30 @@ import { ScreenShare, ScreenShareOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLoad } from '../admin/common.tsx';
 import { useApi } from '../api/api-context.tsx';
+import { ApiFailure } from '../api/client.ts';
 import { useErrorText, useT } from '../i18n/i18n.tsx';
 import { Button } from '../ui/button.tsx';
 
 export type Capture = () => Promise<MediaStream>;
-export type Publish = (access: ShowAccess, track: MediaStreamTrack) => Promise<{ close(): Promise<void> }>;
+export type Publish = (
+  access: ShowAccess,
+  track: MediaStreamTrack,
+  onLost: () => void,
+) => Promise<{ close(): Promise<void> }>;
+
+// Hub ko'rsatuvni 30 s yangilanmasa tugatadi.
+const RENEW_MS = 10_000;
 
 // Ekran 15 kadr/s: matn va sichqoncha uchun yetarli, sinf tarmog'ini kam yuklaydi (spec §11: ~2 Mbit/s).
 const captureScreen: Capture = () => navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false });
 
 // livekit-client faqat ko'rsatuv boshlanganda yuklanadi.
-const publishScreen: Publish = async (access, track) => {
-  const { Room, Track } = await import('livekit-client');
+const publishScreen: Publish = async (access, track, onLost) => {
+  const { Room, RoomEvent, Track } = await import('livekit-client');
   const room = new Room();
-  await room.connect(access.url, access.token);
+  room.on(RoomEvent.Disconnected, onLost);
+  // iceServers bo'sh: ommaviy STUN serverlariga so'rov ketmaydi.
+  await room.connect(access.url, access.token, { rtcConfig: { iceServers: [] } });
   await room.localParticipant.publishTrack(track, { source: Track.Source.ScreenShare, simulcast: false });
   return { close: () => room.disconnect() };
 };
@@ -31,8 +41,18 @@ export function ShowControl(props: { lessonId: string; capture?: Capture; publis
   const [failed, setFailed] = useState<string | null>(null);
   const running = useRef<(() => void) | null>(null);
   const url = `/api/v1/lessons/${props.lessonId}/show`;
-  // Sahifadan chiqilsa yoki dars almashsa ko'rsatuv to'xtaydi.
-  useEffect(() => () => running.current?.(), []);
+  const alive = useRef(true);
+  // Sahifadan chiqilsa, dars almashsa yoki tab yopilsa/yangilansa ko'rsatuv to'xtaydi.
+  useEffect(() => {
+    alive.current = true;
+    const leave = () => running.current?.();
+    window.addEventListener('pagehide', leave);
+    return () => {
+      alive.current = false;
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, []);
 
   const start = async () => {
     setFailed(null);
@@ -47,25 +67,43 @@ export function ShowControl(props: { lessonId: string; capture?: Capture; publis
     }
     if (!track) return setState('idle');
     const screen = track;
+    const end = () => api.send('DELETE', url, undefined, null, { keepalive: true }).catch(() => {});
     let started = false;
+    let lost = false;
     try {
       const access = await api.send('POST', url, {}, showAccessSchema);
       started = true;
-      const session = await (props.publish ?? publishScreen)(access, screen);
-      const stop = () => {
+      let stop = () => {
+        lost = true;
+      };
+      const session = await (props.publish ?? publishScreen)(access, screen, () => stop());
+      let renew: ReturnType<typeof setInterval> | undefined;
+      stop = () => {
         if (running.current !== stop) return;
         running.current = null;
+        clearInterval(renew);
         screen.stop();
         void session.close().catch(() => {});
-        void api.send('DELETE', url, undefined, null, { keepalive: true }).catch(() => {});
+        void end();
         setState('idle');
       };
       running.current = stop;
+      // Ulanish davomida sahifadan chiqilgan yoki aloqa uzilgan bo'lsa hech narsa uzatilmay qolsin.
+      if (!alive.current || lost) {
+        stop();
+        return;
+      }
       screen.onended = stop;
+      renew = setInterval(() => {
+        // Hub ko'rsatuvni tugatgan bo'lsa (eskirgan, dars yopilgan) panel ham to'xtaydi.
+        api.send('POST', `${url}/renew`, {}, null).catch((err: unknown) => {
+          if (err instanceof ApiFailure && err.status < 500) stop();
+        });
+      }, RENEW_MS);
       setState('showing');
     } catch (err) {
       screen.stop();
-      if (started) void api.send('DELETE', url, undefined, null).catch(() => {});
+      if (started) void end();
       setFailed(errorText(err));
       setState('idle');
     }
