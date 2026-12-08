@@ -301,43 +301,70 @@ test('device policy status explains os rule codes')                 // user_is_a
 
 ---
 
-### Task 7: Helper — AppLocker (`os.blockAppInstall`) — 1-vazifadan keyin
+### Task 7: Helper — AppLocker (`os.blockAppInstall`) — MDM bridge orqali
+
+Spike natijasi (2026-12-08, Windows 11 Home 26300, [natija](../../poc/results/windows-x64-applocker-spike.md)): Home'da AppLocker cmdlet'lari yo'q; MDM bridge WMI (`root\cimv2\mdm\dmmap`) SYSTEM sifatida EXE qoidasini qo'ydi, o'quvchida `Downloads`dagi exe bloklandi, olib tashlangach reboot'siz ochildi. `Msi`, `Script`, `StoreApps` klasslari bor, lekin sinalmagan; Pro sinalmagan. Shuning uchun **bitta usul — MDM bridge — ikkala nashrda**; cmdlet yo'li yozilmaydi.
 
 **Files:**
-- Create: `internal/applocker/{rules.go,rules_test.go,block.go,block_test.go,system_windows.go,system_windows_test.go}`
-- Modify: `internal/service/run_windows.go`, `internal/install/install_windows.go`, `internal/layout/layout.go` (`AppLockerJournal`, `AppxSnapshot`)
+- Create: `internal/applocker/{rules.go,rules_test.go,block.go,block_test.go,system_windows.go,system_windows_test.go}` (+ qoidalar manbai paket ichida)
+- Modify: `internal/service/baseline_windows.go` (AppBlock porti ulanadi), `internal/install/install_windows.go` (`restoreLeftovers` → `Restore`), `internal/layout/layout.go` (`AppLockerJournal`, `AppxSnapshot`)
 
-**Interfaces — Consumes:** `osrules.AppBlock` (2-vazifa), `scripts/poc/applocker/rules.xml`, spike tanlagan usul. **Produces:**
+**Qat'iy qiymatlar:**
+- Kolleksiyalar (CIM klassi → `InstanceID`): `MDM_AppLocker_ApplicationLaunchRestrictions01_EXE03` → `EXE`; `MDM_AppLocker_MSI03` → `MSI`; `MDM_AppLocker_Script03` → `Script`; `MDM_AppLocker_ApplicationLaunchRestrictions01_StoreApps03` → `StoreApps`. `DLL` qo'yilmaydi.
+- Bizning `ParentID`: `./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/NetSchool`. Boshqa `ParentID`li har AppLocker yozuvi — begona.
+- `Policy` xususiyati: bitta `<RuleCollection>` XML, HTML-encode qilingan (spike: `[System.Net.WebUtility]::HtmlEncode(...)`). Encode Go'da qilinadi.
+- Qoidalar `scripts/poc/applocker/rules.xml`ning hozirgi holati bilan bir xil (GUID'lar qat'iy — "bizniki"ni shular bilan taniymiz). `Appx` → `StoreApps`: adminlar `*` + har o'rnatilgan paket (`Get-AppxPackage -AllUsers`, `Publisher` va `Name` bo'sh emas, takrorsiz) uchun Everyone publisher+name qoidasi, versiya `*` (`apply.ps1` mantig'i). Paketlar ro'yxati bo'sh bo'lsa hech narsa yozilmaydi (Start menyu yopilib qolmasin).
+- Minimal build: 19041 (Windows 10 2004); kichigi `unsupported/os_version`.
+
+**Interfaces — Consumes:** `osrules.AppBlock` (`Apply() (hub.RuleResult, bool)`, `Suspend() error`, `Restore() error` — o'zgarmaydi). **Produces:**
 
 ```go
 type Package struct{ Publisher, Name string }
-func RulesXML(appx []Package) []byte            // qoida GUID'lari qat'iy: "bizniki"ni shular bilan taniymiz
+type Instance struct{ Class, ParentID, InstanceID, Policy string }
+func Collections(appx []Package) map[string]string // InstanceID → RuleCollection XML (encode'dan oldin)
 type System interface {
   Build() (int, error)
-  LocalPolicy() ([]byte, error); EffectivePolicy() ([]byte, error); SetLocalPolicy(xml []byte) error
-  DomainJoined() (bool, error); Packages() ([]Package, error)
+  DomainJoined() (bool, error)
+  SrpV2Rules() (bool, error)              // HKLM\SOFTWARE\Policies\Microsoft\Windows\SrpV2 ostida qoida bormi (lokal yoki GPO)
+  Instances() ([]Instance, error)         // 4 klassdagi hamma yozuv
+  Write(instanceID, policyXML string) error // bizning ParentID ostida yaratadi yoki almashtiradi
+  RemoveOurs() error
+  PolicyFiles() (int, error)              // %WINDIR%\System32\AppLocker\MDM ichidagi fayllar soni
+  Packages() ([]Package, error)
   Service() (startType uint32, running bool, err error); StartService() error; RestoreService(startType uint32) error
 }
-func New(sys System, journalPath, snapshotPath string) *Block // osrules.AppBlock
+func New(sys System, journalPath, snapshotPath string, now func() time.Time) *Block // osrules.AppBlock
 ```
+
+**Qarorlar:**
+- `applied` (spec 5.1 "effective"): o'qib olingan bizning 4 yozuv yozilgani bilan teng, `PolicyFiles() > 0` va `AppIDSvc` ishlayapti. Biror sharti yo'q — `failed/applocker_unavailable`.
+- Begona siyosat: boshqa `ParentID`li AppLocker yozuvi yoki `SrpV2` qoidasi → `failed/existing_policy` (domen + `SrpV2` → `domain_policy_conflict`); hech narsaga tegilmaydi. Jurnalda biz hali hech narsa yozmagan bo'lsak, `PolicyFiles() > 0` ham begona.
+- Jurnal (avvalgi start turi, yozilgan kolleksiyalar) birinchi `Write`dan **oldin** diskka tushadi. Xizmat: start turi `Automatic` va ishga tushiriladi (`x/sys/windows/svc/mgr`, SYSTEM).
+- `Restore`: `RemoveOurs`, keyin `RestoreService(avvalgi)` — **best effort**: spike'da `AppIDSvc` start turini qaytarish admin'ga ham, SYSTEM vazifasiga ham rad etildi. Xato logga yoziladi, `Restore` yiqilmaydi, jurnalda qoladi; `mgr` rad etsa registry `Start` qiymati sinab ko'riladi. Spec 5.2 dan chetlanish — ADR 0017ga.
+- Barqaror holatda `Instances()` (PowerShell) ko'pi bilan 5 daqiqada bir marta; kolleksiyalar o'zgarsa (yangi qo'llash, `Suspend`dan qaytish) darhol. Drift topilsa qayta yoziladi, `changed == true`.
+- Windows porti: CIM uchun `%WINDIR%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive` (mutlaq yo'l), skript matni Go'da qat'iy, hub'dan kelgan hech narsa skriptga tushmaydi. Ma'lumot (encode qilingan XML) helper'ning ACL'li katalogidagi fayl orqali, natija JSON. Skriptda faqat cmdlet'lar (`New-CimInstance`, `Get-CimInstance`, `Remove-CimInstance`, `Get-AppxPackage`, `ConvertTo-Json`), .NET chaqiruvlari yo'q: `Script` kolleksiyasi amalda bo'lganda ConstrainedLanguage'da ham olib tashlash ishlashi kerak. Har chaqiruvga timeout. Yangi Go bog'liqligi yo'q.
 
 - [ ] **Step 1: Testlar** (soxta `System`):
 
 ```go
-// TestRulesXML: 4 kolleksiya Enabled; Msi'da S-1-1-0 uchun faqat %WINDIR%\Installer\*; Task 1 dagi har istisno bor; publisher qiymati XML-escape qilinadi
-// TestOldBuildUnsupported: build 18363 → {unsupported, os_version}, SetLocalPolicy chaqirilmaydi
-// TestExistingLocalPolicyUntouched: begona qoida → {failed, existing_policy}, SetLocalPolicy chaqirilmaydi
-// TestDomainRulesConflict: domain + effective'da begona qoida → {failed, domain_policy_conflict}
-// TestAppliedOnlyWhenEffectiveAndServiceRunning: effective'da yo'q yoki xizmat to'xtagan → {failed, applocker_unavailable}
-// TestDriftReapplied: lokal siyosat tozalangan → qayta yoziladi, changed == true
+// TestCollections: EXE, MSI, Script, StoreApps — hammasi Enabled; Msi'da S-1-1-0 uchun faqat %WINDIR%\Installer\*; rules.xml'dagi har istisno va GUID bor; publisher XML-escape qilinadi; StoreApps'da har paketga qoida
+// TestOldBuildUnsupported: build 18363 → {unsupported, os_version}, Write chaqirilmaydi
+// TestForeignInstanceUntouched: boshqa ParentID'li yozuv → {failed, existing_policy}, Write chaqirilmaydi
+// TestSrpV2Rules: domensiz → existing_policy; domen → domain_policy_conflict; Write chaqirilmaydi
+// TestFilesBeforeFirstWriteAreForeign: jurnal bo'sh, PolicyFiles 3 → existing_policy
+// TestEmptyPackagesWritesNothing: Packages() bo'sh → {failed, applocker_unavailable}, Write chaqirilmaydi
+// TestAppliedOnlyWhenReadBackFilesAndServiceRunning: yozuv o'qilmadi / fayl 0 / xizmat to'xtagan → {failed, applocker_unavailable}
+// TestJournalWrittenBeforeFirstWrite
+// TestDriftReapplied: bizning yozuv yo'qoldi → qayta yoziladi, changed == true
+// TestSteadyStateReadsAtMostEveryFiveMinutes: ikkinchi Apply 1 daqiqada → Instances chaqirilmaydi; 6 daqiqada → chaqiriladi
 // TestAppxSnapshotSurvivesSuspend: Apply, Suspend, yangi paket, Apply → yangi paket qoidalarda yo'q
-// TestRestoreClearsWithServiceRunning: NotConfigured XML xizmat ishlayotganda yoziladi, keyin RestoreService(avvalgi); snapshot o'chadi
+// TestRestoreRemovesOursAndServiceErrorIsNotFatal: RemoveOurs; RestoreService xatosi → Restore nil, log; snapshot o'chadi
 // TestRestoreWithoutJournalDoesNothing
 ```
 
 - [ ] **Step 2:** `go test ./internal/applocker` → FAIL.
-- [ ] **Step 3: Amalga oshiring**; jurnal birinchi yozuvdan **oldin** diskka tushadi. `uninstall` `Restore()` chaqiradi; yiqilsa jurnallar saqlanadi (mavjud `restoreLeftovers` naqshi). Engine: admin konsol → qoidalar qo'llanadi, natija `user_is_admin`.
-- [ ] **Step 4: Windows testi:** CI runner'da `RulesXML` natijasi `Test-AppLockerPolicy` bilan: `%TEMP%\x.exe` Everyone uchun rad, `%ProgramFiles%` ruxsat; yozish → `LocalPolicy()` → `Restore()` bo'sh holatga.
+- [ ] **Step 3: Amalga oshiring**; `uninstall` `Restore()` chaqiradi; yiqilsa jurnallar saqlanadi (mavjud `restoreLeftovers` naqshi). Engine: admin konsol → qoidalar qo'llanadi, natija `user_is_admin` (mavjud).
+- [ ] **Step 4: Windows testi** (`system_windows_test.go`, CI runner): `Collections` natijasi bitta `AppLockerPolicy`ga yig'ilib `Test-AppLockerPolicy` bilan: `%TEMP%\x.exe` Everyone uchun rad, `%ProgramFiles%` ruxsat. MDM yozish/olib tashlash CI'da sinalmaydi (Server runner isbot emas; skip dalil emas) — u laptop sinovida.
 - [ ] **Step 5:** `go test ./... && GOOS=windows GOARCH=amd64 go vet ./...` → PASS.
 - [ ] **Step 6: Commit** `feat(helper): block app installs for standard users with AppLocker`.
 
@@ -361,7 +388,7 @@ func New(sys System, journalPath, snapshotPath string) *Block // osrules.AppBloc
 
 **Files:**
 - Create: `apps/api/src/modules/policy/{suspension.controller,suspension.service}.ts`, `apps/api/test/app-block-suspension.test.ts`
-- Modify: `contracts/{policy,helper}.ts`, `db/schema.ts` (+ migratsiya `0017`), `test/support/db.ts`, `policy.module.ts`, `policy-delivery.service.ts`, `presence.service.ts`, `maintenance.worker.ts`, `device-helper.test.ts`, `policy-device.test.ts`
+- Modify: `contracts/{policy,helper}.ts`, `db/schema.ts` (+ drizzle-kit migratsiyasi, raqamini o'zi tanlaydi), `test/support/db.ts`, `policy.module.ts`, `policy-delivery.service.ts`, `presence.service.ts`, `maintenance.worker.ts`, `device-helper.test.ts`, `policy-device.test.ts`
 
 **Interfaces — Produces:**
 
