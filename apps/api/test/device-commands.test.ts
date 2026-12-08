@@ -153,6 +153,7 @@ describe('device command channel', () => {
         },
         thumbnails: { intervalMs: 1000, maxWidth: 480 },
         helpRequest: null,
+        show: false,
       },
       policy: { baseline: { org: 0, site: 0 }, lesson: null },
     });

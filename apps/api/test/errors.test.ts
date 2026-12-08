@@ -116,6 +116,7 @@ describe('loadConfig', () => {
       extensionIds: { chrome: null, edge: null },
       software: null,
       files: null,
+      media: null,
     });
   });
 

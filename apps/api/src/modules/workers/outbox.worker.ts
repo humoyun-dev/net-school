@@ -5,6 +5,7 @@ import { DB, type Db } from '../../db/client.ts';
 import { outbox } from '../../db/schema.ts';
 import { Outbox, type OutboxPayload } from '../events/event-log.ts';
 import { DEVICE_NOTIFIER, type Notifier, ROOM_NOTIFIER } from '../events/notifier.ts';
+import { MediaService } from '../media/media.service.ts';
 import { RemoteGateway } from '../remote-sessions/remote-gateway.ts';
 
 export const WORKERS_ENABLED = Symbol('WORKERS_ENABLED');
@@ -64,12 +65,17 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(ROOM_NOTIFIER) rooms: Notifier,
     @Inject(Outbox) outbox: Outbox,
     @Inject(RemoteGateway) gateway: RemoteGateway,
+    @Inject(MediaService) media: MediaService,
   ) {
     this.register('notify.devices', (p) => devices.wake(p.deviceIds ?? []));
     this.register('notify.rooms', (p) => rooms.wake(p.roomIds ?? []));
     this.register('remote.revoke', (p) => {
       if (!p.sessionId) throw new Error('remote.revoke without sessionId');
       return revokeRemoteSession(gateway, p.sessionId);
+    });
+    this.register('media.close', (p) => {
+      if (!p.lessonId) throw new Error('media.close without lessonId');
+      return media.closeRoom(p.lessonId);
     });
     outbox.onKick(() => this.kick());
   }

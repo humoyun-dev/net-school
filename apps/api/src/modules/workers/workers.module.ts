@@ -2,13 +2,14 @@ import { Module } from '@nestjs/common';
 import { AccountsModule } from '../accounts/accounts.module.ts';
 import { LessonFilesModule } from '../lesson-files/lesson-files.module.ts';
 import { LessonsModule } from '../lessons/lessons.module.ts';
+import { MediaModule } from '../media/media.module.ts';
 import { RemoteSessionsModule } from '../remote-sessions/remote-sessions.module.ts';
 import { SoftwareModule } from '../software/software.module.ts';
 import { MaintenanceWorker } from './maintenance.worker.ts';
 import { OutboxWorker } from './outbox.worker.ts';
 
 @Module({
-  imports: [LessonFilesModule, SoftwareModule, AccountsModule, LessonsModule, RemoteSessionsModule],
+  imports: [MediaModule, LessonFilesModule, SoftwareModule, AccountsModule, LessonsModule, RemoteSessionsModule],
   providers: [OutboxWorker, MaintenanceWorker],
   exports: [OutboxWorker, MaintenanceWorker],
 })

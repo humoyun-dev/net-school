@@ -23,6 +23,7 @@ import { HelpRequestsModule } from './modules/help-requests/help-requests.module
 import { IdentityModule } from './modules/identity/identity.module.ts';
 import { LessonFilesModule } from './modules/lesson-files/lesson-files.module.ts';
 import { LessonsModule } from './modules/lessons/lessons.module.ts';
+import { MediaModule } from './modules/media/media.module.ts';
 import { OrganizationModule } from './modules/organization/organization.module.ts';
 import { PolicyModule } from './modules/policy/policy.module.ts';
 import { PowerModule } from './modules/power/power.module.ts';
@@ -99,6 +100,7 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       AccountsModule,
       SoftwareModule,
       LessonFilesModule,
+      MediaModule,
       WorkersModule,
       EventsApiModule,
     ],

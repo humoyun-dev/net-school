@@ -1,0 +1,1 @@
+ALTER TABLE "lessons" ADD COLUMN "show_started_at" timestamp with time zone;

@@ -77,6 +77,8 @@ export const heartbeatLessonSchema = z.object({
   thumbnails: z.object({ intervalMs: z.int().positive(), maxWidth: z.int().min(160).max(480) }).nullable(),
   // Qurilmaning ochiq yordam so'rovi (Task 2 to'ldiradi).
   helpRequest: z.object({ id: z.uuid(), raisedAt: timestamp }).nullable(),
+  // P2a: o'qituvchi ekranini uzatyapti — qurilma `/device/show`dan tomosha tokenini oladi.
+  show: z.boolean().optional(),
 });
 export type HeartbeatLesson = z.infer<typeof heartbeatLessonSchema>;
 export const heartbeatResponseSchema = z.object({

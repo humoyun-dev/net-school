@@ -40,15 +40,24 @@ export class PresenceService {
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
   async #activeLock(
     deviceId: string,
-  ): Promise<(Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction'> & { lessonId: string }) | null> {
+  ): Promise<
+    | (Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction'> & { lessonId: string; show: boolean })
+    | null
+  > {
     const [joined] = await this.db
-      .select({ lessonId: lessonDevices.lessonId, locked: lessonDevices.overlayLocked, seq: lessonDevices.overlaySeq })
+      .select({
+        lessonId: lessonDevices.lessonId,
+        locked: lessonDevices.overlayLocked,
+        seq: lessonDevices.overlaySeq,
+        showStartedAt: lessons.showStartedAt,
+      })
       .from(lessonDevices)
       .innerJoin(lessons, eq(lessons.id, lessonDevices.lessonId))
       .where(and(eq(lessonDevices.deviceId, deviceId), isNull(lessonDevices.releasedAt), eq(lessons.status, 'active')));
     if (!joined) return null;
     return {
       lessonId: joined.lessonId,
+      show: joined.showStartedAt !== null,
       locked: joined.locked,
       sequence: joined.seq === null ? null : String(joined.seq),
       // Qurilma lease'ni monoton taymer bilan hisoblaydi; absolyut vaqt faqat ma'lumot uchun (spec §10).
@@ -98,6 +107,7 @@ export class PresenceService {
             },
             thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH },
             helpRequest: await this.help.openOfDevice(this.db, joined.lessonId, device.id),
+            show: joined.show,
           }
         : null,
       policy: await this.policy.hintOf(device, joined?.lessonId ?? null),

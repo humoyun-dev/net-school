@@ -62,6 +62,8 @@ export async function startTestApp(
     extensionIds?: { chrome: string | null; edge: string | null };
     // P2g: paketlar katalogi; berilmasa katalog o'chiq.
     software?: { dir: string; maxBytes: number };
+    // P2a: media server (LiveKit); berilmasa o'chiq.
+    media?: { url: string; apiKey: string; apiSecret: string };
     // P2b: dars fayllari; berilmasa o'chiq.
     files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number };
     // Gateway public origin'i (CSP frame-src); remote berilmasa ham config'ga yoziladi.
@@ -94,6 +96,7 @@ export async function startTestApp(
       extensionIds: opts.extensionIds ?? { chrome: null, edge: null },
       software: opts.software ?? null,
       files: opts.files ?? null,
+      media: opts.media ?? null,
     },
     {
       db: db.db,

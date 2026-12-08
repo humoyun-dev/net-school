@@ -22,6 +22,8 @@ export interface ApiConfig {
   software?: { dir: string; maxBytes: number } | null;
   // P2b: dars fayllari (FILES_DIR); null — o'chiq.
   files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
+  // P2a: media server (LiveKit) — ichki HTTP manzili va API kaliti; null — o'qituvchi ekranini uzatish o'chiq.
+  media?: { url: string; apiKey: string; apiSecret: string } | null;
 }
 
 export interface GatewayConfig {
@@ -127,6 +129,16 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     retentionDays: number('FILES_RETENTION_DAYS', 30, 3650),
   };
 
+  const mediaUrl = read(env, 'LIVEKIT_URL') || null;
+  let media: { url: string; apiKey: string; apiSecret: string } | null = null;
+  if (mediaUrl) {
+    // Ichki tarmoq manzili (compose ichida); brauzerlar hub'ning o'z TLS'i orqali ulanadi.
+    if (!/^http:\/\/[^/]+$/.test(mediaUrl)) problems.push('LIVEKIT_URL must be an internal http://host:port address');
+    const apiSecret = need('LIVEKIT_API_SECRET');
+    if (apiSecret && apiSecret.length < 32) problems.push('LIVEKIT_API_SECRET must be at least 32 characters');
+    media = { url: mediaUrl, apiKey: need('LIVEKIT_API_KEY'), apiSecret };
+  }
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -142,6 +154,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     extensionIds,
     software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1) } : null,
     files: filesDir ? { dir: filesDir, ...fileLimits } : null,
+    media,
   };
 }
 

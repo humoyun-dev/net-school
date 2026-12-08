@@ -320,6 +320,8 @@ export const lessons = pgTable(
     endedAt: timestamp('ended_at', { withTimezone: true }),
     endReason: text('end_reason'),
     endedBy: uuid('ended_by'),
+    // P2a: o'qituvchi ekranini uzatayotgan bo'lsa boshlangan vaqt.
+    showStartedAt: timestamp('show_started_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({
