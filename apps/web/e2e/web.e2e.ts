@@ -222,7 +222,9 @@ describe('web panel in a headless browser', () => {
   test('an org admin uploads a package and deploys it to a site', async () => {
     await signIn('admin1', '/software');
     const msi = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(5000, 1)]);
-    await page.getByLabel('Paket fayli (.msi yoki .nsu)').setInputFiles({ name: 'tool.msi', mimeType: 'application/x-msi', buffer: msi });
+    await page
+      .getByLabel('Paket fayli (.msi yoki .nsu)')
+      .setInputFiles({ name: 'tool.msi', mimeType: 'application/x-msi', buffer: msi });
     await page.getByLabel('Nomi').fill('Tool');
     await page.getByLabel('Versiya').fill('1.0');
     await page.getByRole('button', { name: 'Katalogga yuklash' }).click();
