@@ -323,6 +323,8 @@ export const lessons = pgTable(
     // P2a: joriy ko'rsatuv (media xonasi nomi) va o'qituvchi panelidan oxirgi yangilanish. Yangilanmasa eskiradi.
     showId: uuid('show_id'),
     showSeenAt: timestamp('show_seen_at', { withTimezone: true }),
+    // Taqdim etuvchi o'quvchi kompyuteri; null — o'qituvchi ekrani.
+    showDeviceId: uuid('show_device_id'),
   },
   (t) => [
     foreignKey({

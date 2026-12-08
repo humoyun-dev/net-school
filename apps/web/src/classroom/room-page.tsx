@@ -1,7 +1,8 @@
-import { lessonSchema } from '@netschool/contracts';
-import { ChevronLeft, Clock, Monitor, Play } from 'lucide-react';
+import { lessonSchema, mediaInfoSchema } from '@netschool/contracts';
+import { ChevronLeft, Clock, Monitor, Play, ScreenShare } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
+import { useLoad } from '../admin/common.tsx';
 import { useApi } from '../api/api-context.tsx';
 import { useIntent } from '../api/intent.ts';
 import { useMe } from '../auth/session.tsx';
@@ -19,6 +20,7 @@ import { LessonFilesPanel } from './lesson-files-panel.tsx';
 import { latestResultFor } from './lesson-state.ts';
 import { RestartBanner } from './restart-banner.tsx';
 import { ShowControl } from './show-control.tsx';
+import { StudentShow } from './student-show.tsx';
 import { ThumbnailFeed } from './thumbnail-feed.ts';
 import { useRoomDevices } from './use-devices.ts';
 import { useLessonEvents } from './use-events.ts';
@@ -56,6 +58,9 @@ export function RoomPage(props: {
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(45);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [presenting, setPresenting] = useState<{ id: string; hostname: string } | null>(null);
+  const [showingMine, setShowingMine] = useState(false);
+  const media = useLoad('media', (signal) => api.get('/api/v1/media', mediaInfoSchema, signal));
   const lesson = state.lesson?.status === 'active' ? state.lesson : null;
   const members = useMemo(() => new Set(lesson?.deviceIds ?? []), [lesson?.deviceIds]);
   const membersRef = useRef(members);
@@ -141,7 +146,9 @@ export function RoomPage(props: {
         )}
         {lesson && canCommand && <CommandResults commands={[...state.commands.values()]} />}
         {lesson && canCommand && <WebPolicyControl lessonId={lesson.id} />}
-        {lesson && canCommand && <ShowControl key={lesson.id} lessonId={lesson.id} />}
+        {lesson && canCommand && !presenting && (
+          <ShowControl key={lesson.id} lessonId={lesson.id} onActive={setShowingMine} />
+        )}
         {lesson && canCommand && !confirmEnd && (
           <Button variant="secondary" onClick={() => setConfirmEnd(true)}>
             {t('lesson.end')}
@@ -235,12 +242,38 @@ export function RoomPage(props: {
                 onToggle={() => setSelected((s) => (s.includes(d.id) ? s.filter((x) => x !== d.id) : [...s, d.id]))}
                 onClearHelp={clearHelp}
                 policy={policyStatus.get(d.id) ?? null}
-                actions={lesson && canCommand ? props.renderActions?.(d.id, lesson.id, d.hostname) : null}
+                actions={
+                  lesson && canCommand ? (
+                    <>
+                      {props.renderActions?.(d.id, lesson.id, d.hostname)}
+                      {media.data?.enabled && !showingMine && !presenting && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`${t('show.student.start')}: ${d.hostname}`}
+                          title={t('show.student.start')}
+                          onClick={() => setPresenting({ id: d.id, hostname: d.hostname })}
+                        >
+                          <ScreenShare />
+                        </Button>
+                      )}
+                    </>
+                  ) : null
+                }
               />
             );
           })}
         </div>
 
+        {lesson && canCommand && presenting && (
+          <StudentShow
+            key={`${lesson.id}:${presenting.id}`}
+            lessonId={lesson.id}
+            deviceId={presenting.id}
+            hostname={presenting.hostname}
+            onClose={() => setPresenting(null)}
+          />
+        )}
         <div className="flex-1" />
         <LessonFilesPanel roomId={roomId} lessonId={lesson?.id ?? null} canShare={canCommand} />
         {lesson && canCommand && (

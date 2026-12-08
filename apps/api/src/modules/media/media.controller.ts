@@ -1,7 +1,9 @@
-import { Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { startShowRequestSchema } from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';
 import { DeviceRoute } from '../../common/route-flags.ts';
+import { parseBody } from '../../common/validation.ts';
 import { authenticatedDevice, DeviceAuthGuard } from '../devices/device-auth.guard.ts';
 import { MediaService } from './media.service.ts';
 
@@ -17,8 +19,9 @@ export class MediaController {
   @Post('lessons/:lessonId/show')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  start(@Param('lessonId') lessonId: string, @Req() req: Request) {
-    return this.media.start(requestContext(req), lessonId);
+  start(@Param('lessonId') lessonId: string, @Body() body: unknown, @Req() req: Request) {
+    const { deviceId } = parseBody(startShowRequestSchema, body ?? {});
+    return this.media.start(requestContext(req), lessonId, deviceId);
   }
 
   @Post('lessons/:lessonId/show/renew')

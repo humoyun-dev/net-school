@@ -35,6 +35,7 @@ export const CONFLICT_REASONS = [
   'package_exists',
   'publishers_not_configured',
   'package_kind',
+  'not_in_lesson',
   'action_not_paused',
   'action_finished',
   'quota_exceeded',

@@ -4,10 +4,11 @@ import { connect as tlsConnect } from 'node:tls';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { auditEvents } from '../src/db/schema.ts';
+import { auditEvents, lessons } from '../src/db/schema.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { OutboxWorker } from '../src/modules/workers/outbox.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
+import { setHeartbeat } from './support/caps.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { endLesson, startLesson } from './support/lesson.ts';
 import { loginAs } from './support/login.ts';
@@ -248,5 +249,80 @@ describe('without a media server', () => {
     } finally {
       await plain.close();
     }
+  });
+});
+
+// Taqdim etuvchi o'quvchi: o'qituvchi tanlagan kompyuter faqat uzatadi, sinfdoshlar va o'qituvchi faqat ko'radi.
+// O'quvchidan hech nima so'ralmaydi (egasining 2026-12-08 qarori).
+describe('student presentation', () => {
+  let mate: { id: string; key: DeviceKey };
+  let orgId: string;
+  let siteId: string;
+  beforeEach(async () => {
+    const [lesson] = await app.db.db.select().from(lessons).where(eq(lessons.id, lessonId));
+    ({ organizationId: orgId, siteId } = lesson as { organizationId: string; siteId: string });
+    await endLesson(app, teacher, lessonId);
+    const key = makeDeviceKey();
+    mate = { id: await seedDevice(app.db.db, orgId, siteId, key.publicKey, { roomId }), key };
+    await setHeartbeat(app.db.db, pc.id, now);
+    await setHeartbeat(app.db.db, mate.id, now);
+    lessonId = (await startLesson(app, teacher, roomId)).json.id;
+  });
+
+  const present = (deviceId: string, cookie = teacher) =>
+    app.request('POST', `/api/v1/lessons/${lessonId}/show`, { cookie, body: { deviceId } });
+  const watchAs = (d: { id: string; key: DeviceKey }) => {
+    now += 1;
+    return deviceRequest(app, d.key, d.id, 'GET', '/api/v1/device/show', undefined, now);
+  };
+
+  test('the chosen computer publishes its screen only; the others and the teacher only watch', async () => {
+    const res = await present(pc.id);
+    expect(res.status).toBe(200);
+    expect(res.json.role).toBe('watch');
+    const room = roomOf(res.json.token);
+    expect(claims(res.json.token).video).toMatchObject({ canPublish: false, canSubscribe: true });
+
+    const presenter = (await watchAs(pc)).json;
+    expect(presenter.role).toBe('publish');
+    expect(claims(presenter.token).video).toMatchObject({
+      room,
+      canPublish: true,
+      canSubscribe: false,
+      canPublishData: false,
+      canPublishSources: ['screen_share'],
+    });
+    // Sinfdoshlar taqdim etuvchining qurilma id'sini ko'rmaydi.
+    expect(claims(presenter.token).sub).not.toBe(pc.id);
+    const watcher = (await watchAs(mate)).json;
+    expect(watcher.role).toBe('watch');
+    expect(claims(watcher.token).video).toMatchObject({ room, canPublish: false, canSubscribe: true });
+    const [row] = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'lesson.show_start'));
+    expect(row?.details).toEqual({ deviceId: pc.id });
+  });
+
+  test('only a computer of this lesson that is online, and only by the lesson owner', async () => {
+    const key = makeDeviceKey();
+    const outside = await seedDevice(app.db.db, orgId, siteId, key.publicKey, {});
+    expect((await present(outside)).json.error.reason).toBe('not_in_lesson');
+    expect((await present(pc.id, other)).status).toBe(403);
+    await setHeartbeat(app.db.db, pc.id, now - 600_000);
+    expect((await present(pc.id)).status).toBe(503);
+  });
+
+  test('showing the teacher screen again replaces the presenter', async () => {
+    await present(pc.id);
+    const mine = await show('POST');
+    expect(mine.json.role).toBe('publish');
+    expect((await watchAs(pc)).json.role).toBe('watch');
+  });
+
+  test('ends when the presenting computer goes away', async () => {
+    await present(pc.id);
+    now += 20_000;
+    await renew();
+    await setHeartbeat(app.db.db, pc.id, now - 100_000);
+    await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
+    expect((await watchAs(mate)).status).toBe(409);
   });
 });

@@ -32,13 +32,21 @@ const publishScreen: Publish = async (access, track, onLost) => {
 };
 
 // O'qituvchi ekranini sinfga uzatish. Hub'da media server sozlanmagan bo'lsa ko'rinmaydi.
-export function ShowControl(props: { lessonId: string; capture?: Capture; publish?: Publish }) {
+export function ShowControl(props: {
+  lessonId: string;
+  capture?: Capture;
+  publish?: Publish;
+  // O'qituvchi o'z ekranini ko'rsatayotganda o'quvchi ekranini tanlash yashiriladi (bir darsda bitta ko'rsatuv).
+  onActive?: (active: boolean) => void;
+}) {
   const api = useApi();
   const t = useT();
   const errorText = useErrorText();
   const media = useLoad('media', (signal) => api.get('/api/v1/media', mediaInfoSchema, signal));
   const [state, setState] = useState<'idle' | 'starting' | 'showing'>('idle');
   const [failed, setFailed] = useState<string | null>(null);
+  const { onActive } = props;
+  useEffect(() => onActive?.(state !== 'idle'), [state, onActive]);
   const running = useRef<(() => void) | null>(null);
   const url = `/api/v1/lessons/${props.lessonId}/show`;
   const alive = useRef(true);
