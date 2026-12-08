@@ -56,6 +56,8 @@ uchun har kompyuterda:
 `uninstall.cmd` (paket papkasidan, administrator): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
 `agent.exe` → Uninstall. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
+Dastur taqiqi (`os.blockAppInstall`) yoqilgan bo'lsa, `uninstall.cmd` AppLocker qoidalarini SYSTEM huquqida bir martalik vazifa bilan olib tashlaydi. Ishonchli yo'l: avval panelda qoidani o'chiring, receipt'ni kuting, keyin o'chiring ([ADR 0022](../adr/0022-os-restrictions.md)). Standart qilingan hisoblar o'zi admin bo'lib qaytmaydi.
+
 ## 5. Moslik
 
 Yangilash tartibi: avval hub, keyin kompyuterlar. Eski komponent bilan quyidagicha bo'ladi.
