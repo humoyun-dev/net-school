@@ -11,6 +11,7 @@ import { AuditWriter } from '../audit/audit.writer.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
 import { liveShow } from '../media/livekit.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
+import { suspensionsOf } from '../policy/suspension.service.ts';
 import { pendingSoftwareOf } from '../software/rollout.service.ts';
 import { AgentStatus } from './agent-status.ts';
 import type { AuthenticatedDevice } from './device-auth.guard.ts';
@@ -42,7 +43,10 @@ export class PresenceService {
 
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
   async #activeLock(deviceId: string): Promise<
-    | (Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction' | 'meshAgentOnline'> & {
+    | (Omit<
+        HelperLockState,
+        'baseline' | 'accountAction' | 'softwareAction' | 'appBlockSuspension' | 'meshAgentOnline'
+      > & {
         lessonId: string;
         show: string | null;
       })
@@ -80,6 +84,7 @@ export class PresenceService {
       baseline: await this.policy.baselineRevision(device.organizationId, device.siteId),
       accountAction: (await pendingAccountActionOf(this.db, device.id, this.now()))?.id ?? null,
       softwareAction: (await pendingSoftwareOf(this.db, device.id))?.id ?? null,
+      appBlockSuspension: (await suspensionsOf(this.db, [device.id], this.now())).get(device.id)?.id ?? null,
       meshAgentOnline: await this.agents.online(device.id),
     };
   }

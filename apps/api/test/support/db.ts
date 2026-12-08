@@ -15,7 +15,7 @@ export interface TestDb {
 }
 
 const TABLES =
-  'lesson_files, software_action_targets, software_actions, software_packages, account_action_targets, account_actions, policy_receipts, policy_assignments, policy_versions, power_action_targets, power_actions, power_schedules, idempotency_keys, outbox, events, command_receipts, command_targets, commands, control_leases, remote_sessions, help_requests, lesson_devices, lessons, ' +
+  'lesson_files, app_block_suspension_devices, app_block_suspensions, software_action_targets, software_actions, software_packages, account_action_targets, account_actions, policy_receipts, policy_assignments, policy_versions, power_action_targets, power_actions, power_schedules, idempotency_keys, outbox, events, command_receipts, command_targets, commands, control_leases, remote_sessions, help_requests, lesson_devices, lessons, ' +
   'device_capabilities, mesh_bindings, devices, enrollments, audit_events, auth_sessions, room_memberships, role_assignments, rooms, users, sites, organizations';
 
 // TEST_DATABASE_URL bo'lsa (CI) real PostgreSQL'da yangi database, aks holda in-process PGlite.

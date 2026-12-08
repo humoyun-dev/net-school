@@ -931,6 +931,67 @@ export const accountActionTargets = pgTable(
   ],
 );
 
+// P2h (dizayn §5.5): dastur taqiqini vaqtincha olib turish. Qurilmalar yaratilganda materializatsiya qilinadi.
+// expiry_audited_at — tugash auditi bir marta yozilishi uchun (worker shartli update bilan egallaydi).
+export const appBlockSuspensions = pgTable(
+  'app_block_suspensions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    scope: jsonb('scope').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledBy: uuid('cancelled_by'),
+    expiryAuditedAt: timestamp('expiry_audited_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'app_block_suspensions_site_fk',
+      columns: [t.organizationId, t.siteId],
+      foreignColumns: [sites.organizationId, sites.id],
+    }),
+    foreignKey({
+      name: 'app_block_suspensions_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    unique('app_block_suspensions_site_id').on(t.siteId, t.id),
+    index('app_block_suspensions_site_ends').on(t.siteId, t.endsAt.desc()),
+    // Worker har soniyada tugaganlarni qidiradi.
+    index('app_block_suspensions_unaudited')
+      .on(t.endsAt)
+      .where(sql`${t.cancelledAt} is null and ${t.expiryAuditedAt} is null`),
+  ],
+);
+
+export const appBlockSuspensionDevices = pgTable(
+  'app_block_suspension_devices',
+  {
+    suspensionId: uuid('suspension_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'app_block_suspension_devices_pk', columns: [t.suspensionId, t.deviceId] }),
+    foreignKey({
+      name: 'app_block_suspension_devices_suspension_fk',
+      columns: [t.siteId, t.suspensionId],
+      foreignColumns: [appBlockSuspensions.siteId, appBlockSuspensions.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'app_block_suspension_devices_device_fk',
+      columns: [t.siteId, t.deviceId],
+      foreignColumns: [devices.siteId, devices.id],
+    }),
+    // helper lock-state har so'rovda qurilma bo'yicha qidiradi.
+    index('app_block_suspension_devices_device').on(t.deviceId),
+  ],
+);
+
 // P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.msi`; yozuv o'zgarmas, faqat olib tashlanadi.
 export const softwarePackages = pgTable(
   'software_packages',

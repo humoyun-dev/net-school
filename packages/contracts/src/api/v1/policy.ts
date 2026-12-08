@@ -125,6 +125,8 @@ export const extensionIdSchema = z.string().regex(/^[a-p]{32}$/);
 export const helperPolicySchema = z.object({
   baseline: deviceBaselineSchema,
   extensions: z.object({ chrome: extensionIdSchema.nullable(), edge: extensionIdSchema.nullable() }),
+  // P2h (dizayn §5.5): dastur taqiqini vaqtincha olib turish lease'i; helper uni monoton taymer bilan sanaydi.
+  appBlockSuspension: z.object({ id: z.uuid(), remainingSeconds: z.int().min(1).max(43200) }).nullable(),
 });
 export type HelperPolicy = z.infer<typeof helperPolicySchema>;
 
@@ -177,7 +179,36 @@ export const policyStatusSchema = z.object({
       lesson: z
         .object({ desired: lessonRevisionSchema, companion: receiptViewSchema.nullable(), status: layerStatusSchema })
         .nullable(),
+      // Dastur taqiqi vaqtincha olib turilgan bo'lsa — tugash vaqti.
+      suspendedUntil: timestamp.nullable(),
     }),
   ),
 });
 export type PolicyStatus = z.infer<typeof policyStatusSchema>;
+
+// P2h (dizayn §5.5): ko'lam faqat xonalar yoki aniq qurilmalar (bino/tashkilot butun taqiqni o'zgartirish bilan hal qilinadi).
+export const appBlockSuspensionScopeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('rooms'), roomIds: z.array(z.uuid()).min(1).max(200) }),
+  z.strictObject({ kind: z.literal('devices'), deviceIds: z.array(z.uuid()).min(1).max(500) }),
+]);
+export type AppBlockSuspensionScope = z.infer<typeof appBlockSuspensionScopeSchema>;
+
+export const createAppBlockSuspensionSchema = z.strictObject({
+  scope: appBlockSuspensionScopeSchema,
+  minutes: z.int().min(1).max(720),
+  // Ko'p qurilmali amal: admin ko'rgan son (409 confirmation_required).
+  confirmDeviceCount: z.int().min(0).optional(),
+});
+export type CreateAppBlockSuspension = z.infer<typeof createAppBlockSuspensionSchema>;
+
+export const appBlockSuspensionSchema = z.object({
+  id: z.uuid(),
+  siteId: z.uuid(),
+  scope: appBlockSuspensionScopeSchema,
+  createdBy: z.uuid(),
+  createdAt: timestamp,
+  endsAt: timestamp,
+  cancelledAt: timestamp.nullable(),
+  deviceCount: z.int().min(0),
+});
+export type AppBlockSuspension = z.infer<typeof appBlockSuspensionSchema>;

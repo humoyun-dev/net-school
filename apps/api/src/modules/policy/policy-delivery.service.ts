@@ -26,6 +26,7 @@ import { DB, type Db } from '../../db/client.ts';
 import { devices, lessonDevices, lessons, policyAssignments, policyReceipts, rooms } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { PolicyService } from './policy.service.ts';
+import { remainingSeconds, suspensionsOf } from './suspension.service.ts';
 
 // Qurilma (Companion/Helper) identifikatsiyasi — imzo guard'idan; hech qachon so'rov maydonidan emas.
 export interface PolicyDevice {
@@ -106,7 +107,15 @@ export class PolicyDeliveryService {
 
   async helperPolicy(device: PolicyDevice): Promise<HelperPolicy> {
     const baseline = await this.policies.effectiveBaseline(device.organizationId, device.siteId);
-    return { baseline, extensions: this.config.extensionIds ?? { chrome: null, edge: null } };
+    const now = this.now();
+    const suspension = (await suspensionsOf(this.db, [device.id], now)).get(device.id);
+    return {
+      baseline,
+      extensions: this.config.extensionIds ?? { chrome: null, edge: null },
+      appBlockSuspension: suspension
+        ? { id: suspension.id, remainingSeconds: remainingSeconds(suspension.endsAt, now) }
+        : null,
+    };
   }
 
   // Receipt saqlanadi (xabar beruvchi bo'yicha alohida); eski versiya natijasi yangisini bosmaydi.
@@ -184,6 +193,7 @@ export class PolicyDeliveryService {
     const ids = rows.map((r) => r.id);
     const receipts = await this.db.select().from(policyReceipts).where(inArray(policyReceipts.deviceId, ids));
     const lessonsOf = await this.#activeLessonsOf(ids);
+    const suspended = await suspensionsOf(this.db, ids, this.now());
     const layers = new Map<string, Awaited<ReturnType<PolicyService['lessonLayerOf']>>>();
     for (const lessonId of new Set(lessonsOf.values())) {
       layers.set(lessonId, await this.policies.lessonLayerOf(actor.organizationId, target.siteId, lessonId));
@@ -229,6 +239,7 @@ export class PolicyDeliveryService {
                   ),
                 }
               : null,
+          suspendedUntil: suspended.get(d.id)?.endsAt.toISOString() ?? null,
         };
       }),
     };

@@ -153,6 +153,7 @@ describe('helper lock state', () => {
       baseline: { org: 0, site: 0 },
       accountAction: null,
       softwareAction: null,
+      appBlockSuspension: null,
       meshAgentOnline: null,
     });
   });
@@ -166,6 +167,7 @@ describe('helper lock state', () => {
       baseline: { org: 0, site: 0 },
       accountAction: null,
       softwareAction: null,
+      appBlockSuspension: null,
       meshAgentOnline: null,
     });
     const lock = (await issueCommand(app, teacher, lessonId, { type: 'overlay.lock', payload: {} })).json;
@@ -179,6 +181,7 @@ describe('helper lock state', () => {
       baseline: { org: 0, site: 0 },
       accountAction: null,
       softwareAction: null,
+      appBlockSuspension: null,
       meshAgentOnline: null,
     });
     // Heartbeat bilan bir manba: overlay holati mos.
@@ -192,6 +195,7 @@ describe('helper lock state', () => {
       baseline: { org: 0, site: 0 },
       accountAction: null,
       softwareAction: null,
+      appBlockSuspension: null,
       meshAgentOnline: null,
     });
   });

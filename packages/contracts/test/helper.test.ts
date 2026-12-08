@@ -21,6 +21,7 @@ describe('helper contracts', () => {
         baseline: { org: 0, site: 0 },
         accountAction: null,
         softwareAction: null,
+        appBlockSuspension: null,
         meshAgentOnline: null,
       }).success,
     ).toBe(true);
@@ -32,6 +33,7 @@ describe('helper contracts', () => {
         baseline: { org: 0, site: 0 },
         accountAction: '6f1c2f0e-8d5b-4c53-9a53-2b8f3b1a7c11',
         softwareAction: null,
+        appBlockSuspension: null,
         meshAgentOnline: null,
       }).success,
     ).toBe(true);
@@ -43,6 +45,7 @@ describe('helper contracts', () => {
         baseline: { org: 0, site: 0 },
         accountAction: null,
         softwareAction: null,
+        appBlockSuspension: null,
         meshAgentOnline: null,
       }).success,
     ).toBe(false);
@@ -54,9 +57,25 @@ describe('helper contracts', () => {
         baseline: { org: 0, site: 0 },
         accountAction: null,
         softwareAction: null,
+        appBlockSuspension: null,
         meshAgentOnline: null,
       }).success,
     ).toBe(false);
+    // P2h: istisno ishorasi uuid yoki null.
+    const full = {
+      locked: false,
+      sequence: null,
+      leaseSeconds: 120,
+      baseline: { org: 0, site: 0 },
+      accountAction: null,
+      softwareAction: null,
+      meshAgentOnline: null,
+    };
+    expect(
+      helperLockStateSchema.safeParse({ ...full, appBlockSuspension: '6f1c2f0e-8d5b-4c53-9a53-2b8f3b1a7c11' }).success,
+    ).toBe(true);
+    expect(helperLockStateSchema.safeParse({ ...full, appBlockSuspension: 'x' }).success).toBe(false);
+    expect(helperLockStateSchema.safeParse(full).success).toBe(false);
     // Revision va hisob amali ishorasi majburiy.
     const idle = { locked: false, sequence: null, leaseSeconds: 120 };
     expect(helperLockStateSchema.safeParse({ ...idle, accountAction: null }).success).toBe(false);

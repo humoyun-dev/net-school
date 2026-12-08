@@ -15,6 +15,8 @@ export const helperLockStateSchema = z.object({
   accountAction: z.uuid().nullable(),
   // P2g: kutilayotgan dastur amali; bo'lsa helper `/device/helper/software-action`ni oladi.
   softwareAction: z.uuid().nullable(),
+  // P2h: faol dastur taqiqi istisnosi; o'zgarsa helper `/device/helper/policy`ni oladi.
+  appBlockSuspension: z.uuid().nullable(),
   // MeshAgent MeshCentral'ga ulanganmi; null — hub bilmaydi. Uzoq `false` bo'lsa helper xizmatni qayta ishga tushiradi.
   meshAgentOnline: z.boolean().nullable(),
 });

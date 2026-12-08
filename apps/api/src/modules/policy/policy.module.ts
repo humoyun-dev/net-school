@@ -4,10 +4,18 @@ import { DevicePolicyController, HelperPolicyController, PolicyStatusController 
 import { PolicyController } from './policy.controller.ts';
 import { PolicyService } from './policy.service.ts';
 import { PolicyDeliveryService } from './policy-delivery.service.ts';
+import { SuspensionController } from './suspension.controller.ts';
+import { SuspensionService } from './suspension.service.ts';
 
 @Module({
-  controllers: [PolicyController, DevicePolicyController, HelperPolicyController, PolicyStatusController],
-  providers: [Access, PolicyService, PolicyDeliveryService],
-  exports: [PolicyService, PolicyDeliveryService],
+  controllers: [
+    PolicyController,
+    SuspensionController,
+    DevicePolicyController,
+    HelperPolicyController,
+    PolicyStatusController,
+  ],
+  providers: [Access, PolicyService, PolicyDeliveryService, SuspensionService],
+  exports: [PolicyService, PolicyDeliveryService, SuspensionService],
 })
 export class PolicyModule {}
