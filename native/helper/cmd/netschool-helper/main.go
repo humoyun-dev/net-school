@@ -18,16 +18,17 @@ import (
 // command — bitta subbuyruq. args subbuyruq nomidan keyingi argumentlar.
 type command func(args []string, stdout, stderr io.Writer) int
 
-// commands — subbuyruqlar jadvali. run (xizmat), guard, install, uninstall, helper-key va set-hub faqat Windows'da ishlaydi
-// (*_windows.go), boshqa OS'da xato bilan chiqadi (*_other.go).
+// commands — subbuyruqlar jadvali. run (xizmat), guard, install, uninstall, applocker-restore, helper-key va set-hub
+// faqat Windows'da ishlaydi (*_windows.go), boshqa OS'da xato bilan chiqadi (*_other.go).
 var commands = map[string]command{
-	"guard":      runGuard,
-	"helper-key": runHelperKey,
-	"install":    runInstall,
-	"run":        runService,
-	"set-hub":    runSetHub,
-	"uninstall":  runUninstall,
-	"version":    runVersion,
+	"applocker-restore": runAppLockerRestore,
+	"guard":             runGuard,
+	"helper-key":        runHelperKey,
+	"install":           runInstall,
+	"run":               runService,
+	"set-hub":           runSetHub,
+	"uninstall":         runUninstall,
+	"version":           runVersion,
 }
 
 func main() {

@@ -56,7 +56,7 @@ func TestParseInstallArgs(t *testing.T) {
 }
 
 func TestInstallAndUninstallUsageExits2(t *testing.T) {
-	for _, args := range [][]string{{"install"}, {"install", "--bogus"}, {"uninstall", "extra"}} {
+	for _, args := range [][]string{{"install"}, {"install", "--bogus"}, {"uninstall", "extra"}, {"applocker-restore", "x"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Fatalf("%q: exit code = %d, want 2 (stderr %q)", args, code, stderr.String())

@@ -276,6 +276,29 @@ func (b *Block) Restore() error {
 	return removeFile(b.journalPath)
 }
 
+// RestoreVia uninstall uchun: u administrator sifatida ishlaydi, MDM bridge esa faqat SYSTEM'ga. Yozilgan qoidalar
+// bo'lsa ularni asSystem (SYSTEM vazifasidagi `applocker-restore`, ya'ni shu Restore) olib tashlaydi va natija
+// jurnaldan qayta o'qiladi; xato, vaqt tugashi yoki jurnalda hali yozilgan bo'lsa — xato, jurnal qoladi. Keyin
+// Restore bridge'ga endi tegmaydi: paketlar ro'yxati, AppIDSvc start turi va jurnal.
+func (b *Block) RestoreVia(asSystem func() error) error {
+	j, err := b.load()
+	if err != nil || j == nil {
+		return err
+	}
+	if len(j.Written) > 0 {
+		if err := asSystem(); err != nil {
+			return err
+		}
+		if j, err = b.load(); err != nil {
+			return err
+		}
+		if j != nil && len(j.Written) > 0 {
+			return errors.New("SYSTEM vazifasidan keyin ham jurnalda yozilgan AppLocker qoidalari bor")
+		}
+	}
+	return b.Restore()
+}
+
 // remove qoidalarimizni olib tashlaydi va tekshiradi, keyin jurnalda Written bo'shatiladi.
 func (b *Block) remove(j *journal) error {
 	b.last = nil

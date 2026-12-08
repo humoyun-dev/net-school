@@ -22,8 +22,6 @@ import (
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
-	"github.com/humoyun-dev/net-school/native/helper/internal/applocker"
 	"github.com/humoyun-dev/net-school/native/helper/internal/cad"
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
@@ -480,8 +478,8 @@ func removeRunValue() error {
 // Uninstall xizmatni to'xtatadi va o'chiradi. Xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi; jurnal
 // qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa yoki xizmat
 // to'xtamasa helper ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat
-// bilan qolmasin. AppLocker qoidalari (`os.blockAppInstall`) jurnal bo'yicha olib tashlanadi; AppIDSvc start
-// turini qaytarish best effort.
+// bilan qolmasin. AppLocker qoidalari (`os.blockAppInstall`) jurnal bo'yicha SYSTEM vazifasi orqali olib
+// tashlanadi; AppIDSvc start turini qaytarish best effort.
 // O'tkazilgan hisoblar qaytarilmaydi: ularning jurnali qoladi (purgeHelperData).
 // Companion enrollment'i (`%ProgramData%\NetSchool\companion`) tegilmaydi. Paket katalogidan ishga tushiriladi.
 func Uninstall(out io.Writer) error {
@@ -520,14 +518,15 @@ func Uninstall(out io.Writer) error {
 		return fmt.Errorf("xizmat ochilmadi: %w", err)
 	}
 
-	say := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
-	apps := applocker.New(applocker.NewSystem(accounts.NewSystem().Host, p.HelperData), p.AppLockerJournal,
-		p.AppxSnapshot, time.Now)
-	apps.Log = func(format string, args ...any) { say("ogohlantirish: "+format, args...) }
 	// Xizmatdan farqli, uninstall kirmagan foydalanuvchilarning hive'ini ham yuklaydi: keyin ularni ochadigan yo'q.
+	// AppLocker qoidalarini (MDM bridge faqat SYSTEM'ga) helper fayllari o'chirilishidan oldin SYSTEM vazifasi olib
+	// tashlaydi.
 	restoreErr := restoreLeftovers(p, out, func() error {
-		return osrules.UnlockForUninstall(policy.NewRegistry(), p.HelperData, userHives{}, say)
-	}, apps.Restore)
+		return osrules.UnlockForUninstall(policy.NewRegistry(), p.HelperData, userHives{},
+			func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) })
+	}, func() error {
+		return newAppBlock(p, out).RestoreVia(func() error { return restoreAppLockerAsSystem(p, out) })
+	})
 	if restoreErr != nil {
 		errs = append(errs, restoreErr)
 	}

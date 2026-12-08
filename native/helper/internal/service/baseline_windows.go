@@ -18,14 +18,15 @@ import (
 
 // newBaselineAgent P2c bazaviy siyosat agentini Windows portlari bilan yig'adi: hub (helper kaliti), helper
 // katalogidagi kesh va OS holati (Step faqat katalog tekshirilgach chaqiriladi), HKLM brauzer siyosatlari, host
-// manifest'i va OS cheklovlari (konsol foydalanuvchisi worker'da aniqlanadi; AppLocker MDM bridge orqali).
+// manifest'i va OS cheklovlari (konsol foydalanuvchisi worker'da aniqlanadi; AppLocker MDM bridge orqali, o'z
+// goroutine'ida).
 func newBaselineAgent(p paths, h PolicyHub, system accounts.System, worker *Worker, warn func(string, ...any)) *PolicyAgent {
 	reg := browser.NewRegistry()
 	apps := applocker.New(applocker.NewSystem(system.Host, p.helperData), p.appLockerJournal, p.appxSnapshot, time.Now)
 	apps.Log = warn
 	engine := osrules.NewEngine(osrules.Deps{
 		Wallpaper: osrules.NewWallpaper(policy.NewRegistry(), p.helperData),
-		AppBlock:  apps,
+		AppBlock:  applocker.NewAsync(apps),
 		LoadState: func() ([]byte, error) { return readOptional(p.osState) },
 		SaveState: func(raw []byte) error { return writeReplace(p.osState, raw) },
 		Log:       warn,

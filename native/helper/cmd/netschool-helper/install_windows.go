@@ -51,6 +51,20 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 	return install.ExitOK
 }
 
+// runAppLockerRestore `applocker-restore`: uninstall'ning bir martalik SYSTEM vazifasi chaqiradi (MDM bridge faqat
+// SYSTEM'ga ishlaydi). Faqat AppLocker qoidalarini jurnal bo'yicha qaytaradi; tashqaridan argument olmaydi.
+func runAppLockerRestore(args []string, _, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "usage: netschool-helper applocker-restore")
+		return install.ExitUsage
+	}
+	if err := install.RestoreAppLocker(); err != nil {
+		fmt.Fprintf(stderr, "applocker-restore: %v\n", err)
+		return install.ExitFailed
+	}
+	return install.ExitOK
+}
+
 // runHelperKey `helper-key --token-stdin [--rotate]`: enroll (elevated) claim'dan oldin chaqiradi va tokenni
 // stdin'ga yozadi. stdout'ga faqat JSON {helperPublicKey, helperProof}; token chiqarilmaydi.
 func runHelperKey(args []string, stdout, stderr io.Writer) int {

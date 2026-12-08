@@ -1,0 +1,171 @@
+package applocker
+
+import (
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+)
+
+// gatedSystem birinchi Build'da entered'ni yopadi va gate yopilguncha kutadi: ish "yo'lda" turadi.
+type gatedSystem struct {
+	*fakeSystem
+	gate, entered chan struct{}
+	once          sync.Once
+}
+
+func (g *gatedSystem) Build() (int, error) {
+	g.once.Do(func() { close(g.entered) })
+	<-g.gate
+	return g.fakeSystem.Build()
+}
+
+func gated(w *world) *gatedSystem {
+	return &gatedSystem{fakeSystem: w.sys, gate: make(chan struct{}), entered: make(chan struct{})}
+}
+
+// newAsync sys ustidagi Async; test oxirida fon ishi tugashi kutiladi.
+func newAsync(t *testing.T, w *world, sys System) *Async {
+	t.Helper()
+	a := NewAsync(New(sys, w.journal(), w.snapshot(), func() time.Time { return w.now }))
+	t.Cleanup(func() { waitIdle(t, a) })
+	return a
+}
+
+// waitIdle fon ishi (navbatdagisi bilan) tugashini kutadi; mu orqali uning yozganlari testga ko'rinadi.
+func waitIdle(t *testing.T, a *Async) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		a.mu.Lock()
+		running := a.running
+		a.mu.Unlock()
+		if !running {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("fon ishi tugamadi")
+		}
+	}
+}
+
+func TestAsyncApplyReturnsWhileWorkInFlight(t *testing.T) {
+	w := newWorld(t)
+	g := gated(w)
+	a := newAsync(t, w, g)
+	// Birinchi qo'llash hali tekshirilmagan: applied emas.
+	if got, changed := a.Apply(); got != unavailable || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+	<-g.entered
+	for range 3 {
+		if got, _ := a.Apply(); got != unavailable {
+			t.Fatalf("ish yo'lda: %+v", got)
+		}
+	}
+	if w.sys.calls != nil {
+		t.Fatalf("ish yo'ldaligida System chaqirildi: %v", w.sys.calls)
+	}
+	close(g.gate)
+	waitIdle(t, a)
+	if got, changed := a.Apply(); got != applied || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+}
+
+func TestAsyncResultAndDriftAppearOnLaterCall(t *testing.T) {
+	w := newWorld(t)
+	a := newAsync(t, w, w.sys)
+	a.Apply()
+	waitIdle(t, a)
+	if got, changed := a.Apply(); got != applied || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+	waitIdle(t, a)
+	w.sys.inst = slices.DeleteFunc(w.sys.inst, func(in Instance) bool { return in.InstanceID == "EXE" })
+	w.now = w.now.Add(6 * time.Minute)
+	// Drift tuzatilishi fonda: hozircha oxirgi tekshirilgan holat.
+	if got, changed := a.Apply(); got != applied || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+	waitIdle(t, a)
+	if got, changed := a.Apply(); got != applied || !changed {
+		t.Fatalf("drift keyingi chaqiruvda ko'rinmadi: %+v %v", got, changed)
+	}
+	waitIdle(t, a)
+	if got, changed := a.Apply(); got != applied || changed {
+		t.Fatalf("drift ikki marta berildi: %+v %v", got, changed)
+	}
+}
+
+func TestAsyncSuspendRestoreDuringApplyDoNotRace(t *testing.T) {
+	w := newWorld(t)
+	g := gated(w)
+	a := newAsync(t, w, g)
+	a.Apply()
+	<-g.entered
+	if err := a.Suspend(); err != nil || w.sys.calls != nil {
+		t.Fatalf("%v %v", err, w.sys.calls)
+	}
+	close(g.gate)
+	waitIdle(t, a)
+	// Yo'ldagi Apply tugagach Suspend bajarildi; uning `applied`i olib turishdan keyin berilmaydi.
+	if _, ok := w.sys.ours("EXE"); ok || !slices.Contains(w.sys.calls, "remove") {
+		t.Fatalf("Suspend bajarilmadi: %v", w.sys.calls)
+	}
+	if got, _ := a.Apply(); got != unavailable {
+		t.Fatalf("olib turishdan keyin eski natija: %+v", got)
+	}
+	waitIdle(t, a)
+	if got, changed := a.Apply(); got != applied || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+
+	w = newWorld(t)
+	g = gated(w)
+	a = newAsync(t, w, g)
+	a.Apply()
+	<-g.entered
+	if err := a.Restore(); err != nil || w.sys.calls != nil {
+		t.Fatalf("%v %v", err, w.sys.calls)
+	}
+	close(g.gate)
+	waitIdle(t, a)
+	if len(w.sys.inst) != 0 || exists(w.journal()) {
+		t.Fatalf("Restore bajarilmadi: inst=%v calls=%v", w.sys.inst, w.sys.calls)
+	}
+}
+
+func TestAsyncSuspendErrorSurfacesLater(t *testing.T) {
+	w := newWorld(t)
+	a := newAsync(t, w, w.sys)
+	a.Apply()
+	waitIdle(t, a)
+	w.sys.removeErr = errors.New("kirish rad etildi")
+	if err := a.Suspend(); err != nil {
+		t.Fatalf("birinchi chaqiruv kutmasligi kerak: %v", err)
+	}
+	waitIdle(t, a)
+	if err := a.Suspend(); err == nil {
+		t.Fatal("fon Suspend xatosi keyingi chaqiruvda ko'rinmadi")
+	}
+}
+
+// Olib turishdan oldingi `applied` qaytishda berilmaydi: qoidalar qayta yozilib tekshirilguncha natija yo'q.
+func TestAsyncNoStaleAppliedAfterSuspend(t *testing.T) {
+	w := newWorld(t)
+	a := newAsync(t, w, w.sys)
+	a.Apply()
+	waitIdle(t, a)
+	if got, _ := a.Apply(); got != applied {
+		t.Fatalf("%+v", got)
+	}
+	waitIdle(t, a)
+	if err := a.Suspend(); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, a)
+	if got, _ := a.Apply(); got != unavailable {
+		t.Fatalf("olib turishdan oldingi natija berildi: %+v", got)
+	}
+}

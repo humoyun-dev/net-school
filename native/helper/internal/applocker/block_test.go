@@ -445,3 +445,55 @@ func TestRestoreWithoutJournalDoesNothing(t *testing.T) {
 		t.Fatalf("%v %v", err, w.sys.calls)
 	}
 }
+
+// Uninstall administrator sifatida: yozilgan qoidalarni faqat SYSTEM vazifasi (asSystem) olib tashlaydi, natija
+// jurnaldan qayta o'qiladi.
+func TestRestoreViaSystemTask(t *testing.T) {
+	w := newWorld(t)
+	called := false
+	if err := w.block().RestoreVia(func() error { called = true; return nil }); err != nil || called {
+		t.Fatalf("jurnalsiz: %v called=%v", err, called)
+	}
+
+	// SYSTEM vazifasi (`applocker-restore`) qoidalarni olib tashladi.
+	w = newWorld(t)
+	mustApply(t, w.block(), applied, false)
+	if err := w.block().RestoreVia(func() error { return w.block().Restore() }); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sys.inst) != 0 || exists(w.journal()) || exists(w.snapshot()) {
+		t.Fatalf("inst=%v journal=%v", w.sys.inst, exists(w.journal()))
+	}
+
+	// Vazifa yiqildi, vaqti tugadi yoki "muvaffaqiyatli", lekin jurnalda hali yozilgan: jurnal va ro'yxat qoladi.
+	for name, asSystem := range map[string]func() error{
+		"xato":            func() error { return errors.New("SYSTEM vazifasi tugamadi") },
+		"olib tashlamadi": func() error { return nil },
+	} {
+		w = newWorld(t)
+		mustApply(t, w.block(), applied, false)
+		w.sys.calls = nil
+		if err := w.block().RestoreVia(asSystem); err == nil {
+			t.Fatalf("%s: xatosiz", name)
+		}
+		if !exists(w.journal()) || !exists(w.snapshot()) || w.sys.calls != nil {
+			t.Fatalf("%s: journal=%v snapshot=%v calls=%v", name, exists(w.journal()), exists(w.snapshot()), w.sys.calls)
+		}
+	}
+
+	// Qoidalar allaqachon olib tashlangan (panelda o'chirilgan), faqat xizmat qaytmagan: vazifa kerak emas.
+	w = newWorld(t)
+	b := w.block()
+	mustApply(t, b, applied, false)
+	w.sys.restoreErr = errors.New("rad etildi")
+	if err := b.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	w.sys.restoreErr, w.sys.calls, called = nil, nil, false
+	if err := w.block().RestoreVia(func() error { called = true; return nil }); err != nil || called {
+		t.Fatalf("%v called=%v", err, called)
+	}
+	if !slices.Equal(w.sys.calls, []string{"restore-service 3"}) || exists(w.journal()) {
+		t.Fatalf("calls=%v journal=%v", w.sys.calls, exists(w.journal()))
+	}
+}
