@@ -16,7 +16,7 @@ const HelperExe = "netschool-helper.exe"
 //   - `%ProgramFiles%\NetSchool\{helper,companion}` — o'rnatilgan dasturlar (faqat SYSTEM/Administrators yozadi);
 //   - `%ProgramData%\NetSchool\helper\` — helper ma'lumoti (faqat SYSTEM/Administrators, o'qish ham): device.json,
 //     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json, baseline.json, os-state.json,
-//     wallpaper-<SID>.json, accounts-journal.json;
+//     wallpaper-<SID>.json, accounts-journal.json, applocker-journal.json, appx-snapshot.json;
 //   - `%ProgramData%\NetSchool\companion\` — Companion `enroll` yozadigan katalog (install undan nusxa oladi).
 type Paths struct {
 	InstallRoot, HelperDir, HelperExe, CompanionDir, CompanionExe string
@@ -27,6 +27,9 @@ type Paths struct {
 	BaselineCache, BrowserDir string
 	// P2h: OS cheklovlarining oxirgi tekshirilgan holati.
 	OSState string
+	// P2h: AppLocker jurnali (AppIDSvc avvalgi start turi, yozilgan kolleksiyalar) va birinchi qo'llashdagi paketli
+	// ilovalar ro'yxati.
+	AppLockerJournal, AppxSnapshot string
 	// P2h: o'tkazilgan hisoblar va bajarilgan hisob amallari jurnali; uninstall'dan keyin ham qoladi.
 	AccountsJournal string
 	// P2g: bajarilgan dastur amallari jurnali va vaqtinchalik yuklanmalar (faqat SYSTEM/Administrators).
@@ -70,6 +73,8 @@ func New(programFiles, programData, windowsDir string) Paths {
 		BaselineCache:    join(data, "baseline.json"),
 		BrowserDir:       join(dataRoot, "browser"),
 		OSState:          join(data, "os-state.json"),
+		AppLockerJournal: join(data, "applocker-journal.json"),
+		AppxSnapshot:     join(data, "appx-snapshot.json"),
 		AccountsJournal:  join(data, "accounts-journal.json"),
 		SoftwareJournal:  join(data, "software-journal.json"),
 		Packages:         join(data, "packages"),
