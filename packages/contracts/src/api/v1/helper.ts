@@ -46,7 +46,8 @@ export type HelperInventory = z.infer<typeof helperInventorySchema>;
 export const helperStatusSchema = z.object({
   version: z.string().min(1).max(64),
   // Helper bajara oladigan hub funksiyalari (masalan `software`); eski helper yubormaydi.
-  features: z.array(z.string().max(32)).max(20).optional(),
+  // Yaroqsiz ro'yxat butun hisobotni rad etmasin.
+  features: z.array(z.string().max(32)).max(20).optional().catch(undefined),
   hook: helperComponentSchema,
   policy: helperComponentSchema,
   processGuard: helperComponentSchema,

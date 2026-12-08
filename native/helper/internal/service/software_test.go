@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -102,5 +103,18 @@ func TestDownloadFailureIsRetriedThenReported(t *testing.T) {
 	}
 	if w.runs != SoftwareAttempts || len(w.reports) != 1 || w.reports[0] != "a1 failed download_failed" {
 		t.Fatalf("runs=%d reports=%q", w.runs, w.reports)
+	}
+}
+
+// Hub o'rnatishni faqat shu ro'yxatda `software` bor helper'ga yuboradi: ulanish buzilsa hamma o'rnatish
+// "eskirgan helper" bo'lib yiqiladi.
+func TestStatusAnnouncesSoftwareSupport(t *testing.T) {
+	w := &softwareWorld{journal: filepath.Join(t.TempDir(), "s.json")}
+	agent := w.agent()
+	defer agent.Stop()
+	h := newHarnessWith(t, func(h *harness) { h.svc.d.Software = agent })
+	h.steps(2)
+	if got := h.lastReport().Features; !slices.Equal(got, []string{"software"}) {
+		t.Fatalf("features = %v", got)
 	}
 }

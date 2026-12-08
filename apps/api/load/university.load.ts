@@ -115,8 +115,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('university scale (synthetic)', 
       powerCreateMs,
     };
     process.stdout.write(`LOAD ${JSON.stringify(result)}\n`);
+    // Rollout dars bloklashini sezilarli sekinlashtirmasin (eski qulflash bilan bu ~4.8 s edi).
+    expect(result.lockStateP95DuringReportsMs).toBeLessThan(2_000);
     // Helper so'rov chegarasi 10 s.
-    expect(result.lockStateP95DuringReportsMs).toBeLessThan(10_000);
     expect(result.reportP95ms).toBeLessThan(10_000);
   }, 600_000);
 });

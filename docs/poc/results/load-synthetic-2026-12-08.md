@@ -18,8 +18,8 @@ Takrorlash: `TEST_DATABASE_URL=postgres://... pnpm test:load` (`apps/api/load/`)
 | O'lchov | Natija |
 |---|---|
 | Dastur tarqatishni oldindan ko'rish / yaratish | 33 / 165 ms |
-| 500 kompyuter natijasi bir vaqtda, p95 | 1229 ms |
-| Shu paytda boshqa kompyuterlarning lock-state so'rovi p95 | 504 ms |
+| 500 kompyuter natijasi bir vaqtda, p95 | 0.8–1.2 s (qayta o'lchovlarda) |
+| Shu paytda boshqa kompyuterlarning lock-state so'rovi p95 | 0.4–1.1 s (o'lchovdan o'lchovga farq qiladi; test chegarasi 2 s) |
 | Quvvat amali oldindan ko'rish / yaratish | 26 / 160 ms |
 
 **Topilgan va tuzatilgan muammo:** har natija amal qatorini qulflab 3000 qatorni o'qirdi: natija p95 4637 ms,

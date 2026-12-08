@@ -286,7 +286,7 @@ export class RolloutService {
     const written = await this.db.transaction(async (tx) => {
       const [target] = await tx.select().from(softwareActionTargets).where(mine).for('update');
       if (!target || target.status === 'queued') throw new ApiError('scope_denied');
-      if (target.status === 'done' || target.status === 'failed') return false;
+      if (target.status === 'done' || target.status === 'failed') return null;
       const at = new Date(this.now());
       await tx
         .update(softwareActionTargets)
@@ -312,18 +312,24 @@ export class RolloutService {
         },
         correlationId,
       );
-      return true;
+      return { batch: target.batch };
     });
-    if (written) await this.#advanceIfSettled(actionId);
+    if (written && written.batch !== null) await this.#advanceIfSettled(actionId, written.batch);
   }
 
-  // Amal faqat partiyada kutilayotgan kompyuter qolmaganda qulflanadi. Ikki oxirgi natija bir vaqtda kelib ikkalasi
-  // ham o'tkazib yuborsa, fon tsikli (1 s) siljitadi.
-  async #advanceIfSettled(actionId: string): Promise<void> {
+  // Amal faqat natija kelgan partiyada kutilayotgan kompyuter qolmaganda qulflanadi (oldingi partiyadagi oflayn
+  // kompyuter bunga xalaqit bermaydi). Vaqtga bog'liq o'tishlar va muddat — fon tsiklida (1 s).
+  async #advanceIfSettled(actionId: string, batch: number): Promise<void> {
     const [waiting] = await this.db
       .select({ id: softwareActionTargets.deviceId })
       .from(softwareActionTargets)
-      .where(and(eq(softwareActionTargets.actionId, actionId), eq(softwareActionTargets.status, 'pending')))
+      .where(
+        and(
+          eq(softwareActionTargets.actionId, actionId),
+          eq(softwareActionTargets.batch, batch),
+          eq(softwareActionTargets.status, 'pending'),
+        ),
+      )
       .limit(1);
     if (waiting) return;
     await this.db.transaction(async (tx) => {

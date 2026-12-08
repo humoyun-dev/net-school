@@ -1,7 +1,8 @@
 # Windows kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
 
-Holat: tartib Windows 11 Home x64 da qisman sinalgan (2026-12-07: enroll, helper, MeshAgent, masofaviy ko'rish,
-oboi qulfi). Qayta yuklash, dastur o'rnatish va dars fayllari kompyuterda hali sinalmagan. Imzolangan installer yo'q.
+Holat: tartibning bir qismi bitta Windows 11 Home x64 laptopda sinalgan
+([2026-12-07 natijasi](../poc/results/windows-x64-2026-12-07-home-manual.md)). Qayta yuklash, dastur o'rnatish va
+dars fayllari hech qaysi kompyuterda sinalmagan. Imzolangan installer yo'q.
 
 ## 0. Kompyuterni tayyorlash (majburiy)
 
@@ -48,12 +49,13 @@ uchun har kompyuterda:
 
 ## 5. Moslik
 
-Hub eski komponentga bilmaydigan buyrug'ini yubormaydi. Yangilash tartibi: avval hub, keyin kompyuterlar.
+Yangilash tartibi: avval hub, keyin kompyuterlar. Eski komponent bilan quyidagicha bo'ladi.
 
 | Hub funksiyasi | Kompyuterda kerak | Eski komponentda nima bo'ladi |
 |---|---|---|
 | Xabar, bloklash, miniatura | Companion | — |
-| Dars fayllari (tarqatish, topshirish) | `classroom.files` bildiradigan Companion | buyruq "qo'llanmaydi" |
+| Dars fayllari (tarqatish, topshirish) | `classroom.files` bildiradigan Companion | buyruq natijasi "bajarilmadi" (qo'llanmaydi) |
 | Dastur o'rnatish (P2g) | `software` bildiradigan Helper | darhol "Helper eskirgan" |
-| Lokal hisob amallari, oboi qulfi (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
+| Lokal hisob amallari (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
+| Oboi qulfi (P2h siyosati) | Helper (2026-12-07 yoki yangi) | siyosat qo'llanmaydi |
 | Dars oxirida qayta yuklash, quvvat | MeshAgent bog'langan | natijada "bog'lanmagan" |
