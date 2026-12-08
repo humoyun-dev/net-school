@@ -45,6 +45,7 @@ type fakeSystem struct {
 	raw        bool  // bridge Policy'ni decode qilib qaytaradi
 	blind      bool  // SYSTEM bo'lmagan jarayon: bridge hech narsani ko'rmaydi va o'chirmaydi
 	removeErr  error // RemoveOurs xatosi
+	filesErr   error // PolicyFiles xatosi (MDM katalogini sanab bo'lmadi)
 	instErr    error // Instances xatosi (bridge buzuq yoki javob bermayapti)
 	restoreErr error // RestoreService xatosi
 	onWrite    func()
@@ -97,6 +98,9 @@ func (f *fakeSystem) RemoveOurs() error {
 }
 
 func (f *fakeSystem) PolicyFiles() (int, error) {
+	if f.filesErr != nil {
+		return 0, f.filesErr
+	}
 	if f.files != nil {
 		return *f.files, nil
 	}
@@ -517,5 +521,95 @@ func TestOrphanRulesWithoutJournalAreAdopted(t *testing.T) {
 	}
 	if len(w.sys.inst) != 0 || exists(w.journal()) {
 		t.Fatalf("yetim yozuvlar olib tashlanmadi: %v", w.sys.inst)
+	}
+}
+
+// Jurnal yo'qolgan (eski helper'ga qaytilib, uning uninstall'i jurnalni o'chirgan): `applocker-restore` (RestoreAll)
+// ParentID ostidagi yozuvlarni baribir olib tashlaydi, begonasiga tegmaydi va jurnal yozmaydi. Bridge ko'rmaydigan
+// (SYSTEM bo'lmagan) jarayonda fayllar qolsa — xato, soxta muvaffaqiyat emas.
+func TestRestoreAllWithoutJournal(t *testing.T) {
+	foreign := Instance{Class: class("EXE"), ParentID: intuneParent, InstanceID: "EXE", Policy: "&lt;RuleCollection/&gt;"}
+	w := newWorld(t)
+	mustApply(t, w.block(), applied, false)
+	w.sys.inst = append(w.sys.inst, foreign)
+	if err := os.Remove(w.journal()); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.block().RestoreAll(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(w.sys.inst, []Instance{foreign}) || exists(w.journal()) {
+		t.Fatalf("inst=%v journal=%v", w.sys.inst, exists(w.journal()))
+	}
+
+	// Hech narsa yo'q: xato yo'q, jurnal yozilmaydi.
+	w = newWorld(t)
+	if err := w.block().RestoreAll(); err != nil || exists(w.journal()) {
+		t.Fatalf("%v journal=%v", err, exists(w.journal()))
+	}
+
+	w = newWorld(t)
+	mustApply(t, w.block(), applied, false)
+	if err := os.Remove(w.journal()); err != nil {
+		t.Fatal(err)
+	}
+	w.sys.blind = true
+	if err := w.block().RestoreAll(); err == nil {
+		t.Fatal("bridge ko'rmayapti, fayllar bor: xatosiz")
+	}
+
+	// Jurnal bor — avvalgidek Restore (xizmat start turi ham).
+	w = newWorld(t)
+	mustApply(t, w.block(), applied, false)
+	if err := w.block().RestoreAll(); err != nil || len(w.sys.inst) != 0 || exists(w.journal()) ||
+		!slices.Contains(w.sys.calls, "restore-service 3") {
+		t.Fatalf("%v inst=%v journal=%v calls=%v", err, w.sys.inst, exists(w.journal()), w.sys.calls)
+	}
+}
+
+// Uninstall (administrator, bridge ko'rmaydi) jurnalsiz: MDM fayllari bo'lsa yoki ularni sanab bo'lmasa SYSTEM
+// vazifasi ishga tushadi va uning xatosi qaytadi; fayl yo'q bo'lsa vazifa kerak emas.
+func TestRestoreViaWithoutJournal(t *testing.T) {
+	w := newWorld(t)
+	mustApply(t, w.block(), applied, false)
+	if err := os.Remove(w.journal()); err != nil {
+		t.Fatal(err)
+	}
+	w.sys.blind = true
+	asSystem := func() error {
+		w.sys.blind = false
+		defer func() { w.sys.blind = true }()
+		return w.block().RestoreAll()
+	}
+	if err := w.block().RestoreVia(asSystem); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sys.inst) != 0 || exists(w.journal()) {
+		t.Fatalf("inst=%v journal=%v", w.sys.inst, exists(w.journal()))
+	}
+
+	for name, c := range map[string]struct {
+		setup    func(*fakeSystem)
+		asSystem func() error
+		wantErr  bool
+	}{
+		"fayllarni sanab bo'lmadi": {func(f *fakeSystem) { f.filesErr = errors.New("kirish rad etildi") }, nil, false},
+		"vazifa xatosi":            {func(*fakeSystem) {}, func() error { return errors.New("SYSTEM vazifasi tugamadi") }, true},
+	} {
+		w := newWorld(t)
+		two := 2
+		w.sys.files = &two
+		c.setup(w.sys)
+		called := false
+		err := w.block().RestoreVia(func() error {
+			called = true
+			if c.asSystem != nil {
+				return c.asSystem()
+			}
+			return nil
+		})
+		if !called || (err != nil) != c.wantErr {
+			t.Fatalf("%s: err=%v called=%v", name, err, called)
+		}
 	}
 }

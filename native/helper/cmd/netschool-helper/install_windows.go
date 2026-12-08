@@ -52,7 +52,8 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 }
 
 // runAppLockerRestore `applocker-restore`: uninstall'ning bir martalik SYSTEM vazifasi chaqiradi (MDM bridge faqat
-// SYSTEM'ga ishlaydi). Faqat AppLocker qoidalarini jurnal bo'yicha qaytaradi; tashqaridan argument olmaydi.
+// SYSTEM'ga ishlaydi). Faqat AppLocker qoidalarini qaytaradi (jurnal bo'yicha, jurnalsiz — bizning ParentID ostidagi
+// yozuvlar); tashqaridan argument olmaydi.
 func runAppLockerRestore(args []string, _, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "usage: netschool-helper applocker-restore")

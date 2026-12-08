@@ -37,14 +37,15 @@ func newAppBlock(p layout.Paths, out io.Writer) *applocker.Block {
 	return b
 }
 
-// RestoreAppLocker `applocker-restore`: faqat Block.Restore (SYSTEM sifatida, uninstall vazifasidan). Natija — xato
-// matni yoki bo'sh — AppLockerRestoreResult fayliga: vazifaning chiqishini uninstall ko'rmaydi.
+// RestoreAppLocker `applocker-restore`: faqat Block.RestoreAll (SYSTEM sifatida, uninstall vazifasidan yoki IT
+// admin qo'lda, runbook). Jurnalsiz ham bizning ParentID ostidagi yozuvlarni olib tashlaydi. Natija — xato matni
+// yoki bo'sh — AppLockerRestoreResult fayliga: vazifaning chiqishini uninstall ko'rmaydi.
 func RestoreAppLocker() error {
 	p, err := Paths()
 	if err != nil {
 		return err
 	}
-	err = newAppBlock(p, io.Discard).Restore()
+	err = newAppBlock(p, io.Discard).RestoreAll()
 	msg := ""
 	if err != nil {
 		msg = err.Error()
@@ -54,7 +55,7 @@ func RestoreAppLocker() error {
 
 // restoreAppLockerAsSystem o'rnatilgan helper'ning `applocker-restore`ini bir martalik SYSTEM vazifasi bilan
 // bajaradi, natija faylini appLockerTaskTimeout'gacha kutadi; vazifa har holda o'chiriladi. Qoidalar olib
-// tashlanganini chaqiruvchi (Block.RestoreVia) jurnaldan tekshiradi.
+// tashlanganini chaqiruvchi (Block.RestoreVia) jurnaldan tekshiradi (jurnal bo'lmasa — shu natija faylidan).
 func restoreAppLockerAsSystem(p layout.Paths, out io.Writer) error {
 	if _, err := os.Stat(p.HelperExe); err != nil {
 		return fmt.Errorf("o'rnatilgan helper topilmadi: %w", err)

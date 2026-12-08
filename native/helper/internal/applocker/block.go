@@ -283,14 +283,39 @@ func (b *Block) Restore() error {
 	return removeFile(b.journalPath)
 }
 
+// RestoreAll `applocker-restore` (SYSTEM) uchun: jurnal bo'lsa Restore. Jurnal yo'q bo'lsa ham ParentID ostidagi
+// yozuvlar bizniki va olib tashlanadi (eski helper'ga qaytilib, uning uninstall'i jurnalni o'chirgan bo'lishi
+// mumkin); jurnal yozilmaydi, begona yozuvlarga tegilmaydi. SYSTEM bo'lmagan jarayonda (bridge hech narsani
+// ko'rsatmaydi, MDM fayllari esa bor) — xato, soxta muvaffaqiyat emas. Xizmatning Restore'i bunday qilmaydi: u qoida
+// o'chiq har Step'da chaqiriladi.
+func (b *Block) RestoreAll() error {
+	j, err := b.load()
+	if err != nil {
+		return err
+	}
+	if j != nil {
+		return b.Restore()
+	}
+	return b.removeOurs()
+}
+
 // RestoreVia uninstall uchun: u administrator sifatida ishlaydi, MDM bridge esa faqat SYSTEM'ga. Yozilgan qoidalar
-// bo'lsa ularni asSystem (SYSTEM vazifasidagi `applocker-restore`, ya'ni shu Restore) olib tashlaydi va natija
+// bo'lsa ularni asSystem (SYSTEM vazifasidagi `applocker-restore`, ya'ni RestoreAll) olib tashlaydi va natija
 // jurnaldan qayta o'qiladi; xato, vaqt tugashi yoki jurnalda hali yozilgan bo'lsa — xato, jurnal qoladi. Keyin
 // Restore bridge'ga endi tegmaydi: paketlar ro'yxati, AppIDSvc start turi va jurnal.
 func (b *Block) RestoreVia(asSystem func() error) error {
 	j, err := b.load()
-	if err != nil || j == nil {
+	if err != nil {
 		return err
+	}
+	if j == nil {
+		// Jurnal yo'q, lekin bizning yozuvlar qolgan bo'lishi mumkin. Bridge administratorga ko'rinmaydi, MDM
+		// katalogidagi fayllar esa ko'rinadi: fayl bor (yoki sanab bo'lmadi) — SYSTEM vazifasi. Fayllar begona
+		// siyosatniki bo'lsa vazifa ularga tegmaydi; natija faqat vazifa xatosidan (fayllar sonidan emas).
+		if n, err := b.sys.PolicyFiles(); err == nil && n == 0 {
+			return nil
+		}
+		return asSystem()
 	}
 	if len(j.Written) > 0 {
 		if err := asSystem(); err != nil {
@@ -312,6 +337,15 @@ func (b *Block) remove(j *journal) error {
 	if len(j.Written) == 0 {
 		return nil
 	}
+	if err := b.removeOurs(); err != nil {
+		return err
+	}
+	j.Written = nil
+	return writeJSON(b.journalPath, j)
+}
+
+// removeOurs ParentID ostidagi hamma yozuvni olib tashlaydi va olib tashlanganini tekshiradi.
+func (b *Block) removeOurs() error {
 	if err := b.sys.RemoveOurs(); err != nil {
 		return fmt.Errorf("AppLocker qoidalari olib tashlanmadi: %w", err)
 	}
@@ -333,8 +367,7 @@ func (b *Block) remove(j *journal) error {
 			return fmt.Errorf("AppLocker qoidalari olib tashlangani tasdiqlanmadi: MDM katalogida %d ta fayl qoldi", n)
 		}
 	}
-	j.Written = nil
-	return writeJSON(b.journalPath, j)
+	return nil
 }
 
 func ours(in Instance) bool { return strings.EqualFold(in.ParentID, ParentID) }
