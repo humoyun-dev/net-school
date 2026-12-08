@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { MeResponse } from '@netschool/contracts';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiProvider } from '../src/api/api-context.tsx';
 import type { Api } from '../src/api/client.ts';
@@ -130,14 +130,26 @@ describe('app block suspensions', () => {
     expect(await screen.findByText("Faol istisno yo'q")).toBeTruthy();
   });
 
-  test('suspended device shows the end time', async () => {
-    const until = '2026-12-09T13:25:00.000Z';
+  // Spec 5.5: "olib turilgan" faqat qurilma o'zi `failed/suspended` deganda; hub olib turgan, qurilma hali qoidani
+  // qo'llab turgan bo'lsa — kutilmoqda; qurilmaning xatosi yashirilmaydi.
+  const until = '2026-12-09T13:25:00.000Z';
+  function renderTile(blockAppInstall: { state: string; code?: string } | null, status: string) {
     const api = {
       get: vi.fn(async () => ({
         devices: [
           {
             deviceId: id(10),
-            baseline: { desired: { org: 1, site: 0 }, companion: null, helper: null, status: 'applied' },
+            baseline: {
+              desired: { org: 1, site: 0 },
+              companion: null,
+              helper: blockAppInstall && {
+                applied: null,
+                status,
+                rules: { 'os.blockAppInstall': blockAppInstall },
+                reportedAt: AT,
+              },
+              status: blockAppInstall ? status : 'applied',
+            },
             lesson: null,
             suspendedUntil: until,
           },
@@ -167,6 +179,36 @@ describe('app block suspensions', () => {
         </ApiProvider>
       </LocaleProvider>,
     );
+    return api.get;
+  }
+
+  test('suspended device shows the end time', async () => {
+    renderTile({ state: 'failed', code: 'suspended' }, 'failed');
     expect(await screen.findByText(`vaqtincha olib turilgan, ${hhmm(until)} gacha`)).toBeTruthy();
+  });
+
+  test('suspension the device has not reported yet is pending', async () => {
+    renderTile({ state: 'applied' }, 'applied');
+    expect(await screen.findByText('Siyosat kutilmoqda')).toBeTruthy();
+    expect(screen.queryByText(/vaqtincha olib turilgan/)).toBeNull();
+  });
+
+  test('suspension does not hide a device failure', async () => {
+    renderTile({ state: 'failed', code: 'apply_failed' }, 'failed');
+    expect(await screen.findByText("Siyosat qo'llanmadi")).toBeTruthy();
+    expect(screen.queryByText(/vaqtincha olib turilgan/)).toBeNull();
+  });
+
+  test('old or unsupported helper is not shown as lifted', async () => {
+    renderTile({ state: 'unsupported' }, 'failed');
+    expect(await screen.findByText("Siyosat qo'llanmadi")).toBeTruthy();
+    expect(screen.queryByText(/vaqtincha olib turilgan/)).toBeNull();
+  });
+
+  test('suspension on a site with the rule off shows no badge', async () => {
+    const get = renderTile(null, 'applied');
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByText(/Siyosat|vaqtincha/)).toBeNull();
   });
 });
