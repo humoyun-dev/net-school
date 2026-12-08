@@ -46,7 +46,7 @@ export async function startWorld(): Promise<World> {
   const mesh = new FakeMesh();
   const app = await startTestApp({
     webDistDir: DIST,
-    software: { dir: mkdtempSync(join(tmpdir(), 'ns-web-e2e-')), maxBytes: 1_000_000 },
+    software: { dir: mkdtempSync(join(tmpdir(), 'ns-web-e2e-')), maxBytes: 1_000_000, publishers: ['ab'.repeat(20)] },
     deviceManagement: mesh.factory,
     mesh: { connected: true },
     workers: true,

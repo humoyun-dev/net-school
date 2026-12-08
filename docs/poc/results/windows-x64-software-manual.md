@@ -8,6 +8,7 @@ Sana: — · Kompyuter: — · Windows nashri: — · Hub commit: —
 
 1. Hub yangilangan (`docker compose up -d --build`), kompyuterda NetSchool Helper **qayta o'rnatilgan** (yangi `netschool-helper.exe`).
 2. Bitta imzolangan va bitta imzosiz MSI. Imzo bor-yo'qligi fayl xossalaridagi "Digital Signatures" bandidan tekshiriladi.
+3. Imzolangan MSI noshirining thumbprint'i hub'ning `SOFTWARE_PUBLISHERS` sozlamasida ([compose README](../../../infra/compose/README.md)).
 
 ## Natijalar (`pending` | `ha` | `yo'q`)
 
@@ -22,3 +23,4 @@ Sana: — · Kompyuter: — · Windows nashri: — · Hub commit: —
 | 7 | O'rnatish paytida kompyuterni o'chirib yoqish | amal qayta bajariladi, natija keladi | pending |
 | 8 | `%ProgramData%\NetSchool\helper\packages` | o'quvchi hisobidan ochilmaydi; amaldan keyin bo'sh | pending |
 | 9 | Oflayn kompyuter bilan xonaga tarqatish | qolganlar o'rnatadi, oflayn "Kutilmoqda" | pending |
+| 10 | Ro'yxatda yo'q noshir imzolagan MSI | "Noshir ruxsat berilgan ro'yxatda yo'q", hech narsa o'rnatilmaydi | pending |

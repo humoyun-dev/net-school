@@ -41,8 +41,10 @@ type Summary = Record<SoftwareTargetStatus, number>;
 
 const emptySummary = () => Object.fromEntries(softwareTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
 
+type PendingSoftware = Omit<NonNullable<HelperSoftwareAction['action']>, 'publishers'>;
+
 // Qurilmaga yetkaziladigan eng eski amal.
-export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<HelperSoftwareAction['action']> {
+export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<PendingSoftware | null> {
   const [row] = await db
     .select({
       id: softwareActions.id,
@@ -56,7 +58,7 @@ export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<Helpe
     .where(and(eq(softwareActionTargets.deviceId, deviceId), eq(softwareActionTargets.status, 'pending')))
     .orderBy(asc(softwareActions.createdAt), asc(softwareActions.id))
     .limit(1);
-  return (row as HelperSoftwareAction['action'] | undefined) ?? null;
+  return (row as PendingSoftware | undefined) ?? null;
 }
 
 @Injectable()
@@ -74,6 +76,7 @@ export class RolloutService {
 
   async preview(ctx: RequestContext, input: PreviewSoftwareActionRequest): Promise<SoftwarePreview> {
     await this.#authorize(ctx, input.scope);
+    this.#requirePublishers();
     await this.#package(this.access.actor(ctx).organizationId, input.packageId);
     const rows = await this.#scopeDevices(this.access.actor(ctx).organizationId, input.scope);
     return {
@@ -93,6 +96,7 @@ export class RolloutService {
     const route = 'POST /software/actions';
     const stored = await this.idempotency.replay<SoftwareAction>(ctx, route, key, input);
     if (stored) return stored;
+    this.#requirePublishers();
     const pkg = await this.#package(actor.organizationId, input.packageId);
     const rows = await this.#scopeDevices(actor.organizationId, input.scope);
     if (rows.length === 0) throw new ApiError('conflict', 'No devices in scope');
@@ -237,7 +241,8 @@ export class RolloutService {
           ),
         );
     }
-    return { action };
+    // Ro'yxat har gal sozlamadan: undan olib tashlangan noshir navbatdagi amallarda ham o'tmaydi.
+    return { action: action && { ...action, publishers: this.config.software?.publishers ?? [] } };
   }
 
   // Faqat shu qurilmada kutilayotgan amalning paketi.
@@ -454,6 +459,12 @@ export class RolloutService {
       return this.access.deny(ctx, 'software.deploy', { targetType: 'software_action', targetId: id });
     }
     return action;
+  }
+
+  #requirePublishers(): void {
+    if (!this.config.software?.publishers.length) {
+      throw new ApiError('conflict', 'No allowed publishers are configured', 'publishers_not_configured');
+    }
   }
 
   async #package(organizationId: string, id: string) {
