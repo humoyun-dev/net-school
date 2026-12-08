@@ -79,14 +79,20 @@ describe('window security', () => {
 describe('renderer pages', () => {
   const pages = readdirSync(RENDERER).filter((f) => f.endsWith('.html'));
 
-  test('the three pages exist', () => {
-    expect(pages.sort()).toEqual(['message.html', 'overlay.html', 'status.html']);
+  // Yagona istisno — o'qituvchi ekrani (P2a): u tarmoqqa chiqadi, manzillari sessiya filtri bilan hub'ga
+  // cheklangan (core/show.ts `allowedShowUrl`).
+  const SHOW_CSP =
+    "default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob: mediastream:; connect-src wss: https:";
+
+  test('the pages are exactly these', () => {
+    expect(pages.sort()).toEqual(['message.html', 'overlay.html', 'show.html', 'status.html']);
   });
 
-  test('every page carries the strict CSP and no inline or remote code', () => {
+  test('every page carries its CSP and no inline or remote code', () => {
     for (const page of pages) {
       const html = readFileSync(join(RENDERER, page), 'utf8');
-      expect(html, page).toContain(`<meta http-equiv="Content-Security-Policy" content="${CSP}">`);
+      const csp = page === 'show.html' ? SHOW_CSP : CSP;
+      expect(html, page).toContain(`<meta http-equiv="Content-Security-Policy" content="${csp}">`);
       expect(html, page).not.toMatch(/<script(?![^>]*\bsrc=)/i); // inline <script> yo'q
       expect(html, page).not.toMatch(/\son[a-z]+=/i); // inline hodisa atributlari yo'q
       expect(html, page).not.toMatch(/https?:\/\//i);

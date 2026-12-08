@@ -53,6 +53,8 @@ export interface AgentDeps {
   enforcement?: () => 'soft' | 'hard';
   // P2c siyosati (berilmasa siyosat ishorasi e'tiborsiz).
   policy?: PolicySync;
+  // P2a: o'qituvchi ekrani oynasi.
+  show?: { onHeartbeat(show: boolean): Promise<void> };
   onStatus: (status: AgentStatus) => void;
 }
 
@@ -145,6 +147,7 @@ export class CompanionAgent {
         this.#deps.overlay.applyHeartbeat(hb.lesson);
         // Siyosatni olish xatosi heartbeat'ni buzmaydi: keyingi ishorada qayta urinadi, kesh qoladi.
         await this.#deps.policy?.onHint(hb.policy).catch(() => undefined);
+        await this.#deps.show?.onHeartbeat(hb.lesson?.show ?? false);
         this.#directive = hb.lesson?.thumbnails ?? null;
         this.#status = {
           ...this.#status,

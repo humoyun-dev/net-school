@@ -13,6 +13,7 @@ import { LockPolicy } from '../core/lock-policy.ts';
 import { loadEnrollment, machineDir } from '../core/machine-store.ts';
 import { OverlayController } from '../core/overlay.ts';
 import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sync.ts';
+import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
 import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
@@ -133,8 +134,22 @@ async function main(): Promise<void> {
         for (const fn of webListeners) fn(push);
       }),
     );
+    // P2a: o'qituvchi ekrani (hub'da media server sozlangan bo'lsagina heartbeat `show` bildiradi).
+    const origin = enrollment.config.hubOrigin;
+    const show: ShowController = new ShowController({
+      hub,
+      open: (access) =>
+        windows.showScreen(
+          { ...access, connecting: text.showConnecting, failed: text.showFailed },
+          origin,
+          join(here, 'show-preload.cjs'),
+          () => show.windowGone(),
+        ),
+      close: () => windows.hideShow(),
+    });
     const agent = new CompanionAgent({
       hub,
+      show,
       cache,
       overlay,
       commands,
