@@ -149,6 +149,20 @@ describe('pending restart', () => {
     expect((await pull()).map((c) => c.payload.text)).toContain(warning(1));
   });
 
+  // Laptop sinovida topildi: har bosishda qayta yuklash yana 1 daqiqaga surilib, ogohlantirish qayta chiqardi.
+  test('pressing "run now" again does not postpone the reboot or warn again', async () => {
+    const lessonId = await overdue();
+    await pull();
+    await runNow(lessonId);
+    const due = now + 60_000;
+    const warnings = async () => (await app.db.db.select().from(commands)).length;
+    const sent = await warnings();
+    now += 40_000;
+    expect((await runNow(lessonId)).status).toBe(200);
+    expect((await actions())[0]?.runAt.getTime()).toBe(due);
+    expect(await warnings()).toBe(sent);
+  });
+
   test('the owner can cancel it', async () => {
     const lessonId = await overdue();
     expect((await cancel(lessonId)).status).toBe(204);
