@@ -1,7 +1,7 @@
 // Package software P2g: hub katalogidagi MSI paketni yuklab, tekshirib o'rnatadi yoki o'chiradi.
 //
 // Hub'dan faqat amal turi, SHA-256 va o'lcham keladi: fayl nomi, yo'l va argumentlar shu yerda belgilanadi.
-// Fayl o'lchami, SHA-256 va Authenticode imzosi o'tmaguncha hech narsa ishga tushirilmaydi.
+// Fayl o'lchami, SHA-256, Authenticode imzosi va noshir ro'yxati o'tmaguncha hech narsa ishga tushirilmaydi.
 package software
 
 import (
@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -40,6 +41,8 @@ type Package struct {
 	Type   string // install | uninstall
 	SHA256 string
 	Size   int64
+	// Publishers ruxsat berilgan imzo sertifikatlari; bo'sh bo'lsa hech narsa o'rnatilmaydi.
+	Publishers []string
 }
 
 // Result hub'ga yuboriladigan natija (helperSoftwareResultSchema).
@@ -54,8 +57,9 @@ type Fetcher func(ctx context.Context, w io.Writer) error
 
 // Installer Windows tomoni (installer_windows.go).
 type Installer interface {
-	// Verify fayldagi Authenticode imzosi ishonchli ekanini tekshiradi.
-	Verify(path string) error
+	// Verify fayldagi Authenticode imzosi ishonchli ekanini tekshiradi va imzolovchi sertifikat thumbprint'ini
+	// (SHA-1, kichik harfda) qaytaradi.
+	Verify(path string) (string, error)
 	// Run msiexec chiqish kodi; ctx muddati tugasa context.DeadlineExceeded.
 	Run(ctx context.Context, uninstall bool, path string) (int, error)
 }
@@ -114,8 +118,12 @@ func Execute(ctx context.Context, p Package, dir string, fetch Fetcher, ins Inst
 	if out.left != 0 || hex.EncodeToString(hash.Sum(nil)) != p.SHA256 {
 		return mismatch, nil
 	}
-	if err := ins.Verify(path); err != nil {
+	signer, err := ins.Verify(path)
+	if err != nil {
 		return Result{Outcome: Failed, Code: "unsigned"}, nil
+	}
+	if !slices.Contains(p.Publishers, signer) {
+		return Result{Outcome: Failed, Code: "publisher_not_allowed"}, nil
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, RunTimeout)

@@ -19,7 +19,8 @@ export interface ApiConfig {
   // P2c: do'kondagi NetSchool extension ID'lari (Helper forcelist'i uchun); null — hali chiqarilmagan.
   extensionIds?: { chrome: string | null; edge: string | null };
   // P2g: paketlar katalogi (PACKAGES_DIR) va bitta paket chegarasi; null — katalog o'chiq.
-  software?: { dir: string; maxBytes: number } | null;
+  // publishers — o'rnatishga ruxsat berilgan Authenticode noshirlari (SOFTWARE_PUBLISHERS); bo'sh — tarqatib bo'lmaydi.
+  software?: { dir: string; maxBytes: number; publishers: string[] } | null;
   // P2b: dars fayllari (FILES_DIR); null — o'chiq.
   files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
   // P2a: media server (LiveKit) — ichki HTTP manzili va API kaliti; null — o'qituvchi ekranini uzatish o'chiq.
@@ -139,6 +140,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     media = { url: mediaUrl, apiKey: need('LIVEKIT_API_KEY'), apiSecret };
   }
 
+  // Faqat server sozlamasidan (paneldan o'zgarmaydi). Windows ko'rsatadigan "Thumbprint" (SHA-1): sertifikat oynasidan
+  // nusxalangan bo'sh joy, ':' va ko'rinmas U+200E olib tashlanadi.
+  const publishers = (read(env, 'SOFTWARE_PUBLISHERS') || '')
+    .split(/[,;]/)
+    .map((entry) => entry.replace(/[\s:\u200e]/g, '').toLowerCase())
+    .filter(Boolean);
+  if (publishers.some((p) => !/^[0-9a-f]{40}$/.test(p)))
+    problems.push('SOFTWARE_PUBLISHERS must be certificate thumbprints (40 hex digits), separated by commas');
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -152,7 +162,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     gateway,
     webDistDir,
     extensionIds,
-    software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1) } : null,
+    software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1), publishers } : null,
     files: filesDir ? { dir: filesDir, ...fileLimits } : null,
     media,
   };

@@ -28,7 +28,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('university scale (synthetic)', 
   const mesh = new FakeMesh();
 
   beforeAll(async () => {
-    app = await startTestApp({ deviceManagement: mesh.factory, software: { dir, maxBytes: 100_000 } });
+    app = await startTestApp({
+      deviceManagement: mesh.factory,
+      software: { dir, maxBytes: 100_000, publishers: ['ab'.repeat(20)] },
+    });
   });
   afterAll(async () => {
     await app?.close();

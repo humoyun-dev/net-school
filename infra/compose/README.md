@@ -76,6 +76,15 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 
 `packages` volume'i (`PACKAGES_DIR`) markaziy katalogdagi MSI fayllarni saqlaydi. Bitta paket chegarasi `SOFTWARE_MAX_BYTES` (default 2 GiB). Zaxiraga shu volume ham kiradi.
 
+**Ruxsat berilgan noshirlar.** `SOFTWARE_PUBLISHERS` bo'sh bo'lsa hech narsa tarqatilmaydi. Qiymat — imzo sertifikati thumbprint'lari, vergul bilan (`infra/compose/.env`). Thumbprint'ni Windows PowerShell'da paketdan oling va noshir nomini tekshiring:
+
+```powershell
+$s = Get-AuthenticodeSignature .\dastur.msi
+$s.Status; $s.SignerCertificate.Subject; $s.SignerCertificate.Thumbprint
+```
+
+`Status` `Valid` bo'lishi shart. O'zgartirgach `docker compose up -d` bilan API qayta ishga tushiriladi.
+
 ## Cheklovlar
 
 - MeshCentral `autoBackup` o'chiq: backup rejasi (NetSchool DB + MeshCentral DB + MeshCentral data/sertifikatlar) alohida vazifa (spec §13).

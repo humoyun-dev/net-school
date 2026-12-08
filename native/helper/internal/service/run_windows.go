@@ -263,7 +263,7 @@ func newSoftwareAgent(p paths, h SoftwareHub, warn func(string, ...any)) *Softwa
 		Open: func() (*software.Journal, error) { return software.OpenJournal(p.softwareJournal) },
 		Run: func(ctx context.Context, a hub.SoftwareAction) (software.Result, error) {
 			fetch := func(ctx context.Context, w io.Writer) error { return h.Download(ctx, a.SHA256, w) }
-			return software.Execute(ctx, software.Package{Type: a.Type, SHA256: a.SHA256, Size: a.Size}, p.packages, fetch, installer)
+			return software.Execute(ctx, software.Package{Type: a.Type, SHA256: a.SHA256, Size: a.Size, Publishers: a.Publishers}, p.packages, fetch, installer)
 		},
 		Log: warn,
 	})

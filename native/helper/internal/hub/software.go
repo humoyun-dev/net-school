@@ -25,9 +25,12 @@ type SoftwareAction struct {
 	Type   string `json:"type"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	// Publishers o'rnatishga ruxsat berilgan noshir sertifikatlari (hub server sozlamasidan).
+	Publishers []string `json:"publishers"`
 }
 
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var thumbPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // ParseSoftwareAction hub javobini qat'iy tekshiradi; amal yo'q bo'lsa (nil, nil).
 func ParseSoftwareAction(raw []byte) (*SoftwareAction, error) {
@@ -44,6 +47,11 @@ func ParseSoftwareAction(raw []byte) (*SoftwareAction, error) {
 	if !actionIDPattern.MatchString(a.ID) || (a.Type != "install" && a.Type != "uninstall") ||
 		!shaPattern.MatchString(a.SHA256) || a.Size <= 0 {
 		return nil, errors.New("dastur amali yaroqsiz (id, type, sha256 yoki size)")
+	}
+	for _, p := range a.Publishers {
+		if !thumbPattern.MatchString(p) {
+			return nil, errors.New("dastur amali yaroqsiz (publishers)")
+		}
 	}
 	return a, nil
 }

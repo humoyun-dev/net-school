@@ -6,6 +6,7 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 
 - **Faqat MSI, hub katalogidan.** Paket hub diskida (`PACKAGES_DIR`) SHA-256 nomi bilan; yozuv o'zgarmas. Yuklash — org admin (`software.publish`).
 - **Helper ixtiyoriy hech narsa bajarmaydi.** Hub'dan faqat amal turi, SHA-256 va o'lcham keladi. O'lcham, SHA-256 va Authenticode (`WinVerifyTrust`) o'tgandan keyin `msiexec /i|/x <o'z fayli> /qn /norestart`. Imzosiz paket o'rnatilmaydi.
+- **Faqat ruxsat berilgan noshirlar** (egasining 2026-12-08 qarori). Ro'yxat hub **server sozlamasida** (`SOFTWARE_PUBLISHERS`, imzo sertifikati thumbprint'lari), paneldan o'zgarmaydi: aks holda paketni yuklay oladigan admin o'ziga noshir ham qo'sha olardi. Har amal bilan helper'ga boradi; helper `WinVerifyTrust`dan tashqari imzolovchi sertifikatni ro'yxatdan tekshiradi (`publisher_not_allowed`), o'rnatishda ham, o'chirishda ham. Ro'yxat bo'sh bo'lsa hech narsa tarqatilmaydi. Hub serverining o'zi egallansa bu to'siq himoya qilmaydi. Sertifikat yangilanganda yangi thumbprint qo'shiladi.
 - **Rollout.** Partiyalar; yoqiq kompyuterlar oldin. Oflayn kompyuter navbatni to'xtatmaydi (15 daqiqa). Muvaffaqiyatsizlar ko'p bo'lsa yoki birinchi partiyada muvaffaqiyat bo'lmasa — pauza. Olinmagan amal 24 soatda eskiradi.
 - **Yetkazish.** Lock-state ishorasi + `GET /device/helper/software-action`; paketni faqat shu amali kutilayotgan qurilma oladi. Yuklash hub mijozining navbatini ushlab turmaydi, o'rnatish alohida worker'da — dars bloklashi kechikmaydi.
 

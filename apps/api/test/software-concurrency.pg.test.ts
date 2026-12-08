@@ -25,7 +25,7 @@ describe.skipIf(!realPg)('software rollout under parallel results (real PostgreS
   let actionId: string;
 
   beforeAll(async () => {
-    app = await startTestApp({ now: () => now, software: { dir, maxBytes: 100_000 } });
+    app = await startTestApp({ now: () => now, software: { dir, maxBytes: 100_000, publishers: ['ab'.repeat(20)] } });
   });
   beforeEach(async () => {
     now += 3_600_000;

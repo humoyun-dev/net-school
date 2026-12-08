@@ -61,7 +61,7 @@ export async function startTestApp(
     webDistDir?: string;
     extensionIds?: { chrome: string | null; edge: string | null };
     // P2g: paketlar katalogi; berilmasa katalog o'chiq.
-    software?: { dir: string; maxBytes: number };
+    software?: { dir: string; maxBytes: number; publishers: string[] };
     // P2a: media server (LiveKit); berilmasa o'chiq.
     media?: { url: string; apiKey: string; apiSecret: string };
     // P2b: dars fayllari; berilmasa o'chiq.

@@ -78,13 +78,22 @@ export type SoftwareAction = z.infer<typeof softwareActionSchema>;
 
 // Helper tomoni.
 export const helperSoftwareActionSchema = z.object({
-  action: z.object({ id: z.uuid(), type: softwareTypeSchema, sha256: z.string(), size: z.int().positive() }).nullable(),
+  action: z
+    .object({
+      id: z.uuid(),
+      type: softwareTypeSchema,
+      sha256: z.string(),
+      size: z.int().positive(),
+      // Ruxsat berilgan noshir sertifikatlari (Windows thumbprint, kichik harfda).
+      publishers: z.array(z.string().regex(/^[0-9a-f]{40}$/)),
+    })
+    .nullable(),
 });
 export type HelperSoftwareAction = z.infer<typeof helperSoftwareActionSchema>;
 
 export const helperSoftwareResultSchema = z.strictObject({
   outcome: z.enum(['done', 'failed']),
-  // 'unsigned', 'checksum_mismatch', 'download_failed', 'timeout', 'msi_<exit>', 'not_installed'.
+  // 'unsigned', 'publisher_not_allowed', 'checksum_mismatch', 'download_failed', 'timeout', 'msi_<exit>', 'not_installed'.
   code: z
     .string()
     .regex(/^[a-z0-9_]{1,40}$/)

@@ -3,7 +3,8 @@ import { chmodSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { API_CONFIG, type ApiConfig } from '../src/config/config.ts';
 import { auditEvents, devices } from '../src/db/schema.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
@@ -15,6 +16,7 @@ import { seedOrg, seedUser } from './support/seed.ts';
 const dir = mkdtempSync(join(tmpdir(), 'ns-packages-'));
 // MSI — OLE compound fayl.
 const MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const PUBLISHER = 'a1'.repeat(20);
 const msi = () => Buffer.concat([MAGIC, randomBytes(2000)]);
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
@@ -29,7 +31,7 @@ let itSupport: string;
 let teacher: string;
 
 beforeAll(async () => {
-  app = await startTestApp({ now: () => now, software: { dir, maxBytes: 10_000 } });
+  app = await startTestApp({ now: () => now, software: { dir, maxBytes: 10_000, publishers: [PUBLISHER] } });
 });
 beforeEach(async () => {
   now += 3_600_000;
@@ -198,7 +200,13 @@ describe('staged rollout', () => {
     expect(await statuses(id)).toEqual({ a: 'pending', b: 'pending', c: 'queued' });
     expect((await helper(a, 'GET', '/lock-state')).json.softwareAction).toBe(id);
     expect((await helper(c, 'GET', '/lock-state')).json.softwareAction).toBeNull();
-    expect(await pendingFor(a)).toEqual({ id, type: 'install', sha256: sha(file), size: file.length });
+    expect(await pendingFor(a)).toEqual({
+      id,
+      type: 'install',
+      sha256: sha(file),
+      size: file.length,
+      publishers: [PUBLISHER],
+    });
     const download = await helper(a, 'GET', `/packages/${sha(file)}`);
     expect(download.status).toBe(200);
     expect(download.bytes.equals(file)).toBe(true);
@@ -336,5 +344,31 @@ describe('staged rollout', () => {
     expect((await helper(other, 'GET', `/packages/${sha(file)}`)).status).toBe(403);
     expect((await helper(a, 'GET', `/packages/${'0'.repeat(64)}`)).status).toBe(403);
     expect((await report(other, id)).status).toBe(403);
+  });
+});
+
+// Noshirlar ro'yxati hub server sozlamasidan: paketni yuklay oladigan admin uni paneldan o'zgartira olmaydi.
+describe('allowed publishers', () => {
+  const software = () => app.get<ApiConfig>(API_CONFIG).software as NonNullable<ApiConfig['software']>;
+  afterEach(() => {
+    software().publishers = [PUBLISHER];
+  });
+
+  test('every action carries the list to the helper', async () => {
+    const a = await pc('a');
+    await deploy(msi(), 1);
+    expect((await helper(a, 'GET', '/software-action')).json.action.publishers).toEqual([PUBLISHER]);
+  });
+
+  test('without a list nothing can be rolled out', async () => {
+    await pc('a');
+    const pkg = (await upload(msi())).json;
+    software().publishers = [];
+    const body = { type: 'install', packageId: pkg.id, scope: { kind: 'sites', siteIds: [siteId] }, batchSize: 1 };
+    const preview = await call('POST', '/software/actions/preview', boss, body);
+    expect(preview.json.error.reason).toBe('publishers_not_configured');
+    const created = await call('POST', '/software/actions', boss, { ...body, confirmDeviceCount: 1 }, idem());
+    expect(created.status).toBe(409);
+    expect(created.json.error.reason).toBe('publishers_not_configured');
   });
 });

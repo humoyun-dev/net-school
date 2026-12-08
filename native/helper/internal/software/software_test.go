@@ -8,17 +8,26 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
+var publisher = strings.Repeat("a1", 20)
+
 type fakeInstaller struct {
+	signer  string
 	signErr error
 	exit    int
 	runErr  error
 	runs    []string
 }
 
-func (f *fakeInstaller) Verify(string) error { return f.signErr }
+func (f *fakeInstaller) Verify(string) (string, error) {
+	if f.signer == "" {
+		return publisher, f.signErr
+	}
+	return f.signer, f.signErr
+}
 func (f *fakeInstaller) Run(_ context.Context, uninstall bool, path string) (int, error) {
 	mode := "install"
 	if uninstall {
@@ -42,7 +51,7 @@ func fetch(b []byte) Fetcher {
 func run(t *testing.T, kind string, f Fetcher, ins *fakeInstaller) (Result, error) {
 	t.Helper()
 	dir := t.TempDir()
-	r, err := Execute(context.Background(), Package{Type: kind, SHA256: sum(content), Size: int64(len(content))}, dir, f, ins)
+	r, err := Execute(context.Background(), Package{Type: kind, SHA256: sum(content), Size: int64(len(content)), Publishers: []string{publisher}}, dir, f, ins)
 	if left, _ := os.ReadDir(dir); len(left) != 0 {
 		t.Fatalf("fayl qoldi: %v", left)
 	}
@@ -138,5 +147,26 @@ func TestJournalKeepsUnreportedResultsAcrossRestarts(t *testing.T) {
 	}
 	if err := j.MarkReported("a"); err != nil || len(j.Unreported()) != 0 || !j.Done("a") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// Imzo ishonchli bo'lsa ham noshir ro'yxatda bo'lmasa hech narsa ishga tushmaydi (o'chirish ham SYSTEM'da kod bajaradi).
+func TestOnlyListedPublishersRun(t *testing.T) {
+	other := strings.Repeat("b2", 20)
+	for _, kind := range []string{"install", "uninstall"} {
+		for name, list := range map[string][]string{"boshqa noshir": {other}, "bo'sh ro'yxat": nil} {
+			ins := &fakeInstaller{}
+			p := Package{Type: kind, SHA256: sum(content), Size: int64(len(content)), Publishers: list}
+			r, err := Execute(context.Background(), p, t.TempDir(), fetch(content), ins)
+			if err != nil || r != (Result{Outcome: Failed, Code: "publisher_not_allowed"}) || len(ins.runs) != 0 {
+				t.Errorf("%s %s: %+v %v runs=%v", kind, name, r, err, ins.runs)
+			}
+		}
+		// Sertifikat yangilanganda ro'yxatda eski va yangisi birga turadi.
+		ins := &fakeInstaller{}
+		p := Package{Type: kind, SHA256: sum(content), Size: int64(len(content)), Publishers: []string{other, publisher}}
+		if r, err := Execute(context.Background(), p, t.TempDir(), fetch(content), ins); err != nil || r.Outcome != Done {
+			t.Errorf("%s: %+v %v", kind, r, err)
+		}
 	}
 }
