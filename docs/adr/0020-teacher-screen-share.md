@@ -22,3 +22,12 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 - LiveKit kaliti `.env`da va `docker inspect`da ko'rinadi (`secrets/` + `key_file`ga o'tkazish mumkin).
 - Compose 101 ta UDP port ochadi; e2e bitta UDP port bilan ishlaydi — production sozlamasi sinalmagan.
 - Tomosha tokeni 10 daqiqalik, lekin ulangan sessiyani faqat xonani o'chirish uzadi.
+
+## O'quvchi ekranini sinfga ko'rsatish (2026-12-08)
+
+- O'qituvchi kompyuter kartochkasidan tanlaydi (dars egasi yoki bino admini; kompyuter shu darsda va online). **O'quvchidan hech nima so'ralmaydi** (egasining qarori). Uzatilayotgan paytda o'quvchi ekranida kichik, bosishni to'smaydigan "Ekraningiz sinfga ko'rsatilmoqda" yozuvi turadi (**mening qarorim**, egasi tasdiqlamagan): aks holda o'quvchi parol terayotganini butun sinf ko'rayotganidan bexabar qoladi.
+- Bir darsda bitta ko'rsatuv. Taqdim etuvchi faqat `screen_share` publish; sinfdoshlar va o'qituvchi faqat subscribe; sinfdoshlar qurilma id'sini ko'rmaydi.
+- Kompyuter qulflansa, oflayn bo'lsa (60 s), dars tugasa yoki o'qituvchi to'xtatsa uzatish tugaydi. Kadrlar saqlanmaydi.
+- Haqiqiy ekranni olish (Windows) hali sinalmagan: uchdan-uchga sinovda ekran o'rniga rasm uzatiladi.
+- Yangilash tartibi: avval hub, keyin kompyuterlar. Eski Companion taqdim eta olmaydi.
+

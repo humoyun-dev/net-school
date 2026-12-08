@@ -58,10 +58,12 @@ export function RoomPage(props: {
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(45);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const [presenting, setPresenting] = useState<{ id: string; hostname: string } | null>(null);
+  const [chosen, setPresenting] = useState<{ lessonId: string; id: string; hostname: string } | null>(null);
   const [showingMine, setShowingMine] = useState(false);
   const media = useLoad('media', (signal) => api.get('/api/v1/media', mediaInfoSchema, signal));
   const lesson = state.lesson?.status === 'active' ? state.lesson : null;
+  // Tanlov faqat shu darsniki: keyingi dars boshlanganda oldingi o'quvchi ekrani o'zi ko'rsatilib ketmaydi.
+  const presenting = chosen && chosen.lessonId === lesson?.id ? chosen : null;
   const members = useMemo(() => new Set(lesson?.deviceIds ?? []), [lesson?.deviceIds]);
   const membersRef = useRef(members);
   membersRef.current = members;
@@ -252,7 +254,7 @@ export function RoomPage(props: {
                           size="icon"
                           aria-label={`${t('show.student.start')}: ${d.hostname}`}
                           title={t('show.student.start')}
-                          onClick={() => setPresenting({ id: d.id, hostname: d.hostname })}
+                          onClick={() => setPresenting({ lessonId: lesson.id, id: d.id, hostname: d.hostname })}
                         >
                           <ScreenShare />
                         </Button>
