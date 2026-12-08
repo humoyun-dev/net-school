@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { EndLessonRequest, Lesson, RoomRestart, StartLessonRequest } from '@netschool/contracts';
 import { authorize } from '@netschool/domain';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
@@ -192,12 +192,19 @@ export class LessonsService {
     const result = await this.idempotency.run(ctx, `POST /lessons/${lesson.id}/restart`, key, {}, 200, async (tx) => {
       const now = this.now();
       // `scheduled` sharti: PowerWorker boshlab yuborgan amal o'zgartirilmaydi.
+      const scheduled = and(eq(powerActions.lessonId, lesson.id), eq(powerActions.status, 'scheduled'));
+      const soon = new Date(now + 60_000);
+      // Faqat oldinga suriladi: takror bosish qayta yuklashni kechiktirmaydi va qayta ogohlantirmaydi.
       const [action] = await tx
         .update(powerActions)
-        .set({ runAt: new Date(now + 60_000) })
-        .where(and(eq(powerActions.lessonId, lesson.id), eq(powerActions.status, 'scheduled')))
+        .set({ runAt: soon })
+        .where(and(scheduled, gt(powerActions.runAt, soon)))
         .returning();
-      if (!action) throw new ApiError('conflict', 'No pending restart');
+      if (!action) {
+        const [pending] = await tx.select().from(powerActions).where(scheduled);
+        if (!pending) throw new ApiError('conflict', 'No pending restart');
+        return { restart: restartView(pending, true) };
+      }
       const { deviceIds } = action.scope as { deviceIds: string[] };
       await withdrawWarnings(tx, [lesson.id], now);
       await warnRestart(tx, lesson, deviceIds, now, 1, actor.userId);
