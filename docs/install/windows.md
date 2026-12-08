@@ -14,6 +14,10 @@ uchun har kompyuterda:
 3. **Disk shifrlash:** BitLocker (Pro/Education) yoki "Шифрование устройства" (Home). Tiklash kalitini IT saqlaydi.
 4. **O'quvchi hisobi standart** (administrator emas). Administrator hisobining paroli faqat IT'da.
 5. Wake-on-LAN kerak bo'lsa BIOS va tarmoq kartasida yoqiladi.
+6. **Uyqu.** Uyqudagi kompyuterni ko'rish, boshqarish va bloklash ishlamaydi. Helper bo'sh turgan kompyuterni uxlatmaydi
+   (ekran o'chishi mumkin), lekin "Sleep" tugmasi, quvvat tugmasi va qopqoq yopilishini to'xtatmaydi. Noutbukda
+   administrator PowerShell'ida: `powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0` va
+   `powercfg /setactive SCHEME_CURRENT`.
 
 ## 1. Tayyorgarlik
 

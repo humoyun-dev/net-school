@@ -18,6 +18,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
 	"github.com/humoyun-dev/net-school/native/helper/internal/guard"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/keepawake"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/lock"
 	"github.com/humoyun-dev/net-school/native/helper/internal/meshwatch"
@@ -188,7 +189,7 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 				return startSystem(toSession(s), p.helperExe, []string{"guard"})
 			})
 		}, supervise.SystemClock{}),
-		Mesh:     meshFunc(meshwatch.Check),
+		Mesh:     windowsMesh{},
 		Sessions: consoleSessions{},
 		Shell:    newExplorerShell(p.explorerExe),
 		Clock:    clock,
@@ -223,6 +224,12 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 			}
 		}
 	}()
+
+	if release, err := keepawake.Hold("NetSchool: sinf kompyuteri uxlamaydi"); err != nil {
+		log.Warn("uyquni taqiqlab bo'lmadi: %v", err)
+	} else {
+		defer release()
+	}
 
 	const accepts = winsvc.AcceptStop | winsvc.AcceptShutdown | winsvc.AcceptSessionChange
 	changes <- winsvc.Status{State: winsvc.Running, Accepts: accepts}
@@ -329,9 +336,10 @@ type launcher func() (supervise.Proc, error)
 
 func (l launcher) Start() (supervise.Proc, error) { return l() }
 
-type meshFunc func() (string, error)
+type windowsMesh struct{}
 
-func (m meshFunc) Check() (string, error) { return m() }
+func (windowsMesh) Check() (string, error) { return meshwatch.Check() }
+func (windowsMesh) Restart() error         { return meshwatch.Restart() }
 
 type consoleSessions struct{}
 

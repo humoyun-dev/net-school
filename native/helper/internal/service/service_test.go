@@ -214,11 +214,13 @@ func (c *fakeChild) State() string    { return c.state }
 func (c *fakeChild) LastError() error { return nil }
 
 type fakeMesh struct {
-	state  string
-	checks int
+	state    string
+	checks   int
+	restarts int
 }
 
 func (m *fakeMesh) Check() (string, error) { m.checks++; return m.state, nil }
+func (m *fakeMesh) Restart() error         { m.restarts++; return nil }
 
 type fakeSessions struct {
 	s   Session

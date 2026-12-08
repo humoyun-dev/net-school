@@ -60,3 +60,21 @@ func check(name string) (string, error) {
 		return StateStopped, nil
 	}
 }
+
+// Restart ishlayotgan xizmatga to'xtash buyrug'ini yuboradi; keyingi Check uni ishga tushiradi.
+func Restart() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("SCM'ga ulanilmadi: %w", err)
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(ServiceName)
+	if err != nil {
+		return fmt.Errorf("%q xizmati ochilmadi: %w", ServiceName, err)
+	}
+	defer s.Close()
+	if _, err := s.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+		return fmt.Errorf("%q to'xtamadi: %w", ServiceName, err)
+	}
+	return nil
+}

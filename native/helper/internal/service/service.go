@@ -117,6 +117,8 @@ type Child interface {
 // Mesh meshwatch: MeshAgent xizmatini tekshiradi va to'xtagan bo'lsa ishga tushiradi.
 type Mesh interface {
 	Check() (state string, err error)
+	// Restart ishlab turgan, lekin hub'ga ulanmagan xizmatni to'xtatadi; Check uni qayta ishga tushiradi.
+	Restart() error
 }
 
 // Sessions faol konsol sessiyasini topadi (session.ActiveConsole).
@@ -199,6 +201,7 @@ type Service struct {
 	sessionSince time.Duration
 
 	mesh      string
+	recovery  meshRecovery
 	inventory *hub.Inventory
 
 	// keyingi bajarilish paytlari (uptime); nol — birinchi Step'da.
@@ -279,6 +282,15 @@ func (s *Service) Step(ctx context.Context) {
 	if due(&s.nextPoll, now, HubPollInterval) {
 		state, err := s.d.Hub.LockState(ctx)
 		s.note("hub lock-state", err)
+		var meshOnline *bool
+		if err == nil {
+			meshOnline = state.MeshAgentOnline
+		}
+		if s.recovery.Observe(now, meshOnline) {
+			s.d.Log("hub MeshAgent'ni oflayn deyapti: xizmat qayta ishga tushiriladi")
+			s.note("MeshAgent restart", s.d.Mesh.Restart())
+			s.nextMesh = now + time.Second
+		}
 		if err == nil {
 			s.d.Lock.Apply(state)
 			if s.d.Baseline != nil {

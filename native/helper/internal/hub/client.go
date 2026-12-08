@@ -39,6 +39,8 @@ type LockState struct {
 	AccountAction *string `json:"accountAction"`
 	// SoftwareAction P2g: kutilayotgan dastur amali (eski hub yubormaydi).
 	SoftwareAction *string `json:"softwareAction"`
+	// MeshAgentOnline MeshCentral shu kompyuter agentini ko'ryaptimi; nil — hub bilmaydi yoki eski hub.
+	MeshAgentOnline *bool `json:"meshAgentOnline"`
 }
 
 // Status helper komponentlarining joriy holati (`helperStatusSchema`). Qiymatlar quyidagi konstantalardan; hub
