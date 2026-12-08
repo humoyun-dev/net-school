@@ -85,6 +85,12 @@ $s.Status; $s.SignerCertificate.Subject; $s.SignerCertificate.Thumbprint
 
 `Status` `Valid` bo'lishi shart. O'zgartirgach `docker compose up -d` bilan API qayta ishga tushiriladi.
 
+## NetSchool'ni markazdan yangilash
+
+1. Bir marta, reliz yig'iladigan kompyuterda: `pnpm release:keygen`. Chiqqan `UPDATE_PUBLIC_KEY=...` qatorini `infra/compose/.env`ga yozing va API'ni qayta ishga tushiring. Maxfiy kalitni (`~/.netschool/update-signing.key`) oflayn zaxiralang.
+2. Har yangilanishda: `pnpm release`, keyin panelda **Dasturlar** → `.nsu` faylni yuklab, "NetSchool'ni yangilash" amalini bering.
+3. Kompyuterda shu kalit bilan yig'ilgan Helper bo'lishi kerak: birinchi marta qo'lda `install.cmd` (shu relizning zip'idan).
+
 ## Cheklovlar
 
 - MeshCentral `autoBackup` o'chiq: backup rejasi (NetSchool DB + MeshCentral DB + MeshCentral data/sertifikatlar) alohida vazifa (spec §13).

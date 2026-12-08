@@ -148,6 +148,13 @@
       "when": 1796691058574,
       "tag": "0020_acoustic_norrin_radd",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796720128363,
+      "tag": "0021_empty_richard_fisk",
+      "breakpoints": true
     }
   ]
 }

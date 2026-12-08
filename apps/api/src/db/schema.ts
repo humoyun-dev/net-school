@@ -981,7 +981,7 @@ export const softwareActions = pgTable(
       columns: [t.organizationId, t.requestedBy],
       foreignColumns: [users.organizationId, users.id],
     }),
-    check('software_actions_type', sql`${t.type} in ('install', 'uninstall')`),
+    check('software_actions_type', sql`${t.type} in ('install', 'uninstall', 'update')`),
     check('software_actions_status', sql`${t.status} in ('running', 'paused', 'completed', 'cancelled')`),
     index('software_actions_org_created').on(t.organizationId, t.createdAt.desc()),
   ],

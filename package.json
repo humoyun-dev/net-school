@@ -17,6 +17,8 @@
     "build:api": "pnpm --filter @netschool/api build",
     "build:web": "pnpm --filter @netschool/web build",
     "build:helper": "node scripts/build-helper.mjs",
+    "release": "node scripts/release.mjs build",
+    "release:keygen": "node scripts/release.mjs keygen",
     "build:extension": "pnpm --filter @netschool/browser-extension build",
     "test:helper": "cd native/helper && go vet ./... && go test ./...",
     "test:e2e:companion": "NETSCHOOL_COMPANION_TEST_BUILD=1 pnpm --filter @netschool/companion build && vitest run --project companion-e2e",

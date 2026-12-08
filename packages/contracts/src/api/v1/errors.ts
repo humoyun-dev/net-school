@@ -34,6 +34,7 @@ export const CONFLICT_REASONS = [
   'mesh_node_not_found',
   'package_exists',
   'publishers_not_configured',
+  'package_kind',
   'action_not_paused',
   'action_finished',
   'quota_exceeded',

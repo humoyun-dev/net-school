@@ -11,6 +11,7 @@ const PACKAGE = id(70);
 const ACTION = id(80);
 const pkg = {
   id: PACKAGE,
+  kind: 'msi' as const,
   name: '7-Zip',
   version: '24.9',
   fileName: '7z.msi',
@@ -68,7 +69,7 @@ describe('software page', () => {
   test('the organization admin uploads an MSI with its name and version', async () => {
     const { sent } = renderPage(<SoftwarePage />, orgAdmin, fake);
     const file = new File(['x'], 'Chrome 139.msi');
-    fireEvent.change(await screen.findByLabelText('MSI fayl'), { target: { files: [file] } });
+    fireEvent.change(await screen.findByLabelText('Paket fayli (.msi yoki .nsu)'), { target: { files: [file] } });
     fireEvent.change(screen.getByLabelText('Nomi'), { target: { value: 'Chrome' } });
     fireEvent.change(screen.getByLabelText('Versiya'), { target: { value: '139' } });
     fireEvent.click(screen.getByRole('button', { name: 'Katalogga yuklash' }));
@@ -79,10 +80,42 @@ describe('software page', () => {
     });
   });
 
+  const release = { ...pkg, id: id(71), kind: 'netschool' as const, name: 'NetSchool', version: 'abc1234' };
+  const withRelease: Fake = {
+    ...fake,
+    get: (p) => (p === '/api/v1/software/packages' ? { packages: [release, pkg] } : fake.get(p)),
+  };
+
+  test('a NetSchool release is deployed as an update, an MSI never is', async () => {
+    const { sent } = renderPage(<SoftwarePage />, orgAdmin, withRelease);
+    await screen.findByRole('option', { name: 'NetSchool abc1234' });
+    expect(screen.getByRole('option', { name: "NetSchool'ni yangilash" })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: "O'chirish" })).toBeNull();
+    fireEvent.click(screen.getByLabelText('Butun universitet'));
+    fireEvent.click(screen.getByRole('button', { name: 'Davom etish' }));
+    await screen.findByRole('dialog');
+    expect(sent[0]?.body).toMatchObject({ type: 'update', packageId: release.id });
+  });
+
+  test('only the organization admin is offered NetSchool releases', async () => {
+    renderPage(<SoftwarePage />, siteIt, withRelease);
+    expect(await screen.findByRole('option', { name: '7-Zip 24.9' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'NetSchool abc1234' })).toBeNull();
+  });
+
+  test('a release is uploaded without typing its name or version', async () => {
+    const { sent } = renderPage(<SoftwarePage />, orgAdmin, fake);
+    const file = new File(['x'], 'netschool-abc1234.nsu');
+    fireEvent.change(await screen.findByLabelText('Paket fayli (.msi yoki .nsu)'), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Katalogga yuklash' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.path).toContain('fileName=netschool-abc1234.nsu');
+  });
+
   test('IT support deploys but cannot upload', async () => {
     renderPage(<SoftwarePage />, siteIt, fake);
     expect(await screen.findByRole('option', { name: '7-Zip 24.9' })).toBeTruthy();
-    expect(screen.queryByLabelText('MSI fayl')).toBeNull();
+    expect(screen.queryByLabelText('Paket fayli (.msi yoki .nsu)')).toBeNull();
   });
 
   test('a deployment shows the device count and needs it typed', async () => {

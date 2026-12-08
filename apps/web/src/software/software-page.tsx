@@ -9,7 +9,6 @@ import {
   softwareActionSchema,
   softwarePackageSchema,
   softwarePreviewSchema,
-  softwareTypeSchema,
 } from '@netschool/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -101,12 +100,17 @@ function SoftwarePanel() {
 function DeployForm(props: { packages: SoftwarePackage[]; orgWide: boolean; onCreated: (id: string) => void }) {
   const api = useApi();
   const t = useT();
-  const [type, setType] = useState<SoftwareType>('install');
+  const [msiType, setType] = useState<SoftwareType>('install');
   const [chosen, setChosen] = useState('');
   const [batch, setBatch] = useState('10');
   const [scope, setScope] = useState<PowerScope | null>(null);
   const onScope = useCallback((s: PowerScope | null) => setScope(s), []);
-  const packageId = props.packages.some((p) => p.id === chosen) ? chosen : (props.packages[0]?.id ?? '');
+  // NetSchool relizini faqat bosh administrator tarqatadi (server ham rad etadi).
+  const packages = props.packages.filter((p) => props.orgWide || p.kind !== 'netschool');
+  const packageId = packages.some((p) => p.id === chosen) ? chosen : (packages[0]?.id ?? '');
+  const release = packages.find((p) => p.id === packageId)?.kind === 'netschool';
+  const type: SoftwareType = release ? 'update' : msiType;
+  const types: SoftwareType[] = release ? ['update'] : ['install', 'uninstall'];
   const batchSize = Number(batch);
   const label = (id: string) => {
     const p = props.packages.find((x) => x.id === id);
@@ -149,7 +153,7 @@ function DeployForm(props: { packages: SoftwarePackage[]; orgWide: boolean; onCr
     >
       <Field label={t('software.package')}>
         <Select value={packageId} onChange={(e) => setChosen(e.target.value)}>
-          {props.packages.map((p) => (
+          {packages.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} {p.version}
             </option>
@@ -158,7 +162,7 @@ function DeployForm(props: { packages: SoftwarePackage[]; orgWide: boolean; onCr
       </Field>
       <Field label={t('software.deploy')}>
         <Select value={type} onChange={(e) => setType(e.target.value as SoftwareType)}>
-          {softwareTypeSchema.options.map((o) => (
+          {types.map((o) => (
             <option key={o} value={o}>
               {t(`software.type.${o}`)}
             </option>
@@ -243,7 +247,9 @@ function Upload(props: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   // Fayl tanlagich boshqarilmaydi: muvaffaqiyatdan keyin forma qayta yaratiladi.
   const [round, setRound] = useState(0);
-  const ready = file !== null && name.trim() !== '' && version.trim() !== '' && !busy;
+  // Relizning nomi va versiyasini hub imzolangan manifestdan oladi: yozish shart emas.
+  const release = file?.name.toLowerCase().endsWith('.nsu') ?? false;
+  const ready = file !== null && (release || (name.trim() !== '' && version.trim() !== '')) && !busy;
   return (
     <form
       key={round}
@@ -253,7 +259,11 @@ function Upload(props: { onDone: () => void }) {
         if (!file) return;
         setBusy(true);
         setError(null);
-        const query = new URLSearchParams({ name: name.trim(), version: version.trim(), fileName: file.name });
+        const query = new URLSearchParams({
+          name: release ? 'NetSchool' : name.trim(),
+          version: release ? '-' : version.trim(),
+          fileName: file.name,
+        });
         try {
           await api.upload(`/api/v1/software/packages?${query}`, file, softwarePackageSchema);
           setFile(null);
@@ -270,7 +280,7 @@ function Upload(props: { onDone: () => void }) {
       <Field label={t('software.file')}>
         <input
           type="file"
-          accept=".msi"
+          accept=".msi,.nsu"
           className="text-[12px]"
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
         />

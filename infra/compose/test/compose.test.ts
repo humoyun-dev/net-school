@@ -42,6 +42,8 @@ describe('compose topology', () => {
   test('no secret values appear in the compose file', () => {
     for (const [name, service] of Object.entries(services)) {
       for (const [key, value] of Object.entries(service.environment ?? {})) {
+        // Reliz ochiq kaliti sir emas (ADR 0021).
+        if (key === 'UPDATE_PUBLIC_KEY') continue;
         if (/PASSWORD|_KEY|SECRET|DATABASE_URL|TLS_CERT/.test(key)) {
           expect(key, `${name}.${key}`).toMatch(/_FILE$/);
           expect(String(value), `${name}.${key}`).toMatch(/^\/run\/secrets\//);

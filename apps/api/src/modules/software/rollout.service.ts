@@ -22,13 +22,13 @@ import { Idempotency } from '../../common/idempotency.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { devices, softwareActions, softwareActionTargets, softwarePackages } from '../../db/schema.ts';
+import { devices, lessonDevices, softwareActions, softwareActionTargets, softwarePackages } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import type { AuthenticatedDevice } from '../devices/device-auth.guard.ts';
 import { HELPER_STATUS_FRESH_MS } from '../devices/enforcement.ts';
 import { requireConfirmation, visibleSitesFilter } from '../power/power.service.ts';
 import { authorizeScope, canManage, resolveScope, scopeSummary } from '../power/power-scope.ts';
-import { packageFile } from './catalog.service.ts';
+import { packageFile, packageKind } from './catalog.service.ts';
 
 // Helper amalni shuncha vaqtda olib ketmasa (oflayn) yoki olib ketib natija bermasa, partiya uni kutmaydi.
 export const FETCH_WAIT_MS = 15 * 60_000;
@@ -42,14 +42,17 @@ type Summary = Record<SoftwareTargetStatus, number>;
 
 // Hisobot bergan, lekin `software`ni bilmaydigan helper amalni hech qachon olmaydi. Hisobot bermagan kompyuter
 // (hali yoqilmagan) kutiladi.
-const outdated = (helperStatus: unknown): boolean => {
+const outdated = (helperStatus: unknown, type: string): boolean => {
   const parsed = helperStatusSchema.safeParse(helperStatus);
-  return parsed.success && !parsed.data.features?.includes('software');
+  return parsed.success && !parsed.data.features?.includes(type === 'update' ? 'update' : 'software');
 };
 
 const emptySummary = () => Object.fromEntries(softwareTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
 
 type PendingSoftware = Omit<NonNullable<HelperSoftwareAction['action']>, 'publishers'>;
+
+const inLesson = sql`exists (select 1 from ${lessonDevices}
+  where ${lessonDevices.deviceId} = ${softwareActionTargets.deviceId} and ${lessonDevices.releasedAt} is null)`;
 
 // Qurilmaga yetkaziladigan eng eski amal.
 export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<PendingSoftware | null> {
@@ -63,7 +66,14 @@ export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<Pendi
     .from(softwareActionTargets)
     .innerJoin(softwareActions, eq(softwareActions.id, softwareActionTargets.actionId))
     .innerJoin(softwarePackages, eq(softwarePackages.id, softwareActions.packageId))
-    .where(and(eq(softwareActionTargets.deviceId, deviceId), eq(softwareActionTargets.status, 'pending')))
+    .where(
+      and(
+        eq(softwareActionTargets.deviceId, deviceId),
+        eq(softwareActionTargets.status, 'pending'),
+        // Yangilanish Companion'ni qayta ishga tushiradi (bloklangan ekran ochiladi): dars tugaguncha berilmaydi.
+        sql`not (${softwareActions.type} = 'update' and ${inLesson})`,
+      ),
+    )
     .orderBy(asc(softwareActions.createdAt), asc(softwareActions.id))
     .limit(1);
   return (row as PendingSoftware | undefined) ?? null;
@@ -84,13 +94,12 @@ export class RolloutService {
 
   async preview(ctx: RequestContext, input: PreviewSoftwareActionRequest): Promise<SoftwarePreview> {
     await this.#authorize(ctx, input.scope);
-    this.#requirePublishers();
-    await this.#package(this.access.actor(ctx).organizationId, input.packageId);
+    await this.#requireDeployable(ctx, input);
     const rows = await this.#scopeDevices(this.access.actor(ctx).organizationId, input.scope);
     return {
       deviceCount: rows.length,
       noHelper: rows.filter((r) => !r.helperPublicKey).length,
-      outdated: rows.filter((r) => r.helperPublicKey && outdated(r.helperStatus)).length,
+      outdated: rows.filter((r) => r.helperPublicKey && outdated(r.helperStatus, input.type)).length,
       offline: rows.filter((r) => r.helperPublicKey && !this.#online(r.helperStatusAt)).length,
     };
   }
@@ -105,20 +114,21 @@ export class RolloutService {
     const route = 'POST /software/actions';
     const stored = await this.idempotency.replay<SoftwareAction>(ctx, route, key, input);
     if (stored) return stored;
-    this.#requirePublishers();
-    const pkg = await this.#package(actor.organizationId, input.packageId);
+    const pkg = await this.#requireDeployable(ctx, input);
     const rows = await this.#scopeDevices(actor.organizationId, input.scope);
     if (rows.length === 0) throw new ApiError('conflict', 'No devices in scope');
     requireConfirmation(rows.length, input.confirmDeviceCount);
     const at = new Date(this.now());
     // Hozir yoqiq kompyuterlar oldin: birinchi partiya haqiqiy sinov bo'lsin.
     const keyed = rows
-      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus))
+      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type))
       .sort((a, b) => Number(this.#online(b.helperStatusAt)) - Number(this.#online(a.helperStatusAt)));
     // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
     const unable = [
       ...rows.filter((r) => !r.helperPublicKey).map((d) => ({ ...d, code: 'no_helper' })),
-      ...rows.filter((r) => r.helperPublicKey && outdated(r.helperStatus)).map((d) => ({ ...d, code: 'outdated' })),
+      ...rows
+        .filter((r) => r.helperPublicKey && outdated(r.helperStatus, input.type))
+        .map((d) => ({ ...d, code: 'outdated' })),
     ];
 
     return this.idempotency.run(ctx, route, key, input, 202, async (tx) => {
@@ -363,6 +373,20 @@ export class RolloutService {
       try {
         await this.db.transaction(async (tx) => {
           const action = await this.#lock(tx, id);
+          if (action.type === 'update') {
+            // Darsdagi kompyuter "javob bermadi" hisoblanmaydi: kutish vaqti dars tugagach boshlanadi.
+            await tx
+              .update(softwareActionTargets)
+              .set({ releasedAt: at })
+              .where(
+                and(
+                  eq(softwareActionTargets.actionId, action.id),
+                  eq(softwareActionTargets.status, 'pending'),
+                  isNull(softwareActionTargets.fetchedAt),
+                  inLesson,
+                ),
+              );
+          }
           await this.#expire(tx, action, at);
           await this.#advance(tx, action, at);
         });
@@ -492,6 +516,25 @@ export class RolloutService {
       return this.access.deny(ctx, 'software.deploy', { targetType: 'software_action', targetId: id });
     }
     return action;
+  }
+
+  // O'rnatish: noshirlar ro'yxati. O'zini yangilash: faqat bosh administrator, ro'yxat o'rniga reliz imzosi.
+  async #requireDeployable(ctx: RequestContext, input: PreviewSoftwareActionRequest) {
+    const { organizationId } = this.access.actor(ctx);
+    if (input.type === 'update') {
+      await this.access.require(
+        ctx,
+        'software.publish',
+        { organizationId, siteId: null },
+        { targetType: 'software_package', targetId: input.packageId },
+      );
+    }
+    const pkg = await this.#package(organizationId, input.packageId);
+    if ((input.type === 'update') !== (packageKind(pkg.fileName) === 'netschool')) {
+      throw new ApiError('conflict', 'This package cannot be used for this action', 'package_kind');
+    }
+    if (input.type !== 'update') this.#requirePublishers();
+    return pkg;
   }
 
   #requirePublishers(): void {

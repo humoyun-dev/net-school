@@ -16,14 +16,20 @@ import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { softwarePackages } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
+import { readBundle } from './bundle.ts';
 
 // MSI — OLE compound fayl; boshqa narsa katalogga kirmaydi (imzoni helper tekshiradi).
 const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
 type PackageRow = typeof softwarePackages.$inferSelect;
 
+// Tur fayl nomidan: yuklashda ikkala tur ham o'z formati bo'yicha tekshirilgan.
+export const packageKind = (fileName: string): SoftwarePackage['kind'] =>
+  fileName.toLowerCase().endsWith('.nsu') ? 'netschool' : 'msi';
+
 export const presentPackage = (p: PackageRow): SoftwarePackage => ({
   id: p.id,
+  kind: packageKind(p.fileName),
   name: p.name,
   version: p.version,
   fileName: p.fileName,
@@ -72,14 +78,24 @@ export class CatalogService {
     try {
       const { size, sha256, head, tooLarge } = await receiveFile(body, temp, maxBytes, OLE_MAGIC.length);
       if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
-      if (!head.equals(OLE_MAGIC)) throw new ApiError('validation_failed', 'File is not a Windows Installer package');
+      const stored = { ...meta };
+      if (packageKind(meta.fileName) === 'netschool') {
+        const key = this.#store().updateKey;
+        const manifest = key ? await readBundle(temp, key) : null;
+        if (!manifest) throw new ApiError('validation_failed', 'File is not an update signed with the release key');
+        // Nom va versiya imzolangan manifestdan: admin qo'lda yozgani bilan adashtirilmaydi.
+        stored.name = 'NetSchool';
+        stored.version = manifest.version;
+      } else if (!head.equals(OLE_MAGIC)) {
+        throw new ApiError('validation_failed', 'File is not a Windows Installer package');
+      }
       return await this.db.transaction(async (tx) => {
         // Takror (parallel yuklash ham) qisman unique indeks bilan rad etiladi.
         const [row] = await tx
           .insert(softwarePackages)
           .values({
             organizationId: actor.organizationId,
-            ...meta,
+            ...stored,
             size,
             sha256,
             createdBy: actor.userId,
@@ -87,7 +103,7 @@ export class CatalogService {
           })
           .returning();
         if (!row) throw new Error('package insert failed');
-        await this.#ok(tx, ctx, 'software.package_upload', row.id, { ...meta, size, sha256 });
+        await this.#ok(tx, ctx, 'software.package_upload', row.id, { ...stored, size, sha256 });
         // Fayl yozuvdan keyin joyiga qo'yiladi: rename yiqilsa yozuv ham bekor bo'ladi.
         await rename(temp, packageFile(dir, sha256));
         return presentPackage(row);
