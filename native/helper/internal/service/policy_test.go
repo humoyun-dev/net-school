@@ -542,3 +542,24 @@ func TestNewHintFetches(t *testing.T) {
 		t.Fatalf("suspended=%v fetches=%d", w.suspended, w.fetches)
 	}
 }
+
+// Xizmat lock-state'dagi istisno ID'sini agentga beradi: istisno poll'lar orasida bekor bo'lmaydi, hub uni olib
+// tashlasa keyingi poll'da tugaydi.
+func TestServicePassesSuspensionHint(t *testing.T) {
+	w := &policyWorld{raw: appBlockPolicy(susA, 600)}
+	id := susA
+	h := newHarnessWith(t, func(h *harness) {
+		h.hub.state.AppBlockSuspension = &id
+		h.svc.d.Baseline = w.agent()
+	})
+	polls := int(HubPollInterval / time.Second)
+	h.steps(2 * polls)
+	if w.fetches != 1 || slices.Contains(w.suspended, false) {
+		t.Fatalf("fetches=%d suspended=%v", w.fetches, w.suspended)
+	}
+	h.hub.state.AppBlockSuspension = nil
+	h.steps(polls)
+	if w.suspended[len(w.suspended)-1] {
+		t.Fatalf("istisno bekor bo'lmadi: %v", w.suspended)
+	}
+}
