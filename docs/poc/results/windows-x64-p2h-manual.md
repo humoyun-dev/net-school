@@ -2,7 +2,7 @@
 
 **Natija: hali o'tkazilmagan.** To'ldirilmaguncha P2h "tayyor" deb hisoblanmaydi va release yo'q (spec §7.1). Qaror: [ADR 0022](../../adr/0022-os-restrictions.md). Spike: [natija](windows-x64-applocker-spike.md) (faqat Home, faqat EXE).
 
-Sana: — · Kompyuter: — · Windows nashri va build: — · Hub commit: — · Helper versiyasi: —
+Sana: — · Kompyuter: — · Windows nashri, build va UBR: — · Hub commit: — · Helper versiyasi: —
 
 ## Tayyorgarlik
 
@@ -30,6 +30,7 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | A10 | Oboi o'zgartirish (Sozlamalar → Shaxsiylashtirish, ish stoli kontekst menyusi, tema) | o'zgarmaydi / sozlama bloklangan | pending | pending |
 | A11 | Qulf paytida ham ishlaydi: bloklash (P2d1) overlay'i va oboi qulfi bir-biriga xalaqit bermaydi | ikkalasi ishlaydi | pending | pending |
 | A12 | Bloklash qo'llanishidan blokgacha vaqt (qoida yozilgandan `bloklandi`gacha, soniya) | yozib oling | pending | pending |
+| A13 | Windows build va UBR: `reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild` va `/v UBR` | yozib oling (Pro/Home'da AppLocker KB5024351 yoki uni o'z ichiga olgan keyingi yangilanishga tayanadi, kodda tekshiruv yo'q). A1 `applied`, lekin A2–A5 bloklanmasa — soxta `applied` (ADR 0022 qoldiq risk 8), Topilmalar'ga | pending | pending |
 
 ## B. Admin o'quvchi
 
@@ -74,10 +75,12 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | E2 | Domen kompyuteri, GPO AppLocker qoidasi | `domain_policy_conflict` | not_tested | not_tested |
 | E3 | Qoida o'chirildi (panel) | bizning yozuvlar olib tashlanadi, `System32\AppLocker\MDM`da fayl qolmaydi; `AppIDSvc` start turi qaytmasligi mumkin (best effort), siyosatsiz bloklamaydi | pending | pending |
 | E4 | **Uninstall o'quvchilar tizimdan chiqqan paytda** (`uninstall.cmd`, admin) | one-shot SYSTEM vazifasi `applocker-restore` qoidalarni olib tashlaydi; reboot'siz Downloads'dagi `.exe` ochiladi | pending | pending |
-| E5 | **Uninstall zaxira yo'li:** panelda qoidani o'chiring, receipt'ni kuting, keyin uninstall | qoidalar allaqachon yo'q, uninstall toza | pending | pending |
+| E5 | **Uninstall zaxira yo'li** ([o'rnatish §4](../../install/windows.md#4-ochirish-faqat-it)): faqat shu kompyuter uchun vaqtincha olib turish (90 daqiqa), 5 daqiqa kuting, plitka hali "vaqtincha olib turilgan" (receipt `failed/suspended`, `apply_failed` emas), olib turish tugamasdan uninstall | qoidalarni xizmat olib tashlagan; uninstall chiqishida "SYSTEM vazifasi orqali" qatori yo'q, uninstall toza, `System32\AppLocker\MDM` da fayl yo'q | pending | pending |
 | E6 | Uninstall'dan keyin hisoblar | demote qilinganlar o'zi qaytmaydi; ro'yxat chiqadi, jurnal qoladi | pending | pending |
 | E7 | Uninstall'dan keyin oboi qulfi | har yuklangan va yuklanmagan hive'da qaytariladi | pending | pending |
 | E8 | Helper jarayoni o'ldirilsa | PowerShell bolalari ham o'ladi (Job), yetim qoidalar keyingi startda jurnalsiz ham o'zlashtiriladi | pending | pending |
+| E9 | **Jurnalsiz qoidalar** (eski helper'ga qaytish taqlidi): qoidalar amalda, `sc stop NetSchoolHelper`, `%ProgramData%\NetSchool\helper\applocker-journal.json` ni o'chiring, keyin `uninstall.cmd` | uninstall MDM fayllarini ko'rib SYSTEM vazifasini ishga tushiradi, qoidalar olib tashlanadi, Downloads'dagi `.exe` ochiladi | pending | pending |
+| E10 | [Favqulodda olib tashlash](#favqulodda-olib-tashlash) buyrug'i: SYSTEM sifatida, keyin administrator sifatida (`netschool-helper.exe applocker-restore` to'g'ridan-to'g'ri) | SYSTEM: natija fayli bo'sh, qoidalar yo'q. Administrator: xato ("tasdiqlanmadi" yoki kirish rad etildi), soxta muvaffaqiyat yo'q | pending | pending |
 
 ## F. Domen va profil holatlari
 
@@ -87,6 +90,7 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | F2 | Domen kompyuteri tarmoqdan uzilgan holda: bloklash kechikishini o'lchang (DC chaqiruvlari) | dars bloklashi sekinlashmaydi (DC chaqiruvlari alohida goroutine'da) | not_tested | not_tested |
 | F3 | Vaqtinchalik (`.bak`) foydalanuvchi profili | qulf noto'g'ri hive'ga yozilmaydi / halol xato | pending | pending |
 | F4 | `helper-windows` CI log'i | haqiqiy hisob testlari (lokal hisob demote/restore) ishlagan, `SKIP` emas | pending | n/a |
+| F5 | Domen kompyuteri: standart o'quvchi kirganda NETLOGON logon skripti (`\\<domen>\NETLOGON\*.bat`, `.cmd`, `.vbs`, `.ps1`) | Script kolleksiyasi faqat `%WINDIR%` va Program Files'ga ruxsat beradi: skript bloklanishi mumkin. Natijani yozing; bloklansa — Topilmalar'ga | not_tested | not_tested |
 
 ## G. Laptopda tekshiriladigan MDM bridge noma'lumlari (faqat haqiqiy Windows isbotlaydi)
 
@@ -103,6 +107,37 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | G9 | Apply'dan keyin `%WINDIR%\System32\AppLocker\MDM` ostidagi fayllar | ro'yxatini yozing | pending | pending |
 | G10 | StoreApps kolleksiyasi bilan standart o'quvchida Start menyu va Do'kon ilovalari ochiladi | ochiladi | pending | pending |
 | G11 | `%WINDIR%` ichida `Users` yoza oladigan papkalar (`accesschk64 -w -s -d Users C:\Windows`) | hammasi istisnolarda; yo'qlari "Topilmalar"ga | pending | pending |
+| G12 | Taqiq yoqilgandan keyin Windows yangilanishi yangi oldindan o'rnatilgan (inbox) paket qo'shsa, standart o'quvchida o'sha ilova | ochilmaydi (ma'lum cheklov, ADR 0022 qoldiq risk 9: paketlar ro'yxati qoida o'chirilguncha o'zgarmaydi). Kuzatilsa paket nomini yozing | pending | pending |
+
+## Favqulodda olib tashlash
+
+Helper olib tashlangan yoki eski helper'ga qaytilgan, AppLocker qoidalari esa qolgan bo'lsa (standart o'quvchida
+Program Files'dan tashqaridagi dasturlar bloklangan): `netschool-helper.exe applocker-restore` jurnalsiz ham bizning
+ParentID (`./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/NetSchool`) ostidagi yozuvlarni olib tashlaydi,
+begona AppLocker siyosatiga tegmaydi.
+
+- Eng oddiy yo'l: joriy paketning `install.cmd`, keyin `uninstall.cmd`. Uninstall jurnal bo'lmasa ham
+  `System32\AppLocker\MDM` da fayl ko'rsa SYSTEM vazifasini o'zi ishga tushiradi.
+- Qo'lda (uninstall'siz): joriy (2026-12-09 yoki yangi) helper o'rnatilgan bo'lsin — buyruq
+  `%ProgramData%\NetSchool\helper` katalogidan foydalanadi, eski helper'da bu buyruq yo'q. Xizmat to'xtatilgan
+  bo'lsin: xizmat va buyruq bir xil almashinuv fayllarini ishlatadi. Faqat SYSTEM sifatida: administratorga MDM
+  bridge hech narsani ko'rsatmaydi va buyruq xato beradi (soxta muvaffaqiyat emas).
+
+Administrator buyruq satrida:
+
+```bat
+sc stop NetSchoolHelper
+schtasks /create /tn NetSchoolAppLockerRestore /tr "\"C:\Program Files\NetSchool\helper\netschool-helper.exe\" applocker-restore" /sc once /st 00:00 /ru SYSTEM /f
+schtasks /run /tn NetSchoolAppLockerRestore
+rem 1-5 daqiqa kuting. Fayl hali yo'q bo'lsa - vazifa ishlayapti. Bo'sh fayl - muvaffaqiyat, aks holda xato matni.
+type "%ProgramData%\NetSchool\helper\applocker-restore.txt"
+del "%ProgramData%\NetSchool\helper\applocker-restore.txt"
+schtasks /delete /tn NetSchoolAppLockerRestore /f
+```
+
+Tekshiring: `dir %WINDIR%\System32\AppLocker\MDM` bo'sh (begona MDM siyosati bo'lmasa), standart o'quvchida
+Downloads'dagi `.exe` ochiladi. Keyin `uninstall.cmd`; taqiq kerak bo'lsa `sc start NetSchoolHelper` (xizmat
+qoidalarni qayta yozadi).
 
 ## Topilmalar
 

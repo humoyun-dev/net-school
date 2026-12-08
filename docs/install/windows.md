@@ -50,13 +50,37 @@ uchun har kompyuterda:
 - O'rnatish yarmida yiqilsa helper eski nusxaga **o'zi qaytadi** va eski xizmatni qayta ishga tushiradi.
 - Muvaffaqiyatli o'rnatilgan versiyadan qaytish: oldingi paketning `install.cmd` ini ishga tushiring (oldingi
   paket zip'ini saqlab qo'ying).
+- **Dastur taqiqi (`os.blockAppInstall`) bo'lgan kompyuterda AppLocker'ni bilmaydigan (2026-12-08 dan oldingi)
+  helper'ga qaytmang** yoki avval faqat shu kompyuterlar uchun taqiqni vaqtincha olib turing (§4 dagi 2–3-qadamlar)
+  va receipt `failed/suspended` bo'lgach qayting. Eski helper qoidalarni olib tashlamaydi (`unsupported` deydi) va
+  o'z uninstall'ida jurnalni o'chiradi. Paneldan yangilashdagi avtomatik qaytish oldidan olib turib bo'lmaydi:
+  shunday bo'lsa joriy paketning `install.cmd` ini qayta ishga tushiring (yangi helper qoidalarni yana boshqaradi),
+  kerak bo'lsa keyin `uninstall.cmd`.
 
 ## 4. O'chirish (faqat IT)
 
 `uninstall.cmd` (paket papkasidan, administrator): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
 `agent.exe` → Uninstall. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
-Dastur taqiqi (`os.blockAppInstall`) yoqilgan bo'lsa, `uninstall.cmd` AppLocker qoidalarini SYSTEM huquqida bir martalik vazifa bilan olib tashlaydi. Ishonchli yo'l: avval panelda qoidani o'chiring, receipt'ni kuting, keyin o'chiring ([ADR 0022](../adr/0022-os-restrictions.md)). Standart qilingan hisoblar o'zi admin bo'lib qaytmaydi.
+Dastur taqiqi (`os.blockAppInstall`) yoqilgan bo'lsa, `uninstall.cmd` AppLocker qoidalarini SYSTEM huquqida bir
+martalik vazifa bilan olib tashlaydi (jurnal yo'qolgan bo'lsa ham, `System32\AppLocker\MDM` da fayl bo'lsa).
+Vazifa yiqilsa uninstall xato beradi va helper jurnallarini saqlaydi. Zaxira yo'li — **faqat shu kompyuter** uchun
+vaqtincha olib turish ([ADR 0022](../adr/0022-os-restrictions.md)). Paneldagi qoidani o'chirish emas: u butun bino
+yoki tashkilotdagi kompyuterlarga ta'sir qiladi, tashkilot bazasida yoqilgan qoidani bino IT'si o'chira olmaydi va
+o'chirilgan qoidaning receipt'i yo'q (olib tashlash yiqilgani ko'rinmaydi).
+
+1. Helper'ni `install.cmd` bilan qayta o'rnating (yiqilgan uninstall xizmatni o'chirgan; qayta ro'yxatdan o'tkazish
+   shart emas).
+2. Panelda **Siyosat → Dastur taqiqini vaqtincha olib turish**: faqat shu kompyuterni tanlang, muddat uninstall
+   tugaguncha yetsin (masalan 90 daqiqa). Muddat tugasa xizmat qoidalarni qayta yozadi.
+3. 5 daqiqa kuting: olib tashlash fonda ishlaydi, receipt esa darhol `failed/suspended` deydi; olib tashlash
+   yiqilsa (har PowerShell chaqiruvi 2 daqiqagacha) receipt `failed/apply_failed` ga o'zgaradi. Xona sahifasida
+   plitka "vaqtincha olib turilgan, HH:MM gacha" desin. "Siyosat qo'llanmadi" (izohda "Sozlamani qo'llab
+   bo'lmadi") bo'lsa — qoidalar olib tashlanmadi, uninstall qilmang
+   ([runbook, favqulodda olib tashlash](../poc/results/windows-x64-p2h-manual.md#favqulodda-olib-tashlash)).
+4. Olib turish tugamasdan `uninstall.cmd`: qoidalarni xizmat allaqachon olib tashlagan, MDM bridge kerak emas.
+
+Standart qilingan hisoblar o'zi admin bo'lib qaytmaydi.
 
 ## 5. Moslik
 
@@ -69,5 +93,7 @@ Yangilash tartibi: avval hub, keyin kompyuterlar. Eski komponent bilan quyidagic
 | Dastur o'rnatish (P2g) | `software` bildiradigan Helper | darhol "Helper eskirgan" |
 | Lokal hisob amallari (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
 | Oboi qulfi (P2h siyosati) | Helper (2026-12-07 yoki yangi) | siyosat qo'llanmaydi |
+| Dastur o'rnatish taqiqi (P2h `os.blockAppInstall`) | Helper (2026-12-08 yoki yangi) | receipt `unsupported`, qoidalar yozilmaydi; yangi helper yozib qo'ygan qoidalar olib tashlanmaydi (§3) |
+| Dastur taqiqini vaqtincha olib turish (P2h) | Helper (2026-12-09 yoki yangi) | olib turish e'tiborsiz qoldiriladi; panelda "vaqtincha olib turilgan" ko'rinmaydi (taqiq qo'llangan kompyuter "Siyosat kutilmoqda") |
 | O'qituvchi ekrani (P2a) | yangi Companion va Windows'dagi hub CA | eski Companion: oyna ochilmaydi; CA yo'q: oyna ochilib o'zi yopiladi |
 | Dars oxirida qayta yuklash, quvvat | MeshAgent bog'langan | natijada "bog'lanmagan" |
