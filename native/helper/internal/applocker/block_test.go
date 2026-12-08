@@ -497,3 +497,25 @@ func TestRestoreViaSystemTask(t *testing.T) {
 		t.Fatalf("calls=%v journal=%v", w.sys.calls, exists(w.journal()))
 	}
 }
+
+// Jurnalsiz qolgan bizning yozuvlar (masalan, to'xtatilgan xizmatning yozuvi uninstall tozalagandan keyin tushdi)
+// begona emas: qoida yoqilsa jurnalga olinadi, o'chirilsa olib tashlanadi. Bizning yozuvsiz fayllar — begona.
+func TestOrphanRulesWithoutJournalAreAdopted(t *testing.T) {
+	w := newWorld(t)
+	mustApply(t, w.block(), applied, false)
+	if err := os.Remove(w.journal()); err != nil {
+		t.Fatal(err)
+	}
+	w.sys.calls = nil
+	b := w.block()
+	mustApply(t, b, applied, false)
+	if !exists(w.journal()) {
+		t.Fatal("yetim yozuvlar jurnalga olinmadi")
+	}
+	if err := b.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sys.inst) != 0 || exists(w.journal()) {
+		t.Fatalf("yetim yozuvlar olib tashlanmadi: %v", w.sys.inst)
+	}
+}

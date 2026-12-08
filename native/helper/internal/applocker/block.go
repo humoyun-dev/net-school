@@ -126,10 +126,10 @@ func (b *Block) apply() (hub.RuleResult, bool, error) {
 		}
 		return failed(codeExisting), false, nil
 	}
+	files := 0
 	if !written {
-		// Biz hali hech narsa yozmagan bo'lsak, MDM fayllari begona siyosatniki.
-		if n, err := b.sys.PolicyFiles(); err != nil || n > 0 {
-			return failed(codeExisting), false, err
+		if files, err = b.sys.PolicyFiles(); err != nil {
+			return hub.RuleResult{}, false, err
 		}
 	}
 	if b.last != nil && b.now().Sub(b.readAt) < readInterval {
@@ -151,6 +151,13 @@ func (b *Block) apply() (hub.RuleResult, bool, error) {
 			return b.remember(failed(codeExisting)), false, nil
 		}
 	}
+	// Jurnalsiz bizning yozuvlar (masalan, to'xtatilgan xizmatning yozuvi uninstall tozalagandan keyin tushgan) —
+	// bizniki: jurnalga olinadi, qoida o'chirilsa olib tashlanadi. Biz hali hech narsa yozmagan bo'lsak, bizning
+	// yozuvsiz MDM fayllari begona siyosatniki.
+	adopt := !written && slices.ContainsFunc(inst, ours)
+	if files > 0 && !adopt {
+		return b.remember(failed(codeExisting)), false, nil
+	}
 	appx, fresh, err := b.packages()
 	if err != nil {
 		return b.later(err)
@@ -170,12 +177,12 @@ func (b *Block) apply() (hub.RuleResult, bool, error) {
 	if err != nil {
 		return hub.RuleResult{}, false, err
 	}
-	if len(drift) > 0 || start != autoStart || !running {
+	if len(drift) > 0 || adopt || start != autoStart || !running {
 		// Jurnal va paketlar ro'yxati birinchi o'zgarishdan OLDIN diskka tushadi; avvalgi start turi bir marta.
 		if j == nil {
 			j = &journal{StartType: start}
 		}
-		if len(drift) > 0 {
+		if len(drift) > 0 || adopt {
 			j.Written = nil
 			for _, c := range collections {
 				j.Written = append(j.Written, c.instanceID)

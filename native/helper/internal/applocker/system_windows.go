@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -22,6 +23,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/session"
 )
 
 const (
@@ -68,6 +71,11 @@ New-CimInstance -Namespace $ns -ClassName $env:NETSCHOOL_CLASS -Property @{
 	psPackages = `$all = @(Get-AppxPackage -AllUsers | Select-Object Publisher, Name)
 Set-Content -LiteralPath $env:NETSCHOOL_OUT -Encoding UTF8 -Value (ConvertTo-Json -InputObject $all -Compress)`
 )
+
+// psJob PowerShell bolalari uchun jarayon umrbod Job (KILL_ON_JOB_CLOSE): helper to'xtasa yoki qulasa kernel
+// dastakni yopadi va yarim qolgan yozuv davom etmaydi — uninstall tozalagandan keyin jurnalsiz qoida tushmasin.
+// Dastak ataylab yopilmaydi.
+var psJob = sync.OnceValues(session.NewJob)
 
 type windowsSystem struct {
 	host func() (domainJoined bool, edition string, build int, err error)
@@ -294,7 +302,20 @@ func (s windowsSystem) run(script, input string, env ...string) ([]byte, error) 
 	cmd.Env = append(append(os.Environ(), "NETSCHOOL_IN="+in, "NETSCHOOL_OUT="+out), env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	job, err := psJob()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("PowerShell ishga tushmadi: %w", err)
+	}
+	// Start va Job orasidagi oraliq qisqa: PowerShell skriptga yuzlab ms'da yetadi.
+	if err := job.AddProcess(cmd.Process.Pid); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("PowerShell Job'ga qo'shilmadi: %w", err)
+	}
+	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("PowerShell %s ichida tugamadi", psTimeout)
 		}
