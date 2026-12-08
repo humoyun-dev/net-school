@@ -33,6 +33,7 @@ sifatida ishga tushirish; bitta xato bosish butun universitetga birdan tarqalish
 - Paket o'zgarmas. Yangi versiya — yangi paket. "Olib tashlash" (`retiredAt`) yangi amalda tanlanmaydi.
 - Imzoni hub emas, **helper** tekshiradi (Authenticode, `WinVerifyTrust`): imzosiz paket qurilmada
   `unsigned` bilan rad etiladi. Katalogda `allowUnsigned` yo'q.
+- Egasining 2026-12-08 qarori: faqat ruxsat berilgan noshirlar (`SOFTWARE_PUBLISHERS`, [ADR 0018](../../adr/0018-software-distribution.md)).
 
 ## 4. Amal va rollout
 

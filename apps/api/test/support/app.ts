@@ -61,7 +61,7 @@ export async function startTestApp(
     webDistDir?: string;
     extensionIds?: { chrome: string | null; edge: string | null };
     // P2g: paketlar katalogi; berilmasa katalog o'chiq.
-    software?: { dir: string; maxBytes: number };
+    software?: { dir: string; maxBytes: number; publishers: string[] };
     // Gateway public origin'i (CSP frame-src); remote berilmasa ham config'ga yoziladi.
     gatewayOrigin?: string;
   } = {},

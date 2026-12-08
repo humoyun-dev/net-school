@@ -33,6 +33,7 @@ export const CONFLICT_REASONS = [
   'device_bound_elsewhere',
   'mesh_node_not_found',
   'package_exists',
+  'publishers_not_configured',
   'action_not_paused',
   'action_finished',
 ] as const;

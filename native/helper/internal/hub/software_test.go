@@ -5,17 +5,19 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
 
 var sha = strings.Repeat("ab", 32)
+var thumb = strings.Repeat("c3", 20)
 
 func TestParseSoftwareAction(t *testing.T) {
-	good := `{"action":{"id":"` + actionID + `","type":"install","sha256":"` + sha + `","size":10}}`
+	good := `{"action":{"id":"` + actionID + `","type":"install","sha256":"` + sha + `","size":10,"publishers":["` + thumb + `"]}}`
 	a, err := ParseSoftwareAction([]byte(good))
-	if err != nil || *a != (SoftwareAction{ID: actionID, Type: "install", SHA256: sha, Size: 10}) {
+	if err != nil || !reflect.DeepEqual(*a, SoftwareAction{ID: actionID, Type: "install", SHA256: sha, Size: 10, Publishers: []string{thumb}}) {
 		t.Fatalf("%+v %v", a, err)
 	}
 	if a, err := ParseSoftwareAction([]byte(`{"action":null}`)); err != nil || a != nil {
@@ -26,6 +28,7 @@ func TestParseSoftwareAction(t *testing.T) {
 		strings.Replace(good, "install", "run", 1),
 		strings.Replace(good, sha, "zz", 1),
 		strings.Replace(good, `"size":10`, `"size":0`, 1),
+		strings.Replace(good, thumb, "abc", 1),
 	} {
 		if a, err := ParseSoftwareAction([]byte(bad)); err == nil || a != nil {
 			t.Errorf("qabul qilindi: %s", bad)

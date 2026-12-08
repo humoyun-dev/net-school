@@ -97,6 +97,8 @@ services:
       NETSCHOOL_EXTENSION_ID_EDGE: ${NETSCHOOL_EXTENSION_ID_EDGE:-}
       # P2g: markaziy dastur katalogi (oflayn kesh).
       PACKAGES_DIR: /var/lib/netschool/packages
+      # O'rnatishga ruxsat berilgan noshir sertifikatlari (vergul bilan); bo'sh — hech narsa tarqatilmaydi.
+      SOFTWARE_PUBLISHERS: ${SOFTWARE_PUBLISHERS:-}
     secrets: [api_tls_cert, api_tls_key, netschool_database_url, meshcentral_service_password]
     networks:
       hub:
