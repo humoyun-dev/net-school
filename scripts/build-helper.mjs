@@ -23,7 +23,7 @@ function modulePath() {
   return m[1];
 }
 
-const version = gitVersion();
+const version = process.env.NETSCHOOL_HELPER_VERSION || gitVersion();
 // Reliz skripti (scripts/release.mjs) beradi; berilmasa helper o'zini yangilay olmaydi.
 const stamps = [
   ['internal/version.Version', version],

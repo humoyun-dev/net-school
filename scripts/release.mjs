@@ -29,13 +29,13 @@ function keygen() {
 function build() {
   const key = privateKey();
   const sequence = Math.floor(Date.now() / 1000);
-  const version = execFileSync('git', ['describe', '--tags', '--always', '--dirty'], {
-    cwd: root,
-    encoding: 'utf8',
-  }).trim();
+  const commit = execFileSync('git', ['describe', '--tags', '--always'], { cwd: root, encoding: 'utf8' }).trim();
+  // Bir commit'dan ikki reliz panelda va kompyuterda farqlansin.
+  const version = `${commit}.${sequence}`;
   const env = {
     ...process.env,
     NETSCHOOL_HELPER_ARCHES: 'amd64',
+    NETSCHOOL_HELPER_VERSION: version,
     NETSCHOOL_UPDATE_PUBLIC_KEY: rawPublicKey(key),
     NETSCHOOL_UPDATE_SEQUENCE: String(sequence),
   };
@@ -44,7 +44,7 @@ function build() {
   node(join(root, 'apps', 'companion', 'scripts', 'pack-win.mjs'), '--arch', 'x64');
   const out = join(root, 'apps', 'companion', 'out');
   const zip = readFileSync(join(out, 'netschool-companion-win32-x64.zip'));
-  const bundle = join(out, `netschool-${version}-${sequence}.nsu`);
+  const bundle = join(out, `netschool-${version}.nsu`);
   writeFileSync(bundle, makeBundle({ zip, privateKey: key, version, sequence, arch: 'amd64' }));
   console.log(`\nqo'lda o'rnatish (birinchi marta): ${join(out, 'netschool-companion-win32-x64.zip')}`);
   console.log(`paneldan yangilash:               ${bundle}`);
