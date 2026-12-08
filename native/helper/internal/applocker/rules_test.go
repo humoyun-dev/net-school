@@ -89,7 +89,8 @@ func TestCollections(t *testing.T) {
 			ids[r.ID] = true
 		}
 	}
-	for _, exception := range []string{`%WINDIR%\Temp\*`, `%SYSTEM32%\com\dmp\*`, `%SYSTEM32%\FxsTmp\*`} {
+	for _, exception := range []string{`%WINDIR%\Temp\*`, `%SYSTEM32%\com\dmp\*`, `%SYSTEM32%\FxsTmp\*`,
+		`%SYSTEM32%\Tasks_Migrated\*`} {
 		for _, id := range []string{"EXE", "Script"} {
 			if !strings.Contains(got[id], `Path="`+exception+`"`) {
 				t.Fatalf("%s: %s istisnosi yo'q", id, exception)

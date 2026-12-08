@@ -16,6 +16,7 @@
         <FilePathCondition Path="%WINDIR%\tracing\*" />
         <FilePathCondition Path="%WINDIR%\Registration\CRMLog\*" />
         <FilePathCondition Path="%SYSTEM32%\Tasks\*" />
+        <FilePathCondition Path="%SYSTEM32%\Tasks_Migrated\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\drivers\color\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
@@ -46,6 +47,7 @@
         <FilePathCondition Path="%WINDIR%\tracing\*" />
         <FilePathCondition Path="%WINDIR%\Registration\CRMLog\*" />
         <FilePathCondition Path="%SYSTEM32%\Tasks\*" />
+        <FilePathCondition Path="%SYSTEM32%\Tasks_Migrated\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\drivers\color\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
