@@ -18,4 +18,12 @@ Har yangi versiya har kompyuterga qo'lda o'rnatilardi. Yangilanish SYSTEM huquqi
 - Faqat Windows x64. MeshAgent yangilanmaydi (spec: mustaqil ko'r-ko'rona auto-update yo'q).
 - Birinchi marta qo'lda o'rnatiladi. Kalit yo'qolsa yoki almashtirilsa (eski kalit bilan o'tish relizi bo'lmasa) yana qo'lda.
 - Dars boshlanishi bilan o'rnatish boshlanishi orasida kichik oyna qoladi.
-- **Haqiqiy Windows'da sinalmagan:** o'rnatuvchini ishga tushirish, xizmat almashinuvi va orqaga qaytarish faqat kompilyatsiya qilingan. Ikkala laptop sinovi (yangilanish; ishlamaydigan paketdan qaytish) o'tmaguncha tayyor hisoblanmaydi.
+
+## Sinov
+
+2026-12-08, bitta noutbuk (Windows 11 Home, x64), hub'dan yuborilgan relizlar:
+
+- **Yangilanish:** `296e52a-dirty` → `4a4a8e3.1796720987`, taxminan 30 soniyada `done`; Companion va MeshAgent ishlashda davom etdi.
+- **Orqaga qaytarish:** ataylab buzilgan reliz (Helper dars holatini ololmaydi) o'rnatildi, 3 daqiqadan keyin eskisi o'zi qaytdi, natija `rolled_back`, Companion ishladi.
+
+Sinalmagan: bir nechta kompyuterga partiyalab tarqatish, o'rnatish o'rtasida o'chib qolish, Pro/Education va ARM64.
