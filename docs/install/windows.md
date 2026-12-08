@@ -31,9 +31,12 @@ uchun har kompyuterda:
    set "NETSCHOOL_ENROLL_TOKEN=nse_..."
    enroll.cmd --hub https://<hub> --ca <hub-ca.pem>
    ```
-4. MeshAgent'ni administrator sifatida o'rnating (`agent.exe` → Install).
-5. Panelda **Kompyuterlar** sahifasida kompyuter paydo bo'lgach **Bog'lash** tugmasi bilan MeshAgent'ga bog'lang.
-6. Tekshiring: Companion "online", MeshAgent "onlayn", yonida **Helper <versiya>**.
+4. O'qituvchi ekranini uzatish ishlatilsa, hub CA'sini Windows ishonch omboriga qo'shing (administrator):
+   `certutil -addstore -f Root hub-ca.pem`. Bu qadamsiz tomosha oynasi ulanmaydi (sertifikat tekshiruvi
+   chetlab o'tilmaydi).
+5. MeshAgent'ni administrator sifatida o'rnating (`agent.exe` → Install).
+6. Panelda **Kompyuterlar** sahifasida kompyuter paydo bo'lgach **Bog'lash** tugmasi bilan MeshAgent'ga bog'lang.
+7. Tekshiring: Companion "online", MeshAgent "onlayn", yonida **Helper <versiya>**.
 
 ## 3. Yangilash va orqaga qaytarish
 
@@ -58,4 +61,5 @@ Yangilash tartibi: avval hub, keyin kompyuterlar. Eski komponent bilan quyidagic
 | Dastur o'rnatish (P2g) | `software` bildiradigan Helper | darhol "Helper eskirgan" |
 | Lokal hisob amallari (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
 | Oboi qulfi (P2h siyosati) | Helper (2026-12-07 yoki yangi) | siyosat qo'llanmaydi |
+| O'qituvchi ekrani (P2a) | yangi Companion va Windows'dagi hub CA | oyna ochilmaydi |
 | Dars oxirida qayta yuklash, quvvat | MeshAgent bog'langan | natijada "bog'lanmagan" |

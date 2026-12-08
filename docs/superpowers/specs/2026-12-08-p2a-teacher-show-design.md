@@ -1,6 +1,8 @@
 # P2a — o'qituvchi ekranini sinfga uzatish — dizayn
 
-Sana: 2026-12-08. **Holat: egasining tasdig'ini kutmoqda. Kod yozilmagan.**
+Sana: 2026-12-08. **Holat: egasi `/goal` bilan davom etishni talab qilgach eng ehtiyotkor variant qurildi** (A;
+o'z sertifikat tekshiruvisiz, CA Windows'ga; standart o'rnatishda o'chiq — [ADR 0020](../../adr/0020-teacher-screen-share.md)).
+5-banddagi savollar egasining tekshiruvini kutadi.
 Asos: spec §3 ("Self-hosted LiveKit SFU"), §5 (SFU sessiyalari alohida revoke), §11, yo'l xaritasi P2a.
 
 ## 1. Nima uchun tasdiq kerak
