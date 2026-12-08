@@ -20,6 +20,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/cad"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/supervise"
+	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 )
 
 // Oraliqlar (reja: Task 10, Global Constraints).
@@ -588,6 +589,9 @@ func (s *Service) status() hub.Status {
 	var features []string
 	if s.d.Software != nil {
 		features = []string{"software"}
+		if _, _, ok := update.Own(); ok {
+			features = append(features, "update")
+		}
 	}
 	return hub.Status{
 		Features:     features,

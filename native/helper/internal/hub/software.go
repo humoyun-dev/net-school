@@ -44,7 +44,7 @@ func ParseSoftwareAction(raw []byte) (*SoftwareAction, error) {
 	if a == nil {
 		return nil, nil
 	}
-	if !actionIDPattern.MatchString(a.ID) || (a.Type != "install" && a.Type != "uninstall") ||
+	if !actionIDPattern.MatchString(a.ID) || (a.Type != "install" && a.Type != "uninstall" && a.Type != "update") ||
 		!shaPattern.MatchString(a.SHA256) || a.Size <= 0 {
 		return nil, errors.New("dastur amali yaroqsiz (id, type, sha256 yoki size)")
 	}

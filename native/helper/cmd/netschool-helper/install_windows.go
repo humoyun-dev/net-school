@@ -15,7 +15,7 @@ import (
 
 // runInstall `netschool-helper install --companion-dir <dir>`: administrator (elevated) talab qiladi.
 func runInstall(args []string, stdout, stderr io.Writer) int {
-	dir, err := parseInstallArgs(args)
+	dir, confirm, err := parseInstallArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return install.ExitUsage
@@ -24,7 +24,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "install administrator sifatida ishga tushirilishi kerak")
 		return install.ExitNotAdmin
 	}
-	if err := install.Install(dir, stdout); err != nil {
+	if err := install.Install(dir, confirm, stdout); err != nil {
 		fmt.Fprintf(stderr, "install: %v\n", err)
 		return install.ExitFailed
 	}

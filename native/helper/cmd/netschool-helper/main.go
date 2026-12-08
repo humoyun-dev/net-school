@@ -76,12 +76,14 @@ func runVersion(_ []string, stdout, _ io.Writer) int {
 
 const installUsage = "usage: netschool-helper install --companion-dir <yoyilgan paket katalogi>"
 
-// parseInstallArgs `install --companion-dir <dir>` argumentlari.
-func parseInstallArgs(args []string) (string, error) {
-	if len(args) != 2 || args[0] != "--companion-dir" || args[1] == "" {
-		return "", errors.New(installUsage)
+// parseInstallArgs `install --companion-dir <dir> [--confirm]` argumentlari. --confirm o'zini yangilashda: yangi
+// helper hub'ga yetmaguncha eski nusxa o'chirilmaydi.
+func parseInstallArgs(args []string) (string, bool, error) {
+	confirm := len(args) == 3 && args[2] == "--confirm"
+	if (len(args) != 2 && !confirm) || args[0] != "--companion-dir" || args[1] == "" {
+		return "", false, errors.New(installUsage)
 	}
-	return args[1], nil
+	return args[1], confirm, nil
 }
 
 // flagValues `--nom qiymat` juftlarini o'qiydi: faqat allowed nomlar, har biri bir marta, qiymat bo'sh emas.

@@ -1,0 +1,281 @@
+// Package update NetSchool'ning o'zini markazdan yangilash (ADR 0021): hub tarqatgan paketni helper ichiga yig'ilgan
+// ochiq kalit bilan tekshiradi, faqat SYSTEM yozadigan katalogga ochadi va paketdagi o'rnatuvchini ishga tushiradi.
+// Maxfiy kalit hub'da ham, repo'da ham yo'q, shuning uchun hub egallansa ham begona kod o'rnatilmaydi.
+//
+// Format (apps/companion/scripts/bundle.mjs): `NSUPDATE1\n<manifest JSON>\n<base64 imzo>\n<zip>`.
+package update
+
+import (
+	"archive/zip"
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Reliz skripti `-ldflags -X` bilan yozadi; bo'sh bo'lsa (dev build) o'zini yangilash o'chiq.
+var (
+	PublicKey string
+	Sequence  string
+)
+
+const (
+	magic = "NSUPDATE1"
+	// Purpose shu kalit bilan imzolangan boshqa narsa yangilanish sifatida o'tmasin.
+	Purpose = "netschool-companion-update"
+	// HelperExe paket ildizidagi o'rnatuvchi.
+	HelperExe = "netschool-helper.exe"
+
+	maxHeader = 4 << 10
+	maxFiles  = 5000
+	maxBytes  = 2 << 30
+)
+
+type Manifest struct {
+	Purpose  string `json:"purpose"`
+	Version  string `json:"version"`
+	Sequence int64  `json:"sequence"`
+	Arch     string `json:"arch"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+}
+
+// Refused paket qabul qilinmadi; Code hub'ga natija kodi.
+type Refused struct{ Code string }
+
+func (e *Refused) Error() string { return "yangilanish rad etildi: " + e.Code }
+
+// ErrDeferred hozir o'rnatilmaydi (dars boshlangan yoki amal bekor qilingan): keyin qayta uriniladi.
+var ErrDeferred = errors.New("yangilanish keyinga qoldirildi")
+
+// Result software.Result bilan bir xil maydonlar.
+type Result struct {
+	Outcome string
+	Code    string
+}
+
+func failed(code string) Result { return Result{Outcome: "failed", Code: code} }
+
+// ParseKey base64'dagi 32 baytlik Ed25519 ochiq kalit.
+func ParseKey(s string) (ed25519.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, errors.New("yangilanish kaliti yaroqsiz")
+	}
+	return raw, nil
+}
+
+// Own shu binary'ning kaliti va tartib raqami; ok false — o'zini yangilay olmaydi.
+func Own() (key ed25519.PublicKey, sequence int64, ok bool) {
+	key, err := ParseKey(PublicKey)
+	if err != nil {
+		return nil, 0, false
+	}
+	sequence, err = strconv.ParseInt(Sequence, 10, 64)
+	return key, sequence, err == nil && sequence > 0
+}
+
+// Verify imzo, maqsad, arxitektura, tartib raqami va zip'ning butunligini tekshiradi; offset — zip boshlanishi.
+func Verify(path string, key ed25519.PublicKey, own int64, arch string) (Manifest, int64, error) {
+	var m Manifest
+	f, err := os.Open(path)
+	if err != nil {
+		return m, 0, err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, maxHeader)
+	var lines [3][]byte
+	offset := int64(0)
+	for i := range lines {
+		line, err := r.ReadSlice('\n')
+		if err != nil {
+			return m, 0, &Refused{"bad_signature"}
+		}
+		offset += int64(len(line))
+		lines[i] = append([]byte(nil), line[:len(line)-1]...)
+	}
+	signature, err := base64.StdEncoding.DecodeString(string(lines[2]))
+	// Imzo JSON o'qilishidan OLDIN, aynan shu baytlar ustida.
+	if string(lines[0]) != magic || err != nil || !ed25519.Verify(key, lines[1], signature) {
+		return m, 0, &Refused{"bad_signature"}
+	}
+	if err := json.Unmarshal(lines[1], &m); err != nil || m.Purpose != Purpose {
+		return m, 0, &Refused{"bad_signature"}
+	}
+	if m.Arch != arch {
+		return m, 0, &Refused{"wrong_arch"}
+	}
+	// Eski (zaifligi bo'lgan) imzoli paketni qayta tarqatib bo'lmaydi.
+	if m.Sequence <= own {
+		return m, 0, &Refused{"not_newer"}
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return m, 0, err
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, io.NewSectionReader(f, offset, info.Size()-offset)); err != nil {
+		return m, 0, err
+	}
+	if info.Size()-offset != m.Size || hex.EncodeToString(hash.Sum(nil)) != m.SHA256 {
+		return m, 0, &Refused{"checksum_mismatch"}
+	}
+	return m, offset, nil
+}
+
+// Extract tekshirilgan zip'ni yangi dir'ga ochadi; katalogdan tashqariga yo'l berilmaydi.
+func Extract(path string, offset, size int64, dir string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	z, err := zip.NewReader(io.NewSectionReader(f, offset, size), size)
+	if err != nil {
+		return err
+	}
+	if len(z.File) > maxFiles {
+		return errors.New("paketda fayl juda ko'p")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	left := int64(maxBytes)
+	for _, entry := range z.File {
+		// Windows ajratuvchisi, disk harfi va NTFS oqimi ham rad etiladi.
+		if strings.ContainsAny(entry.Name, `\:`) || !filepath.IsLocal(filepath.FromSlash(entry.Name)) {
+			return fmt.Errorf("paketdagi yo'l yaroqsiz: %q", entry.Name)
+		}
+		target := filepath.Join(dir, filepath.FromSlash(entry.Name))
+		if strings.HasSuffix(entry.Name, "/") {
+			if err := os.MkdirAll(target, 0o700); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		n, err := writeEntry(entry, target, left)
+		if err != nil {
+			return err
+		}
+		left -= n
+	}
+	return nil
+}
+
+func writeEntry(entry *zip.File, target string, left int64) (int64, error) {
+	in, err := entry.Open()
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(out, io.LimitReader(in, left+1))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && n > left {
+		err = errors.New("paket ochilganda juda katta")
+	}
+	return n, err
+}
+
+// Pending o'rnatuvchi ishga tushishidan oldin yoziladi: natijani keyin qaysi helper tirik qolsa o'sha aytadi.
+type Pending struct {
+	ID       string `json:"id"`
+	Sequence int64  `json:"sequence"`
+}
+
+// Result shu tartib raqamli helper ishlayotgan bo'lsa yangilandi, aks holda eskisi qaytgan.
+func (p Pending) Result(own int64) Result {
+	if own == p.Sequence {
+		return Result{Outcome: "done"}
+	}
+	return failed("rolled_back")
+}
+
+func ReadPending(path string) (Pending, bool) {
+	var p Pending
+	raw, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(raw, &p) != nil || p.ID == "" {
+		return Pending{}, false
+	}
+	return p, true
+}
+
+// Confirm helper hub bilan gaplasha olganini bildiradi: o'rnatuvchi shuni kutadi, kelmasa eskisini qaytaradi.
+func Confirm(path string, sequence int64) error {
+	return os.WriteFile(path, []byte(strconv.FormatInt(sequence, 10)), 0o600)
+}
+
+func Confirmed(path string, sequence int64) bool {
+	raw, err := os.ReadFile(path)
+	return err == nil && string(raw) == strconv.FormatInt(sequence, 10)
+}
+
+type Deps struct {
+	Key  ed25519.PublicKey
+	Own  int64
+	Arch string
+	// Dir paket ochiladigan katalog, Pending yozuvi fayli (ikkalasi helper ma'lumot katalogida).
+	Dir, Pending string
+	// StillWanted o'rnatishdan bevosita oldin hub'dan qayta so'raydi (yuklash davomida dars boshlangan bo'lishi mumkin).
+	StillWanted func(context.Context) (bool, error)
+	// Install paketdagi o'rnatuvchini ishga tushiradi va tugashini kutadi. U xizmatni to'xtatadi, shuning uchun
+	// ctx bekor bo'lishi uni o'ldirmasligi kerak.
+	Install func(dir string) error
+}
+
+// Apply yuklangan paketni o'rnatadi. Muvaffaqiyatda bu jarayon to'xtatiladi va natija qaytmaydi (ctx bekor).
+func Apply(ctx context.Context, id, path string, d Deps) (Result, error) {
+	m, offset, err := Verify(path, d.Key, d.Own, d.Arch)
+	var refused *Refused
+	if errors.As(err, &refused) {
+		return failed(refused.Code), nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	if err := Extract(path, offset, m.Size, d.Dir); err != nil {
+		return failed("bad_package"), nil
+	}
+	if _, err := os.Stat(filepath.Join(d.Dir, HelperExe)); err != nil {
+		return failed("bad_package"), nil
+	}
+	wanted, err := d.StillWanted(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if !wanted {
+		return Result{}, ErrDeferred
+	}
+	raw, err := json.Marshal(Pending{ID: id, Sequence: m.Sequence})
+	if err != nil {
+		return Result{}, err
+	}
+	if err := os.WriteFile(d.Pending, raw, 0o600); err != nil {
+		return Result{}, err
+	}
+	// Chiqish xatosi muhim emas: bu yerga yetib, biz hali tirik bo'lsak, yangilanmagan.
+	_ = d.Install(d.Dir)
+	if ctx.Err() != nil {
+		return Result{}, ctx.Err()
+	}
+	_ = os.Remove(d.Pending)
+	return failed("install_failed"), nil
+}

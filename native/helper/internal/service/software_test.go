@@ -10,6 +10,7 @@ import (
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/software"
+	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 )
 
 type softwareWorld struct {
@@ -116,5 +117,42 @@ func TestStatusAnnouncesSoftwareSupport(t *testing.T) {
 	h.steps(2)
 	if got := h.lastReport().Features; !slices.Equal(got, []string{"software"}) {
 		t.Fatalf("features = %v", got)
+	}
+}
+
+// Yangilanish natijasi helper hub bilan gaplasha olgandan keyingina yoziladi: aks holda o'rnatuvchi qaytarib
+// yuboradigan yangi helper "bajarildi" deb qoldirishi mumkin.
+func TestUpdateResultWaitsUntilTheHubAnswers(t *testing.T) {
+	w := &softwareWorld{journal: filepath.Join(t.TempDir(), "s.json")}
+	a := w.agent()
+	defer a.Stop()
+	alive := 0
+	a.d.Booted = func() (string, software.Result, bool) { return "u1", software.Result{Outcome: software.Done}, true }
+	a.d.Alive = func() { alive++ }
+	settle(t, a, 0)
+	if alive != 0 || len(w.reports) != 0 {
+		t.Fatalf("hub javob bermasdan: alive=%d reports=%q", alive, w.reports)
+	}
+	a.Hint(nil)
+	settle(t, a, time.Second)
+	a.Hint(nil)
+	settle(t, a, 2*time.Second)
+	if alive != 1 || len(w.reports) != 1 || w.reports[0] != "u1 done " || w.runs != 0 {
+		t.Fatalf("alive=%d reports=%q runs=%d", alive, w.reports, w.runs)
+	}
+}
+
+// Dars boshlangani uchun qoldirilgan yangilanish urinish hisoblanmaydi va keyin bajariladi.
+func TestDeferredUpdateIsRetriedWithoutLimit(t *testing.T) {
+	w := &softwareWorld{journal: filepath.Join(t.TempDir(), "s.json"), runErr: update.ErrDeferred}
+	a := w.agent()
+	defer a.Stop()
+	id := "a1"
+	a.Hint(&id)
+	for i := range SoftwareAttempts + 2 {
+		settle(t, a, time.Duration(i)*SoftwareRetry)
+	}
+	if w.runs != SoftwareAttempts+2 || len(w.reports) != 0 {
+		t.Fatalf("runs=%d reports=%q", w.runs, w.reports)
 	}
 }

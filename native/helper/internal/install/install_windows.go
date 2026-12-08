@@ -29,6 +29,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/policy"
 	"github.com/humoyun-dev/net-school/native/helper/internal/service"
+	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 )
 
 // stopTimeout xizmat to'xtashini kutish: xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi (PowerShell,
@@ -150,7 +151,7 @@ type swap struct{ dir, staged, old string }
 // Fayllar avval `helper.new`, `companion.new`ga to'liq nusxalanadi, keyin rename bilan almashtiriladi (eskisi
 // `*.old` bo'lib muvaffaqiyatgacha turadi). Eski xizmat to'xtatilgandan keyingi har qanday xatoda rename'lar
 // qaytariladi va eski xizmat qayta ishga tushiriladi: kompyuter boshqaruvsiz qolmasin.
-func Install(companionSrc string, out io.Writer) (err error) {
+func Install(companionSrc string, confirm bool, out io.Writer) (err error) {
 	p, err := Paths()
 	if err != nil {
 		return err
@@ -276,8 +277,20 @@ func Install(companionSrc string, out io.Writer) (err error) {
 	if err := removeRunValue(); err != nil {
 		fmt.Fprintf(out, "ogohlantirish: eski autostart (HKLM Run) o'chirilmadi: %v\n", err)
 	}
+	if confirm {
+		_ = os.Remove(p.UpdateAlive)
+	}
 	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return fmt.Errorf("xizmat ishga tushmadi: %w", err)
+	}
+	if confirm {
+		if err := waitConfirmed(p.UpdateAlive, out); err != nil {
+			// Orqaga qaytarishdan oldin yangi xizmat to'xtaydi (defer eskisini qayta ishga tushiradi).
+			if _, serr := stopAndWait(s, out); serr != nil {
+				fmt.Fprintf(out, "ogohlantirish: %v\n", serr)
+			}
+			return err
+		}
 	}
 	for _, sw := range plan {
 		if err := retry(func() error { return fsacl.RemoveTree(sw.old) }); err != nil {
@@ -646,4 +659,22 @@ func copyStream(src, dst string) (err error) {
 	}()
 	_, err = io.Copy(out, in)
 	return err
+}
+
+// confirmTimeout yangi helper hub'ga shu vaqtda yetishi kerak.
+const confirmTimeout = 3 * time.Minute
+
+// waitConfirmed shu binary'ning o'zi (yangi versiya) hub'dan javob olganini kutadi.
+func waitConfirmed(path string, out io.Writer) error {
+	_, own, ok := update.Own()
+	if !ok {
+		return errors.New("yangilanish paketi reliz build emas: tasdiqlab bo'lmaydi")
+	}
+	fmt.Fprintln(out, "yangi helper hub bilan bog'lanishi kutilmoqda")
+	for deadline := time.Now().Add(confirmTimeout); time.Now().Before(deadline); time.Sleep(time.Second) {
+		if update.Confirmed(path, own) {
+			return nil
+		}
+	}
+	return fmt.Errorf("yangi helper %s ichida hub'ga yetmadi", confirmTimeout)
 }

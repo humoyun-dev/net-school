@@ -9,7 +9,7 @@ import (
 
 // runInstall va runUninstall Windows'dan boshqa OS'da faqat argumentlarni tekshiradi.
 func runInstall(args []string, _, stderr io.Writer) int {
-	if _, err := parseInstallArgs(args); err != nil {
+	if _, _, err := parseInstallArgs(args); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
