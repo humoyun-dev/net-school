@@ -1214,6 +1214,46 @@ export const campusAuditEvents = pgTable(
   ],
 );
 
+// P3c 2-bo'lak: markazdan kampusga amal navbati. Kampus sinxronlashda tortadi (pending → delivered), natijani keyingi
+// sinxronlashda qaytaradi (done | failed | rejected); yetkazilmagani muddatida expired, faqat pending bekor qilinadi.
+export const campusActions = pgTable(
+  'campus_actions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    hubId: uuid('hub_id')
+      .notNull()
+      .references(() => campusHubs.id),
+    kind: text('kind').notNull(),
+    payload: jsonb('payload').notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    status: text('status').notNull(),
+    // { code, summary } — kampus natijasi (running'da oraliq summary).
+    result: jsonb('result'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campus_actions_requester_fk',
+      columns: [t.organizationId, t.requestedBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    check('campus_actions_kind', sql`${t.kind} in ('power', 'baseline')`),
+    check(
+      'campus_actions_status',
+      sql`${t.status} in ('pending', 'delivered', 'done', 'failed', 'rejected', 'expired', 'cancelled')`,
+    ),
+    index('campus_actions_hub_created').on(t.hubId, t.createdAt.desc(), t.id.desc()),
+    // Yetkazish va muddat: faqat ochiq amallar.
+    index('campus_actions_open').on(t.hubId, t.createdAt, t.id).where(sql`${t.status} in ('pending', 'delivered')`),
+  ],
+);
+
 // P3c kampus tomoni: markaz bilan bog' (yagona qator, id = 1). Maxfiy kalit bu yerda emas — faqat CAMPUS_KEY_FILE'da.
 // Audit kursori (at, id): `at` mikrosekund aniqligida saqlanadi, aks holda chegaradagi yozuvlar qayta tanlanadi.
 export const centralLink = pgTable(

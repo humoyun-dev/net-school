@@ -42,6 +42,8 @@ export const CONFLICT_REASONS = [
   'lesson_ended',
   'not_showing',
   'site_conflict',
+  'campus_stale',
+  'campus_revoked',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
