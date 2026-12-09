@@ -38,7 +38,7 @@ Anti-maqsadlar:
 
 ### 4.1. Amal turlari (yopiq ro'yxat)
 - `power`: `{ type: shutdown | reboot | sleep | wake, scope: sites | rooms | devices (faqat shu kampus snapshot'idagi ID'lar), confirmDeviceCount }`.
-- `baseline`: `{ siteId, expectedVersion: int | null, document: BaselineDocument }` — kampus binosining bazaviy siyosatini almashtiradi.
+- `baseline`: `{ siteId, expectedVersion: int | null, document: BaselineDocument, confirmDeviceCount?: int }` — kampus binosining bazaviy siyosatini almashtiradi. `confirmDeviceCount` ixtiyoriy: kampus uni faqat o'zgarish dastur o'rnatishni bloklashni (`os.blockAppInstall`) yoqsa talab qiladi (mavjud `PolicyService` qoidasi).
 - Boshqa har qanday tur — kampus `rejected/unsupported_action`.
 
 ### 4.2. Markaz
