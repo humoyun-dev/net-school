@@ -390,7 +390,7 @@ Qabul: internetni uzib to‘liq lokal dars; cheklangan UDP’da media fallback; 
 
 ### 3-bosqich — mobil, ChromeOS va ko‘p maktab
 
-Android/iOS/iPadOS native participant, ChromeOS managed extension, advanced policy/MDM va markaziy boshqaruv. Universitet modeli: butun universitet bitta markaziy hub/MeshCentral instance’i bilan boshqariladi (§7.1, ADR 0007); bir nechta kampus/hub — keyingi kengaytma. Cloud tarix/hisobotni eventual sync bilan oladi; dars command’i cloud va LAN’dan bir paytda mustaqil boshqarilmaydi. Har site bitta authoritative writer; remote cloud action shu hub orqali validatsiyadan o‘tadi. Offline vaqtida cloud faqat stale holatni ko‘rsatadi.
+Android/iOS/iPadOS native participant, ChromeOS managed extension, advanced policy/MDM va markaziy boshqaruv. Universitet modeli: butun universitet bitta markaziy hub/MeshCentral instance’i bilan boshqariladi (§7.1, ADR 0007); bir nechta kampus/hub — keyingi kengaytma. Cloud tarix/hisobotni eventual sync bilan oladi; dars command’i cloud va LAN’dan bir paytda mustaqil boshqarilmaydi. Har site bitta authoritative writer; remote cloud action shu hub orqali validatsiyadan o‘tadi. Offline vaqtida cloud faqat stale holatni ko‘rsatadi. P3c 1-bo‘lak (kampus hub’i markazga holat va audit yuboradi, markaz faqat o‘qiydi): [ADR 0023](../adr/0023-campus-hubs.md).
 
 Native mobili uchun alohida capability va UX qabul mezonlari tuziladi. Desktop controlga teng bo‘lmagan platformada chat/topshiriq/ko‘rsatish ishlaydi, yetishmaydigan imkoniyat interfeysda tushuntiriladi.
 

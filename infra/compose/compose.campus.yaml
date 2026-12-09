@@ -1,0 +1,17 @@
+# Kampus hub'i (P3c, ixtiyoriy). Standart o'rnatishda yo'q — yoqish:
+#   docker compose -f compose.yaml -f compose.campus.yaml up -d --build
+# .env: CENTRAL_URL (markaz origin'i, yo'lsiz https://...). secrets/central_ca — markaz CA'si (pin), secrets/campus/ — kalit katalogi.
+# Kalit faylini `netschool-admin campus-join` yaratadi (0600), shuning uchun u compose secret emas, yoziladigan katalogda (README).
+services:
+  api:
+    environment:
+      CENTRAL_URL: ${CENTRAL_URL:?CENTRAL_URL is required, e.g. https://markaz.universitet.uz}
+      CENTRAL_CA_FILE: /run/secrets/central_ca
+      CAMPUS_KEY_FILE: /var/lib/netschool/campus/hub.key
+    secrets: [central_ca]
+    volumes:
+      - ./secrets/campus:/var/lib/netschool/campus
+
+secrets:
+  central_ca:
+    file: ./secrets/central_ca

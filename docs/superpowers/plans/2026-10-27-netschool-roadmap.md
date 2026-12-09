@@ -62,7 +62,7 @@ P1 qabul (§15.1): markaziy IT admin butun universitet yoki tanlangan bino/xona 
 
 ### 3-bosqich — mobil, ChromeOS, ko'p maktab
 
-P3a Android/iOS/iPadOS native participant PoC → capability; P3b ChromeOS managed extension; P3c ko'p kampus: universitet bitta markaziy hub bilan boshqariladi (ADR 0007); bir nechta kampus/hub va cloud eventual sync — kengaytma (har site bitta authoritative writer).
+P3a Android/iOS/iPadOS native participant PoC → capability; P3b ChromeOS managed extension; P3c ko'p kampus: universitet bitta markaziy hub bilan boshqariladi (ADR 0007); bir nechta kampus/hub va cloud eventual sync — kengaytma (har site bitta authoritative writer). **P3c holati: 1-bo'lak bajarildi (2026-12-10)** ([dizayn](../specs/2026-12-09-p3c-campus-sync-design.md), [reja](2026-12-09-p3c-campus-sync.md), [ADR 0023](../../adr/0023-campus-hubs.md)): kampus hub'i markazga holat va audit yuboradi, markaz faqat o'qiydi; ikki haqiqiy hub bilan qo'lda sinov qilinmagan. **2-bo'lak** — markazdan amal (kampus imzolangan so'rovni o'zi tortib oladi va tekshiradi) — egasi 1-bo'lakni ko'rgach.
 
 ## Bajarish tartibi
 

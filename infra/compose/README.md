@@ -9,7 +9,7 @@ Tashqariga faqat `api` chiqadi: `443 → 8443` (API) va `8444 → 8444` (remote 
 - API `wss://meshcentral:4430/control.ashx` ga `netschool-svc` service account bilan ulanadi. Account'ni `meshcentral` konteyneri ([entrypoint.sh](../meshcentral/entrypoint.sh)) birinchi ishga tushishda `secrets/meshcentral_service_password` bilan yaratadi va site administrator qiladi; keyingi ishga tushishlarda mavjud account'ga tegilmaydi (parol ham o'zgarmaydi).
 - TLS: MeshCentral root CA'sining faqat public qismi (`root-cert-public.crt`) `meshcentral-ca` volume orqali api'ga read-only beriladi; `meshcentral-data` (private key'lar) api'ga mount qilinmaydi. Sertifikat nomi `meshcentral` ga qotirilgan — API hostname tekshiruvini o'chirmaydi.
 - `api` faqat `meshcentral` healthy bo'lgach (CA fayli bor va 4430 shu CA bilan TLS javob beradi) ishga tushadi. Keyin MeshCentral uzilsa, API ishlashda davom etadi va fonda qayta ulanadi.
-- `GET /api/v1/healthz` → `{"status":"ok","db":"ok","mesh":"ok"}`; `mesh`: `ok` (ulangan) | `down` (ulanmagan — HTTP baribir 200) | `disabled` (`MESHCENTRAL_URL` berilmagan).
+- `GET /api/v1/healthz` → `{"status":"ok","db":"ok","mesh":"ok","central":"disabled"}`; `mesh`: `ok` (ulangan) | `down` (ulanmagan — HTTP baribir 200) | `disabled` (`MESHCENTRAL_URL` berilmagan). `central`: `disabled` (kampus sozlamasi yo'q, oddiy hub) | `ok` (oxirgi muvaffaqiyatli sinxronlash 180 s ichida) | `stale` (undan eski, yoki kampus sozlangan lekin hali bog'lanmagan/sinxronlanmagan; HTTP baribir 200).
 - Barcha servislar `hub` tarmog'ida, qat'iy subnet bilan (`HUB_SUBNET`, standart `172.31.250.0/24`; boshqa konteynerlar `HUB_DYNAMIC_RANGE`, standart `172.31.250.128/25` dan oladi). `api` qat'iy manzilda (`API_IP`, standart `172.31.250.10`) va MeshCentral `trustedProxy` aynan shu IP (`MESHCENTRAL_TRUSTED_PROXY` → `render-config.mjs`): X-Forwarded-For faqat gateway'dan ishoniladi. DNS nomi ishlatilmaydi — MeshCentral uni faqat ishga tushishda aniqlaydi, `api` esa undan keyin ko'tariladi. Maktab LAN'i bilan to'qnashsa uchala qiymatni `.env`da birga almashtiring.
 
 ## Sirlar
@@ -90,6 +90,43 @@ $s.Status; $s.SignerCertificate.Subject; $s.SignerCertificate.Thumbprint
 1. Bir marta, reliz yig'iladigan kompyuterda: `pnpm release:keygen`. Chiqqan `UPDATE_PUBLIC_KEY=...` qatorini `infra/compose/.env`ga yozing va API'ni qayta ishga tushiring. Maxfiy kalitni (`~/.netschool/update-signing.key`) oflayn zaxiralang.
 2. Har yangilanishda: `pnpm release`, keyin panelda **Dasturlar** → `.nsu` faylni yuklab, "NetSchool'ni yangilash" amalini bering.
 3. Kompyuterda shu kalit bilan yig'ilgan Helper bo'lishi kerak: birinchi marta qo'lda `install.cmd` (shu relizning zip'idan).
+
+## Bir nechta kampus (P3c, ixtiyoriy)
+
+Kampus hub'i markazga holat va audit tarixini yuboradi, markaz uni faqat o'qish uchun ko'rsatadi ([ADR 0023](../../docs/adr/0023-campus-hubs.md)). Ulanish faqat kampusdan markazga (HTTPS); kampus NAT ortida bo'lishi mumkin. Oddiy bitta hub o'rnatmasi bu bo'limga muhtoj emas.
+
+**Markaz.** Hech narsa sozlanmaydi: butun tashkilot IT admini panelda **Kampuslar** sahifasida kampus nomini kiritib bir martalik juftlash tokenini oladi (24 soat, faqat bir marta ko'rsatiladi). Tokenni kampus adminiga xavfsiz kanal bilan bering. Markaz sertifikatini kampus tekshiradi, shuning uchun markaz `PUBLIC_ORIGIN` nomi sertifikatda bo'lishi shart.
+
+**Kampus** (ikkinchi, mustaqil compose hub; yuqoridagi "Sirlar" va "Ishga tushirish" xuddi shunday bajariladi):
+
+```bash
+cd infra/compose
+cp /path/to/markaz-ca.pem secrets/central_ca   # markaz TLS sertifikatini imzolagan CA (pin); tizim CA'lari ishlatilmaydi
+chmod 644 secrets/central_ca
+mkdir -p secrets/campus && chmod 700 secrets/campus
+# Linux'da konteyner `node` (uid 1000) shu katalogga yozadi: sudo chown 1000:1000 secrets/campus
+echo 'CENTRAL_URL=https://markaz.universitet.uz' >> .env   # yo'lsiz origin
+docker compose -f compose.yaml -f compose.campus.yaml up -d --build
+docker compose -f compose.yaml -f compose.campus.yaml run --rm --no-deps api node dist/cli.mjs campus-join --token <token>
+```
+
+- `CENTRAL_URL`, `CENTRAL_CA_FILE` (`/run/secrets/central_ca`) va `CAMPUS_KEY_FILE` (`/var/lib/netschool/campus/hub.key`) `compose.campus.yaml` da; uchalasi birga majburiy, biri yo'q bo'lsa API ishga tushmaydi.
+- `campus-join` Ed25519 kalit yaratadi, tokenni markazga beradi va `central_link` qatorini yozadi. **Maxfiy kalit `secrets/campus/hub.key` da (0600) — sir:** `secrets/` gitignored, repoga, loglarga va zaxira nusxalarga ochiq qo'yilmaydi. Kalit fayli bor bo'lsa `campus-join` uni ustidan yozmaydi (chiqish kodi 2), allaqachon bog'langan bo'lsa ham to'xtaydi (1). API qayta ishga tushirishsiz bog'lanishni o'zi ko'radi.
+- Tekshirish: `healthz` `central` `ok` bo'ladi (birinchi sinxronlashgacha, ~1 daqiqagacha, `stale`); markaz panelida kampus "Kampuslar" da ko'rinadi. Xato sababi `central_link.last_error` da va API logida.
+- Kampus markazsiz ishlashda davom etadi; aloqa tiklangach tarix yo'qolmasdan yetib boradi. Markaz 180 s dan eski holatni "eskirgan" deb belgilaydi.
+
+**Qayta bog'lash (kalit yo'qolgan, hub qayta o'rnatilgan yoki `campus-join` 201 dan keyin yiqilgan).** Eski hub shu tashkilotning bino ID'larini ushlab turadi, shuning uchun avval uni bekor qilish shart (ADR 0023, R2):
+
+1. Markaz panelida **Kampuslar** ro'yxatida shu kampus qatorida **Bekor qilish** (kalit darhol ishlamaydi). Yangi juftlash tokeni yarating.
+2. Kampusda eski bog'ni va kalitni o'chiring:
+
+   ```bash
+   docker compose exec postgres psql -U netschool -d netschool -c 'delete from central_link'
+   rm secrets/campus/hub.key
+   ```
+3. `campus-join --token <yangi token>` ni qaytaring (yangi kalit yaratiladi). Bino ID'lari yangi hub'ga o'tadi; kampus audit tarixi yangi hub ostida boshidan keladi, eski yozuvlar bekor qilingan hub'da qoladi.
+
+Kalit o'g'irlangan bo'lsa ham xuddi shu tartib: avval markazda bekor qilish.
 
 ## Cheklovlar
 
