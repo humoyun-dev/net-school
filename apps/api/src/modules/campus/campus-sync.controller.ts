@@ -7,7 +7,7 @@ import { CampusService } from './campus.service.ts';
 import { authenticatedHub, CampusAuthGuard } from './campus-verifier.ts';
 
 // Kampus hub'ining o'zi chaqiradi: sessiya va Origin yo'q, har so'rov hub kaliti bilan imzolangan.
-// Tana chegarasi (8 MiB) faqat shu yo'lda — app.ts'da.
+// Tana chegarasi (8 MiB) faqat shu yo'lda va faqat jonli hub ID'si bilan — app.ts'da.
 @Controller('api/v1/campus')
 @DeviceRoute()
 @UseGuards(CampusAuthGuard)

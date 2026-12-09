@@ -357,6 +357,26 @@ describe('campus sync', () => {
     expect((await sync(key, hubId, { snapshot: tooMany, audit: [] })).status).toBe(400);
   });
 
+  test('a body over 64 KB is parsed only for a live hub with a fresh timestamp', async () => {
+    const key = makeDeviceKey();
+    const hubId = await claimedHub(key);
+    const body = () => ({ snapshot: snapshot(1000), audit: [] });
+    expect(JSON.stringify(body()).length).toBeGreaterThan(64 * 1024);
+    // 413 — umumiy 64 KB parser: 8 MiB parser bu so'rovlarni o'qimaydi (o'qisa guard 401 berardi).
+    expect((await sync(key, randomUUID(), body())).status).toBe(413);
+    expect((await sync(key, hubId, body(), now - 31_000)).status).toBe(413);
+    const unsigned = await app.request('POST', SYNC, { body: body(), origin: null });
+    expect(unsigned.status).toBe(413);
+    expect(unsigned.json.error.code).toBe('validation_failed');
+
+    expect((await sync(key, hubId, body())).status).toBe(200);
+    const revoked = await app.request('POST', `/api/v1/campus-hubs/${hubId}/revoke`, { cookie: orgAdmin });
+    expect(revoked.status).toBe(200);
+    expect((await sync(key, hubId, body())).status).toBe(413);
+    // Kichik tana esa guard'ga yetadi.
+    expect((await sync(key, hubId, { snapshot: snapshot(), audit: [] })).status).toBe(401);
+  });
+
   test('audit is listed newest first with paging and needs org-wide admin', async () => {
     const key = makeDeviceKey();
     const hubId = await claimedHub(key);

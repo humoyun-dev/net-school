@@ -27,7 +27,14 @@ export class ErrorFilter implements ExceptionFilter {
     let code: ApiErrorCode = 'internal';
     let message = defaultMessage('internal');
     let reason: string | undefined;
-    if (exception instanceof ApiError) {
+    let status: number | undefined;
+    // body-parser chegarasi (64 KB yoki campus sync'da 8 MiB) — Nest'ning HttpException'i emas.
+    const tooLarge = (exception as { type?: unknown } | null)?.type === 'entity.too.large';
+    if (tooLarge) {
+      code = 'validation_failed';
+      message = 'Request body is too large';
+      status = 413;
+    } else if (exception instanceof ApiError) {
       code = exception.code;
       message = exception.message;
       reason = exception.reason;
@@ -37,12 +44,14 @@ export class ErrorFilter implements ExceptionFilter {
     }
     // Kutilmagan xato faqat serverda log qilinadi: correlationId bo'yicha topiladi.
     const expected =
-      exception instanceof ApiError || (exception instanceof HttpException && exception.getStatus() < 500);
+      tooLarge || exception instanceof ApiError || (exception instanceof HttpException && exception.getStatus() < 500);
     if (!expected) {
       const detail = exception instanceof Error ? (exception.stack ?? exception.message) : String(exception);
       this.#logger.error(`Unhandled error [${correlationIdOf(req)}] ${req.method} ${req.path}`, detail);
     }
     if (res.headersSent) return;
-    res.status(ERROR_STATUS[code]).json({ error: { code, message, reason, correlationId: correlationIdOf(req) } });
+    res
+      .status(status ?? ERROR_STATUS[code])
+      .json({ error: { code, message, reason, correlationId: correlationIdOf(req) } });
   }
 }

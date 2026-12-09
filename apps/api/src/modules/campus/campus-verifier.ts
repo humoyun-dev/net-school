@@ -30,25 +30,24 @@ export class CampusVerifier {
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
+  // Tana o'qilishidan oldin (app.ts): 8 MiB parser faqat bekor qilinmagan hub va oynadagi vaqt bilan ochiladi.
+  // Boshqa har qanday so'rov umumiy 64 KB parserga tushadi; imzo baribir guard'da tekshiriladi.
+  async mayCarryLargeBody(headers: IncomingHttpHeaders): Promise<boolean> {
+    const claimed = this.#claimed(headers);
+    return claimed !== null && (await this.#liveHub(claimed.hubId)) !== undefined;
+  }
+
   async verify(
     method: string,
     pathWithQuery: string,
     headers: IncomingHttpHeaders,
     rawBody: Buffer,
   ): Promise<AuthenticatedHub> {
-    const hubId = header(headers, 'x-ns-hub-id');
-    const timestamp = header(headers, 'x-ns-timestamp');
+    const claimed = this.#claimed(headers);
     const signature = header(headers, 'x-ns-signature');
-    if (!hubId || !isUuid(hubId) || !timestamp || !/^\d{1,16}$/.test(timestamp) || !signature) {
-      throw new ApiError('unauthenticated');
-    }
-    const ts = Number(timestamp);
-    if (Math.abs(this.now() - ts) > SIGNATURE_WINDOW_MS) throw new ApiError('unauthenticated');
-
-    const [hub] = await this.db
-      .select()
-      .from(campusHubs)
-      .where(and(eq(campusHubs.id, hubId), isNull(campusHubs.revokedAt)));
+    if (!claimed || !signature) throw new ApiError('unauthenticated');
+    const { timestamp, ts } = claimed;
+    const hub = await this.#liveHub(claimed.hubId);
     if (!hub) throw new ApiError('unauthenticated');
     const key = createPublicKey({ key: hub.publicKey, format: 'der', type: 'spki' });
     if (!verifySignature(key, deviceSigningInput(method, pathWithQuery, timestamp, rawBody), signature)) {
@@ -69,6 +68,23 @@ export class CampusVerifier {
       .returning({ id: campusHubs.id });
     if (accepted.length !== 1) throw new ApiError('unauthenticated');
     return { id: hub.id, organizationId: hub.organizationId };
+  }
+
+  #claimed(headers: IncomingHttpHeaders): { hubId: string; timestamp: string; ts: number } | null {
+    const hubId = header(headers, 'x-ns-hub-id');
+    const timestamp = header(headers, 'x-ns-timestamp');
+    if (!hubId || !isUuid(hubId) || !timestamp || !/^\d{1,16}$/.test(timestamp)) return null;
+    const ts = Number(timestamp);
+    return Math.abs(this.now() - ts) > SIGNATURE_WINDOW_MS ? null : { hubId, timestamp, ts };
+  }
+
+  // Ko'p MB'li snapshot ustuni o'qilmaydi.
+  async #liveHub(hubId: string) {
+    const [hub] = await this.db
+      .select({ id: campusHubs.id, organizationId: campusHubs.organizationId, publicKey: campusHubs.publicKey })
+      .from(campusHubs)
+      .where(and(eq(campusHubs.id, hubId), isNull(campusHubs.revokedAt)));
+    return hub;
   }
 }
 

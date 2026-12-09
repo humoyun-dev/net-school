@@ -27,6 +27,14 @@ test('response echoes a valid correlation id and replaces an invalid one', async
   expect(replaced).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+test('a JSON body over 64 KB is rejected with 413', async () => {
+  const res = await app.request('POST', '/api/v1/auth/login', {
+    body: { username: 'a'.repeat(70_000), password: 'x' },
+  });
+  expect(res.status).toBe(413);
+  expect(res.json.error.code).toBe('validation_failed');
+});
+
 test('healthz reports the database state', async () => {
   const res = await app.request('GET', '/api/v1/healthz');
   expect(res.json).toEqual({ status: 'ok', db: 'ok', mesh: 'disabled', central: 'disabled' });

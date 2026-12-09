@@ -171,15 +171,15 @@ export class CampusService {
 
   async revoke(ctx: RequestContext, hubId: string): Promise<CampusHub> {
     const actor = await this.#admin(ctx, hubId);
-    const row = await this.#hub(ctx, actor.organizationId, hubId);
-    return this.db.transaction(async (tx) => {
+    const id = await this.#hub(ctx, actor.organizationId, hubId);
+    const revoked = await this.db.transaction(async (tx) => {
       const [revoked] = await tx
         .update(campusHubs)
         .set({ revokedAt: new Date(this.now()), revokedBy: actor.userId })
-        .where(and(eq(campusHubs.id, row.id), isNull(campusHubs.revokedAt)))
+        .where(and(eq(campusHubs.id, id), isNull(campusHubs.revokedAt)))
         .returning();
       // Allaqachon bekor qilingan: idempotent, qayta audit yozilmaydi.
-      if (!revoked) return this.#view(row);
+      if (!revoked) return null;
       await this.audit.write(
         tx,
         {
@@ -193,13 +193,14 @@ export class CampusService {
         },
         ctx.correlationId,
       );
-      return this.#view(revoked);
+      return revoked;
     });
+    return this.#view(revoked ?? (await this.#row(id)));
   }
 
   async detail(ctx: RequestContext, hubId: string): Promise<CampusHubDetail> {
     const actor = await this.#admin(ctx, hubId);
-    const row = await this.#hub(ctx, actor.organizationId, hubId);
+    const row = await this.#row(await this.#hub(ctx, actor.organizationId, hubId));
     return {
       ...this.#view(row),
       snapshot: row.snapshot as CampusSnapshot | null,
@@ -210,13 +211,13 @@ export class CampusService {
   // Yangidan eskiga, (at, id) kursori bilan.
   async auditPage(ctx: RequestContext, hubId: string, query: CampusAuditQuery): Promise<CampusAuditPage> {
     const actor = await this.#admin(ctx, hubId);
-    const row = await this.#hub(ctx, actor.organizationId, hubId);
+    const id = await this.#hub(ctx, actor.organizationId, hubId);
     const rows = await this.db
       .select({ event: campusAuditEvents, at: auditAt })
       .from(campusAuditEvents)
       .where(
         and(
-          eq(campusAuditEvents.hubId, row.id),
+          eq(campusAuditEvents.hubId, id),
           query.before
             ? sql`(${campusAuditEvents.at}, ${campusAuditEvents.id}) < (${query.before[0]}::timestamptz, ${query.before[1]}::uuid)`
             : undefined,
@@ -301,15 +302,22 @@ export class CampusService {
     });
   }
 
-  // Topilmagan yoki begona hub — ruxsatsizlik kabi (mavjudlik oshkor bo'lmaydi).
-  async #hub(ctx: RequestContext, organizationId: string, hubId: string): Promise<HubRow> {
+  // Topilmagan yoki begona hub — ruxsatsizlik kabi (mavjudlik oshkor bo'lmaydi). Faqat id: snapshot ko'p MB.
+  async #hub(ctx: RequestContext, organizationId: string, hubId: string): Promise<string> {
     const [row] = isUuid(hubId)
       ? await this.db
-          .select()
+          .select({ id: campusHubs.id })
           .from(campusHubs)
           .where(and(eq(campusHubs.id, hubId), eq(campusHubs.organizationId, organizationId)))
       : [];
-    return row ?? this.access.deny(ctx, 'site.create', { targetType: 'campus_hub', targetId: hubId });
+    return row?.id ?? this.access.deny(ctx, 'site.create', { targetType: 'campus_hub', targetId: hubId });
+  }
+
+  // Hub o'chirilmaydi (faqat revoke), shuning uchun #hub topgan qator bor.
+  async #row(id: string): Promise<HubRow> {
+    const [row] = await this.db.select().from(campusHubs).where(eq(campusHubs.id, id));
+    if (!row) throw new Error('campus hub row vanished');
+    return row;
   }
 
   #view(row: HubRow): CampusHub {
