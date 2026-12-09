@@ -12,6 +12,7 @@ import { API_CONFIG, type ApiConfig } from './config/config.ts';
 import { DB, type Db } from './db/client.ts';
 import { AccountsModule } from './modules/accounts/accounts.module.ts';
 import { AuditModule } from './modules/audit/audit.module.ts';
+import { CampusModule } from './modules/campus/campus.module.ts';
 import { CommandsModule } from './modules/commands/commands.module.ts';
 import { DeviceVerifier } from './modules/devices/device-verifier.ts';
 import { DevicesModule } from './modules/devices/devices.module.ts';
@@ -101,6 +102,7 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       SoftwareModule,
       LessonFilesModule,
       MediaModule,
+      CampusModule,
       WorkersModule,
       EventsApiModule,
     ],

@@ -1118,3 +1118,57 @@ export const lessonFiles = pgTable(
     index('lesson_files_created').on(t.createdAt),
   ],
 );
+
+// P3c: markaz kampus hub'ini juftlash tokeni orqali qabul qiladi (token faqat hash ko'rinishida).
+export const campusPairings = pgTable(
+  'campus_pairings',
+  {
+    id: id(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    tokenHash: bytea('token_hash').notNull().unique('campus_pairings_token_hash'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    hubId: uuid('hub_id'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campus_pairings_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+  ],
+);
+
+export const campusHubs = pgTable(
+  'campus_hubs',
+  {
+    id: id(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    // Kanonik Ed25519 SPKI DER.
+    publicKey: bytea('public_key').notNull().unique('campus_hubs_public_key'),
+    lastSignedTs: bigint('last_signed_ts', { mode: 'number' }),
+    createdBy: uuid('created_by').notNull(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: uuid('revoked_by'),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    // Eng so'nggi snapshot (media kadrlarsiz); Task 2 yozadi.
+    snapshot: jsonb('snapshot'),
+    snapshotAt: timestamp('snapshot_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campus_hubs_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+  ],
+);

@@ -169,6 +169,13 @@
       "when": 1796755839753,
       "tag": "0023_fantastic_raza",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796838941743,
+      "tag": "0024_pretty_jackal",
+      "breakpoints": true
     }
   ]
 }
