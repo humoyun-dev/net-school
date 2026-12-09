@@ -1213,3 +1213,19 @@ export const campusAuditEvents = pgTable(
     index('campus_audit_events_hub_at').on(t.hubId, t.at.desc(), t.id.desc()),
   ],
 );
+
+// P3c kampus tomoni: markaz bilan bog' (yagona qator, id = 1). Maxfiy kalit bu yerda emas — faqat CAMPUS_KEY_FILE'da.
+// Audit kursori (at, id): `at` mikrosekund aniqligida saqlanadi, aks holda chegaradagi yozuvlar qayta tanlanadi.
+export const centralLink = pgTable(
+  'central_link',
+  {
+    id: integer('id').primaryKey().default(1),
+    hubId: uuid('hub_id').notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+    auditCursorAt: timestamp('audit_cursor_at', { withTimezone: true, mode: 'string' }),
+    auditCursorId: uuid('audit_cursor_id'),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    lastError: text('last_error'),
+  },
+  (t) => [check('central_link_single_row', sql`${t.id} = 1`)],
+);

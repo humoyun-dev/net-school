@@ -1,3 +1,4 @@
+import type { CampusConfig } from '../config/config.ts';
 import type { Db, DbDriver } from '../db/client.ts';
 
 // MeshCentral'dan agent o'rnatuvchisi (main.ts'da haqiqiy klient; testda soxta). null — MeshCentral sozlanmagan.
@@ -10,6 +11,8 @@ export interface CliEnv {
   driver: DbDriver;
   stdout: { write(text: string): void };
   meshAgents?: MeshAgentSource | null;
+  // P3c: kampus sozlamasi (CENTRAL_URL va boshqalar); null — standalone, campus-join ishlamaydi.
+  campus?: CampusConfig | null;
 }
 
 // Exit kodlari: 0 muvaffaqiyat, 1 noto'g'ri foydalanish/topilmadi, 2 holat ruxsat bermaydi.

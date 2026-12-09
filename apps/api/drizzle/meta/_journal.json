@@ -183,6 +183,13 @@
       "when": 1796839578165,
       "tag": "0025_spooky_harpoon",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796841111095,
+      "tag": "0026_unique_hercules",
+      "breakpoints": true
     }
   ]
 }

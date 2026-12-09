@@ -15,6 +15,7 @@ import type {
   CreateCampusPairing,
 } from '@netschool/contracts';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
@@ -37,7 +38,9 @@ type HubRow = typeof campusHubs.$inferSelect;
 const hashToken = (token: string) => createHash('sha256').update(token).digest();
 
 // Kursor `at`i mikrosekund aniqligida, UTC `Z` ko'rinishida (JS Date millisekundga qisqartirib qator tashlardi).
-const auditAt = sql<string>`to_char(${campusAuditEvents.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+export const utcMicros = (column: AnyPgColumn) =>
+  sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const auditAt = utcMicros(campusAuditEvents.at);
 const siteConflict = () => new ApiError('conflict', 'Site belongs to another hub', 'site_conflict');
 
 @Injectable()

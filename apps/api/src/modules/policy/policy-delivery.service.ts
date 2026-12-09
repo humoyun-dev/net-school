@@ -13,6 +13,7 @@ import {
   type LessonDocument,
   type PolicyReporter,
   type RuleKey,
+  type RuleState,
   receiptStatus,
 } from '@netschool/domain';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -245,6 +246,37 @@ export class PolicyDeliveryService {
     };
   }
 
+  // P3c kampus snapshot'i: qurilma bo'yicha bazaviy qoidalar holati soni (status() bilan bir xil qoida, ruxsatsiz —
+  // chaqiruvchi worker). Tasdiqlanmagan receipt'ning qoidalari — pending; receipt'da yo'q qoida qo'llanmagan — failed.
+  async baselineSummary(
+    organizationId: string,
+    siteId: string,
+    deviceIds: string[],
+  ): Promise<Map<string, Record<RuleState | 'pending', number>>> {
+    const baseline = await this.policies.effectiveBaseline(organizationId, siteId);
+    const receipts =
+      deviceIds.length === 0
+        ? []
+        : await this.db
+            .select()
+            .from(policyReceipts)
+            .where(and(inArray(policyReceipts.deviceId, deviceIds), eq(policyReceipts.layer, 'baseline')));
+    const byKey = new Map(receipts.map((r) => [`${r.deviceId}/${r.reporter}`, r]));
+    return new Map(
+      deviceIds.map((id) => {
+        const counts = { applied: 0, failed: 0, unsupported: 0, pending: 0 };
+        for (const reporter of ['companion', 'helper'] as const) {
+          const receipt = byKey.get(`${id}/${reporter}`) ?? null;
+          const confirmed = this.#confirms(receipt, baseline.hash, () => true) ? (receipt.rules as Rules) : null;
+          for (const rule of activeRules('baseline', baseline.document, reporter)) {
+            counts[confirmed ? (confirmed[rule]?.state ?? 'failed') : 'pending'] += 1;
+          }
+        }
+        return [id, counts];
+      }),
+    );
+  }
+
   #layerStatus(
     doc: EffectiveBaseline | LessonDocument,
     layer: 'baseline' | 'lesson',
@@ -255,9 +287,22 @@ export class PolicyDeliveryService {
   ): LayerStatus {
     const expected = activeRules(layer, doc, reporter);
     if (expected.length === 0) return 'applied';
-    if (!receipt || receipt.contentHash !== desiredHash || !matches(receipt.applied)) return 'pending';
-    if (this.now() - receipt.reportedAt.getTime() > RECEIPT_STALE_MS) return 'pending';
+    if (!this.#confirms(receipt, desiredHash, matches)) return 'pending';
     return receiptStatus(expected, receipt.rules as Rules);
+  }
+
+  // Receipt joriy versiyani tasdiqlaydi: xesh va qatlam mos, eskirmagan.
+  #confirms(
+    receipt: ReceiptRow | null,
+    desiredHash: string,
+    matches: (applied: unknown) => boolean,
+  ): receipt is ReceiptRow {
+    return (
+      receipt !== null &&
+      receipt.contentHash === desiredHash &&
+      matches(receipt.applied) &&
+      this.now() - receipt.reportedAt.getTime() <= RECEIPT_STALE_MS
+    );
   }
 
   #isOlder(receipt: PolicyReceipt, stored: ReceiptRow): boolean {
