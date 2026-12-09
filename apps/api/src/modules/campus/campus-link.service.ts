@@ -12,6 +12,10 @@ import { utcMicros } from './campus.service.ts';
 // Shundan yangi audit yozuvi hali commit bo'lmagan qo'shnisidan oldin o'tib ketmasin (kursor ortga qaytmaydi).
 export const SETTLE_MS = 5_000;
 export const AUDIT_BATCH = 500;
+// Shartnoma (campusSnapshotSchema) chegaralari: oshgani tashlanadi va last_error'da qayd etiladi — bitta ortiqcha
+// qiymat butun sinxronlashni (audit bilan birga) to'xtatib qo'ymasin.
+export const MAX_SNAPSHOT_SITES = 100;
+export const MAX_SNAPSHOT_ROOMS = 2000;
 export const MAX_SNAPSHOT_DEVICES = 5000;
 
 export type CentralLink = typeof centralLink.$inferSelect;
@@ -65,11 +69,23 @@ export class CampusLinkService {
     return row ?? null;
   }
 
-  // Binolar, xonalar va ro'yxatdan chiqarilmagan kompyuterlar; 5000 dan ko'pi bo'lsa eng oxirgi faol 5000 tasi.
+  // Binolar, xonalar va ro'yxatdan chiqarilmagan kompyuterlar shartnoma chegaralarigacha: binolar va xonalar nom
+  // tartibida, kompyuterlar — eng oxirgi faollari. Xona va kompyuter faqat qolgan bino (va xona)da bo'lsa kiradi
+  // (markaz boshqasini rad etadi). Matnlar shartnoma uzunligiga qisqartiriladi. `notes` — nima tashlangani.
   // Online va siyosat xulosasi panel qoidalari bilan (companionPresence, PolicyDeliveryService).
-  async buildSnapshot(now: number): Promise<{ snapshot: CampusSnapshot; dropped: number }> {
-    const siteRows = await this.db.select({ id: sites.id, name: sites.name }).from(sites);
-    const roomRows = await this.db.select({ id: rooms.id, siteId: rooms.siteId, name: rooms.name }).from(rooms);
+  async buildSnapshot(now: number): Promise<{ snapshot: CampusSnapshot; notes: string[] }> {
+    const siteRows = await this.db
+      .select({ id: sites.id, name: sites.name })
+      .from(sites)
+      .orderBy(asc(sites.name), asc(sites.id));
+    const keptSites = siteRows.slice(0, MAX_SNAPSHOT_SITES);
+    const siteIds = new Set(keptSites.map((s) => s.id));
+    const roomRows = await this.db
+      .select({ id: rooms.id, siteId: rooms.siteId, name: rooms.name })
+      .from(rooms)
+      .orderBy(asc(rooms.name), asc(rooms.id));
+    const keptRooms = roomRows.filter((r) => siteIds.has(r.siteId)).slice(0, MAX_SNAPSHOT_ROOMS);
+    const roomIds = new Set(keptRooms.map((r) => r.id));
     const all = await this.db
       .select({
         id: devices.id,
@@ -85,7 +101,9 @@ export class CampusLinkService {
       .leftJoin(deviceCapabilities, eq(deviceCapabilities.deviceId, devices.id))
       .where(isNull(devices.retiredAt))
       .orderBy(sql`${devices.lastHeartbeatAt} desc nulls last`, asc(devices.id));
-    const kept = all.slice(0, MAX_SNAPSHOT_DEVICES);
+    const kept = all
+      .filter((d) => siteIds.has(d.siteId) && (d.roomId === null || roomIds.has(d.roomId)))
+      .slice(0, MAX_SNAPSHOT_DEVICES);
 
     const bySite = new Map<string, { organizationId: string; ids: string[] }>();
     for (const d of kept) {
@@ -103,24 +121,30 @@ export class CampusLinkService {
 
     return {
       snapshot: {
-        hubVersion: pkg.version,
+        hubVersion: pkg.version.slice(0, 100),
         takenAt: new Date(now).toISOString(),
-        sites: siteRows,
-        rooms: roomRows,
+        sites: keptSites.map((s) => ({ id: s.id, name: s.name.slice(0, 200) })),
+        rooms: keptRooms.map((r) => ({ id: r.id, siteId: r.siteId, name: r.name.slice(0, 200) })),
         devices: kept.map((d) => ({
           id: d.id,
           siteId: d.siteId,
           roomId: d.roomId,
-          hostname: d.hostname,
-          os: d.os,
+          hostname: d.hostname.slice(0, 255),
+          os: d.os?.slice(0, 200) ?? null,
           online: companionPresence(d.lastHeartbeatAt?.getTime() ?? null, now) === 'online',
           lastSeenAt: d.lastHeartbeatAt?.toISOString() ?? null,
-          helperVersion: d.helperVersion,
+          helperVersion: d.helperVersion?.slice(0, 100) ?? null,
           policy: policy.get(d.id) ?? null,
         })),
         activeLessons: active?.n ?? 0,
       },
-      dropped: all.length - kept.length,
+      notes: [
+        ['sites', siteRows.length - keptSites.length, MAX_SNAPSHOT_SITES] as const,
+        ['rooms', roomRows.length - keptRooms.length, MAX_SNAPSHOT_ROOMS] as const,
+        ['devices', all.length - kept.length, MAX_SNAPSHOT_DEVICES] as const,
+      ]
+        .filter(([, left]) => left > 0)
+        .map(([what, left, limit]) => `${what} left out: ${left} (snapshot limit ${limit})`),
     };
   }
 

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { run } from '../src/cli/run.ts';
 import type { CliEnv } from '../src/cli/types.ts';
 import { loadCampusConfig } from '../src/config/config.ts';
-import { auditEvents, campusAuditEvents, centralLink, devices } from '../src/db/schema.ts';
+import { auditEvents, campusAuditEvents, centralLink, devices, rooms, sites } from '../src/db/schema.ts';
 import { CampusSyncWorker } from '../src/modules/campus/campus-sync.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
@@ -25,6 +25,7 @@ let keyFile: string;
 let centralAdmin: string;
 let campusOrg: string;
 let campusSite: string;
+let campusOtherSite: string;
 const out: string[] = [];
 
 beforeAll(async () => {
@@ -45,7 +46,7 @@ beforeEach(async () => {
   const c = await seedOrg(central.db.db, 'Universitet');
   await seedUser(central.db.db, c.orgId, 'org1', [{ role: 'school_admin', siteId: null }]);
   centralAdmin = await loginAs(central, 'org1');
-  ({ orgId: campusOrg, siteId: campusSite } = await seedOrg(campus.db.db, 'Kampus 2'));
+  ({ orgId: campusOrg, siteId: campusSite, otherSiteId: campusOtherSite } = await seedOrg(campus.db.db, 'Kampus 2'));
 });
 afterAll(async () => {
   await campus?.close();
@@ -324,6 +325,57 @@ describe('campus link', () => {
     expect(Object.keys(snap).sort()).toEqual(top);
     for (const d of snap.devices) expect(Object.keys(d).sort()).toEqual(device);
     expect(JSON.stringify(snap)).not.toMatch(/thumbnail|session|token|password|key/i);
+  });
+
+  test('a site name of 300 characters still syncs', async () => {
+    const hubId = await joinCampus();
+    await campus.db.db
+      .update(sites)
+      .set({ name: 'x'.repeat(300) })
+      .where(eq(sites.id, campusSite));
+    expect(await tick()).toBe('ok');
+    const snap = (await detail(hubId)).json.snapshot;
+    expect(snap.sites.find((s: { id: string }) => s.id === campusSite)?.name).toBe('x'.repeat(200));
+    expect((await link())?.lastError).toBeNull();
+  });
+
+  test('101 sites and 2001 rooms still sync, truncated and noted', async () => {
+    const hubId = await joinCampus();
+    // seedOrg'ning ikki binosi bilan 101 ta; nom tartibida oxirgisi ('Kampus 2 bino B') tashlanadi.
+    await campus.db.db.insert(sites).values(
+      Array.from({ length: 99 }, (_, i) => ({
+        organizationId: campusOrg,
+        name: `Bino ${String(i).padStart(3, '0')}`,
+      })),
+    );
+    const roomIds = (
+      await campus.db.db
+        .insert(rooms)
+        .values(
+          Array.from({ length: 2001 }, (_, i) => ({
+            organizationId: campusOrg,
+            siteId: campusSite,
+            name: `r${String(i).padStart(4, '0')}`,
+          })),
+        )
+        .returning({ id: rooms.id, name: rooms.name })
+    ).sort((a, b) => a.name.localeCompare(b.name));
+    const first = roomIds[0]?.id as string;
+    const last = roomIds[2000]?.id as string;
+    const inFirst = await seedDevice(campus.db.db, campusOrg, campusSite, makeDeviceKey().publicKey, { roomId: first });
+    await seedDevice(campus.db.db, campusOrg, campusSite, makeDeviceKey().publicKey, { roomId: last });
+    await seedDevice(campus.db.db, campusOrg, campusOtherSite, makeDeviceKey().publicKey);
+
+    expect(await tick()).toBe('ok');
+    const snap = (await detail(hubId)).json.snapshot;
+    expect(snap.sites).toHaveLength(100);
+    expect(snap.sites.map((s: { id: string }) => s.id)).not.toContain(campusOtherSite);
+    expect(snap.rooms).toHaveLength(2000);
+    expect(snap.rooms.map((r: { id: string }) => r.id)).not.toContain(last);
+    expect(snap.devices.map((d: { id: string }) => d.id)).toEqual([inFirst]);
+    expect((await link())?.lastError).toBe(
+      'sites left out: 1 (snapshot limit 100); rooms left out: 1 (snapshot limit 2000); devices left out: 2 (snapshot limit 5000)',
+    );
   });
 
   test('more than 5000 devices keep the most recently active 5000', async () => {
