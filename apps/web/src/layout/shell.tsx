@@ -5,6 +5,7 @@ import {
   History,
   LogOut,
   Monitor,
+  Network,
   Package,
   Power,
   ShieldCheck,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
-import { hasRole, useMe, useSession } from '../auth/session.tsx';
+import { hasRole, isOrgAdmin, useMe, useSession } from '../auth/session.tsx';
 import { useI18n } from '../i18n/i18n.tsx';
 import { LOCALES, type Locale } from '../i18n/strings.ts';
 import { RoomsContext, useMyRooms } from '../rooms/use-rooms.ts';
@@ -169,6 +170,11 @@ export function Shell() {
                       <SidebarLink to="/admin/sites" icon={<Building2 />}>
                         {t('nav.sites')}
                       </SidebarLink>
+                      {isOrgAdmin(me) && (
+                        <SidebarLink to="/admin/campuses" icon={<Network />}>
+                          {t('nav.campuses')}
+                        </SidebarLink>
+                      )}
                       <SidebarLink to="/admin/users" icon={<UserCog />}>
                         {t('nav.users')}
                       </SidebarLink>
