@@ -7,6 +7,8 @@ export interface RequestContext {
   clientIp: string;
   actor: Actor | null;
   sessionId: string | null;
+  // P3c: faqat kampus executor'i qo'yadi — markaz amali, auditga markaz aktori yoziladi.
+  centralActor?: { id: string; name: string };
 }
 
 const auth = new WeakMap<Request, { actor: Actor; sessionId: string }>();

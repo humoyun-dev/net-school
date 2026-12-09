@@ -1,7 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { campusClaimResultSchema } from '@netschool/contracts';
-import { centralLink } from '../db/schema.ts';
+import { asc } from 'drizzle-orm';
+import { centralLink, organizations } from '../db/schema.ts';
+import { ensureServiceUser } from '../modules/campus/campus-executor.service.ts';
 import { centralError, postCentral } from '../modules/campus/central-client.ts';
 import type { CliEnv, ExitCode } from './types.ts';
 
@@ -22,6 +24,14 @@ export async function joinCentral(env: CliEnv, { token }: { token: string }): Pr
     env.stdout.write(`already joined as campus hub ${link.hubId}\n`);
     return 1;
   }
+  // Claim'dan oldin: undan keyingi xato token sarflangan, bog'siz hub qoldiradi. Tashkilot hali yo'q bo'lsa —
+  // birinchi sinxronlash tick'i yaratadi.
+  const [org] = await env.db
+    .select({ id: organizations.id })
+    .from(organizations)
+    .orderBy(asc(organizations.createdAt))
+    .limit(1);
+  const serviceUserId = org ? await ensureServiceUser(env.db, org.id) : null;
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   try {
     // 'wx': mavjud faylni (boshqa kalit bo'lishi mumkin) hech qachon ustidan yozmaydi.
@@ -43,7 +53,7 @@ export async function joinCentral(env: CliEnv, { token }: { token: string }): Pr
       return 2;
     }
     const claimed = campusClaimResultSchema.parse(res.json);
-    await env.db.insert(centralLink).values({ id: 1, hubId: claimed.hubId, joinedAt: new Date() });
+    await env.db.insert(centralLink).values({ id: 1, hubId: claimed.hubId, joinedAt: new Date(), serviceUserId });
     env.stdout.write(`joined ${claimed.organizationName} as campus hub ${claimed.hubId}\n`);
     return 0;
   } catch (err) {

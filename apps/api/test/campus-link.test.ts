@@ -257,13 +257,16 @@ describe('campus link', () => {
 
   test('more than 500 audit rows drain over several ticks without duplicates', async () => {
     await joinCampus();
-    const ids = await seedAudit(1203, now - 60_000);
+    // Join'ning o'z yozuvi (campus.service_user_created) ham bor.
+    const joined = (await campus.db.db.select({ id: auditEvents.id }).from(auditEvents)).map((r) => r.id);
+    expect(joined).toHaveLength(1);
+    const ids = [...joined, ...(await seedAudit(1203, now - 60_000))];
     const counts: number[] = [];
     for (let i = 0; i < 4; i++) {
       expect(await tick()).toBe('ok');
       counts.push((await centralAudit()).length);
     }
-    expect(counts).toEqual([500, 1000, 1203, 1203]);
+    expect(counts).toEqual([500, 1000, 1204, 1204]);
     expect(new Set(await centralAudit())).toEqual(new Set(ids));
   });
 

@@ -1,13 +1,29 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type CampusAuditEvent, type CampusSnapshot, campusAuditEventSchema } from '@netschool/contracts';
+import {
+  baselineDocumentSchema,
+  type CampusAuditEvent,
+  type CampusSnapshot,
+  campusAuditEventSchema,
+} from '@netschool/contracts';
 import { companionPresence } from '@netschool/domain';
 import { and, asc, count, eq, isNull, lt, sql } from 'drizzle-orm';
 import pkg from '../../../package.json' with { type: 'json' };
 import { DB, type Db } from '../../db/client.ts';
-import { auditEvents, centralLink, deviceCapabilities, devices, lessons, rooms, sites } from '../../db/schema.ts';
+import {
+  auditEvents,
+  centralLink,
+  deviceCapabilities,
+  devices,
+  lessons,
+  organizations,
+  rooms,
+  sites,
+} from '../../db/schema.ts';
 import { MAX_DETAILS_BYTES } from '../audit/audit.writer.ts';
+import { PolicyService } from '../policy/policy.service.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
 import { utcMicros } from './campus.service.ts';
+import { ensureServiceUser } from './campus-executor.service.ts';
 
 // Shundan yangi audit yozuvi hali commit bo'lmagan qo'shnisidan oldin o'tib ketmasin (kursor ortga qaytmaydi).
 export const SETTLE_MS = 5_000;
@@ -55,18 +71,33 @@ function toCampusEvent(row: AuditRow, at: string): CampusAuditEvent | null {
   return parsed.success ? parsed.data : null;
 }
 
-// Kampus tomoni: markaz bilan bog' qatori, snapshot va audit partiyasi. Faqat o'qiydi, central_link'dan boshqa
-// hech narsaga yozmaydi.
+// Kampus tomoni: markaz bilan bog' qatori, snapshot va audit partiyasi. Faqat o'qiydi; yozadi — central_link va
+// (bir marta) markaz xizmat foydalanuvchisi.
 @Injectable()
 export class CampusLinkService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(PolicyDeliveryService) private readonly policy: PolicyDeliveryService,
+    @Inject(PolicyService) private readonly policies: PolicyService,
   ) {}
 
   async current(): Promise<CentralLink | null> {
     const [row] = await this.db.select().from(centralLink);
     return row ?? null;
+  }
+
+  // 1-bo'lakda join qilingan kampus: xizmat foydalanuvchisi birinchi tick'da. Tashkilot hali yo'q (bootstrap
+  // qilinmagan) — keyingi tick'da.
+  async ensureServiceUser(link: CentralLink): Promise<void> {
+    if (link.serviceUserId) return;
+    const [org] = await this.db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .orderBy(asc(organizations.createdAt))
+      .limit(1);
+    if (!org) return;
+    const serviceUserId = await ensureServiceUser(this.db, org.id);
+    await this.db.update(centralLink).set({ serviceUserId }).where(eq(centralLink.id, 1));
   }
 
   // Binolar, xonalar va ro'yxatdan chiqarilmagan kompyuterlar shartnoma chegaralarigacha: binolar va xonalar nom
@@ -75,7 +106,7 @@ export class CampusLinkService {
   // Online va siyosat xulosasi panel qoidalari bilan (companionPresence, PolicyDeliveryService).
   async buildSnapshot(now: number): Promise<{ snapshot: CampusSnapshot; notes: string[] }> {
     const siteRows = await this.db
-      .select({ id: sites.id, name: sites.name })
+      .select({ id: sites.id, organizationId: sites.organizationId, name: sites.name })
       .from(sites)
       .orderBy(asc(sites.name), asc(sites.id));
     const keptSites = siteRows.slice(0, MAX_SNAPSHOT_SITES);
@@ -118,12 +149,26 @@ export class CampusLinkService {
       }
     }
     const [active] = await this.db.select({ n: count() }).from(lessons).where(eq(lessons.status, 'active'));
+    // Bino qatlamining joriy versiyasi (markaz tahriri expectedVersion'i shu). Shartnomaga mos kelmagan eski hujjat —
+    // null: bitta bino butun sinxronlashni to'xtatmasin.
+    const baselines = await Promise.all(
+      keptSites.map(async (s) => {
+        const v = await this.policies.current(this.db, {
+          organizationId: s.organizationId,
+          siteId: s.id,
+          layer: 'baseline',
+          lessonId: null,
+        });
+        const doc = v ? baselineDocumentSchema.safeParse(v.document) : null;
+        return v && doc?.success ? { version: v.version, document: doc.data } : null;
+      }),
+    );
 
     return {
       snapshot: {
         hubVersion: pkg.version.slice(0, 100),
         takenAt: new Date(now).toISOString(),
-        sites: keptSites.map((s) => ({ id: s.id, name: s.name.slice(0, 200) })),
+        sites: keptSites.map((s, i) => ({ id: s.id, name: s.name.slice(0, 200), baseline: baselines[i] ?? null })),
         rooms: keptRooms.map((r) => ({ id: r.id, siteId: r.siteId, name: r.name.slice(0, 200) })),
         devices: kept.map((d) => ({
           id: d.id,

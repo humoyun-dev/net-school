@@ -1266,6 +1266,28 @@ export const centralLink = pgTable(
     auditCursorId: uuid('audit_cursor_id'),
     lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
     lastError: text('last_error'),
+    // P3c 2-bo'lak: markaz amallari shu foydalanuvchi nomidan bajariladi (1-bo'lakda join qilinganda — null,
+    // birinchi tick'da to'ldiriladi).
+    serviceUserId: uuid('service_user_id'),
   },
   (t) => [check('central_link_single_row', sql`${t.id} = 1`)],
+);
+
+// P3c 2-bo'lak, kampus tomoni: markaz amali bir marta bajariladi (PK = markaz amal ID'si). Natija markaz 200
+// qaytarguncha har sinxronlashda yuboriladi; o'zgarsa reported_at yana null. local_ref — kampus quvvat amali.
+export const campusActionReceipts = pgTable(
+  'campus_action_receipts',
+  {
+    id: uuid('id').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+    status: text('status').notNull(),
+    code: text('code'),
+    summary: jsonb('summary').notNull(),
+    localRef: uuid('local_ref'),
+    reportedAt: timestamp('reported_at', { withTimezone: true }),
+  },
+  (t) => [check('campus_action_receipts_status', sql`${t.status} in ('running', 'done', 'failed', 'rejected')`)],
 );
