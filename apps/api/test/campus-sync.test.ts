@@ -36,11 +36,8 @@ afterAll(async () => {
 const SYNC = '/api/v1/campus/sync';
 const iso = (ms: number) => new Date(ms).toISOString();
 
-async function claimedHub(key: DeviceKey) {
-  const pairing = await app.request('POST', '/api/v1/campus-hubs/pairings', {
-    body: { name: 'Kampus 2' },
-    cookie: orgAdmin,
-  });
+async function claimedHub(key: DeviceKey, cookie = orgAdmin) {
+  const pairing = await app.request('POST', '/api/v1/campus-hubs/pairings', { body: { name: 'Kampus 2' }, cookie });
   const res = await app.request('POST', '/api/v1/campus/claim', {
     origin: null,
     body: { token: pairing.json.token, publicKey: key.publicKey },
@@ -158,7 +155,8 @@ describe('campus sync', () => {
   test('a second sync replaces the snapshot', async () => {
     const key = makeDeviceKey();
     const hubId = await claimedHub(key);
-    expect((await sync(key, hubId, { snapshot: snapshot(3), audit: [] })).status).toBe(200);
+    const first = snapshot(3);
+    expect((await sync(key, hubId, { snapshot: first, audit: [] })).status).toBe(200);
     const second = { ...snapshot(1), hubVersion: '1.0.0', activeLessons: 0 };
     const res = await sync(key, hubId, { snapshot: second, audit: [] });
     expect(res.status).toBe(200);
@@ -167,8 +165,10 @@ describe('campus sync', () => {
     const got = await detail(hubId);
     expect(got.json.snapshot).toEqual(second);
     expect(got.json).toMatchObject({ devices: { total: 1, online: 1 }, snapshotAt: iso(now) });
-    // Snapshot'dan tushib qolgan bino endi bu hub'niki emas.
-    expect((await app.db.db.select().from(campusSites)).map((s) => s.siteId)).toEqual([second.sites[0]?.id]);
+    // Snapshot'dan tushib qolgan bino egasidan olinmaydi: ikkala bino ham shu hub'niki.
+    const owned = await app.db.db.select().from(campusSites);
+    expect(owned.map((r) => r.siteId).sort()).toEqual([first.sites[0]?.id, second.sites[0]?.id].sort());
+    expect(owned.every((r) => r.hubId === hubId)).toBe(true);
   });
 
   test('the same audit batch twice is stored once', async () => {
@@ -252,6 +252,49 @@ describe('campus sync', () => {
       { siteId: snapA.sites[0]?.id, hubId: hubA, organizationId: orgId },
     ]);
     expect((await auditRows()).map((r) => r.id)).toEqual([auditA[0]?.id]);
+  });
+
+  test('a re-paired campus takes over sites of its revoked predecessor in the same organization', async () => {
+    const oldKey = makeDeviceKey();
+    const oldHub = await claimedHub(oldKey);
+    const snapOld = snapshot();
+    expect((await sync(oldKey, oldHub, { snapshot: snapOld, audit: [] })).status).toBe(200);
+    expect((await app.request('POST', `/api/v1/campus-hubs/${oldHub}/revoke`, { cookie: orgAdmin })).status).toBe(200);
+
+    const newKey = makeDeviceKey();
+    const newHub = await claimedHub(newKey);
+    const snapNew = snapshot(2, snapOld.sites[0]?.id);
+    const res = await sync(newKey, newHub, { snapshot: snapNew, audit: [] });
+    expect(res.status).toBe(200);
+    expect(await app.db.db.select().from(campusSites)).toEqual([
+      { siteId: snapOld.sites[0]?.id, hubId: newHub, organizationId: orgId },
+    ]);
+    expect((await detail(newHub)).json.snapshot).toEqual(snapNew);
+    // Bekor qilingan hub ma'lumoti joyida qoladi.
+    expect((await detail(oldHub)).json.snapshot).toEqual(snapOld);
+  });
+
+  test('a revoked hub of another organization still blocks the site', async () => {
+    const other = await seedOrg(app.db.db, 'Maktab 2');
+    await seedUser(app.db.db, other.orgId, 'org2admin', [{ role: 'school_admin', siteId: null }]);
+    const otherAdmin = await loginAs(app, 'org2admin');
+    const otherKey = makeDeviceKey();
+    const otherHub = await claimedHub(otherKey, otherAdmin);
+    const snapOther = snapshot();
+    expect((await sync(otherKey, otherHub, { snapshot: snapOther, audit: [] })).status).toBe(200);
+    expect((await app.request('POST', `/api/v1/campus-hubs/${otherHub}/revoke`, { cookie: otherAdmin })).status).toBe(
+      200,
+    );
+
+    const key = makeDeviceKey();
+    const hubId = await claimedHub(key);
+    const res = await sync(key, hubId, { snapshot: snapshot(2, snapOther.sites[0]?.id), audit: [] });
+    expect(res.status).toBe(409);
+    expect(res.json.error).toMatchObject({ code: 'conflict', reason: 'site_conflict' });
+    expect(await app.db.db.select().from(campusSites)).toEqual([
+      { siteId: snapOther.sites[0]?.id, hubId: otherHub, organizationId: other.orgId },
+    ]);
+    expect((await detail(hubId)).json).toMatchObject({ snapshot: null, lastSyncAt: null });
   });
 
   test('a campus site id equal to a central site is a conflict', async () => {

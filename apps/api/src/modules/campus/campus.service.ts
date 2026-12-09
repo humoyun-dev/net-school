@@ -14,7 +14,7 @@ import type {
   CampusSyncResult,
   CreateCampusPairing,
 } from '@netschool/contracts';
-import { and, asc, desc, eq, gt, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
@@ -244,16 +244,23 @@ export class CampusService {
   // Bino markazniki yoki boshqa hub'niki bo'lsa — site_conflict va hech narsa yozilmaydi.
   async sync(hub: AuthenticatedHub, input: CampusSync): Promise<CampusSyncResult> {
     const now = new Date(this.now());
-    const siteIds = input.snapshot.sites.map((s) => s.id);
+    // Takror ID'lar bitta INSERT ... ON CONFLICT DO UPDATE'da xato beradi.
+    const siteIds = [...new Set(input.snapshot.sites.map((s) => s.id.toLowerCase()))];
     return this.db.transaction(async (tx) => {
       if (siteIds.length > 0) {
         const central = await tx.select({ id: sites.id }).from(sites).where(inArray(sites.id, siteIds)).limit(1);
         if (central.length > 0) throw siteConflict();
-        // Parallel da'vo: kech qolgan tranzaksiya birinchisining commit'ini kutadi va pastdagi tekshiruvda to'xtaydi.
+        // Egalik faqat shu tashkilotning bekor qilingan hub'idan o'tadi (qayta juftlangan kampus); jonli egasi yoki
+        // boshqa tashkilot — pastdagi tekshiruvda site_conflict. Tushib qolgan bino egasidan hech qachon olinmaydi.
+        // Parallel da'vo: kech qolgan tranzaksiya birinchisining qatorini kutadi va shartni yangi egasiga qayta tekshiradi.
         await tx
           .insert(campusSites)
           .values(siteIds.map((siteId) => ({ siteId, hubId: hub.id, organizationId: hub.organizationId })))
-          .onConflictDoNothing();
+          .onConflictDoUpdate({
+            target: campusSites.siteId,
+            set: { hubId: hub.id },
+            setWhere: sql`${campusSites.organizationId} = ${hub.organizationId} and ${campusSites.hubId} in (select ${campusHubs.id} from ${campusHubs} where ${campusHubs.revokedAt} is not null)`,
+          });
         const foreign = await tx
           .select({ id: campusSites.siteId })
           .from(campusSites)
@@ -261,12 +268,6 @@ export class CampusService {
           .limit(1);
         if (foreign.length > 0) throw siteConflict();
       }
-      // Snapshot'dan tushib qolgan binolar bu hub'dan bo'shatiladi.
-      await tx
-        .delete(campusSites)
-        .where(
-          and(eq(campusSites.hubId, hub.id), siteIds.length > 0 ? notInArray(campusSites.siteId, siteIds) : undefined),
-        );
       // Guard'dan keyin bekor qilingan bo'lsa ham hech narsa yozilmaydi.
       const updated = await tx
         .update(campusHubs)
