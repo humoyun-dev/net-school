@@ -123,15 +123,21 @@ describe('campuses page', () => {
     expect(screen.getByText('PC-LOOSE')).toBeTruthy();
     expect(screen.getByText('Xonasiz')).toBeTruthy();
     expect(screen.getByText('1.4.0')).toBeTruthy();
+    expect(screen.getByText('Onlayn')).toBeTruthy();
+    expect(screen.getByText('Oflayn')).toBeTruthy();
     // Kompyuter/xona ustida hech qanday amal tugmasi yo'q (faqat "ro'yxatga qaytish").
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(["Ro'yxatga qaytish"]);
     expect(sent).toEqual([]);
   });
 
-  test('a stale campus shows the time of its state', async () => {
+  test('a stale campus shows the date and time of its state and no live online badge', async () => {
     renderPage(<CampusesPage />, orgAdmin, fake());
     fireEvent.click(await screen.findByRole('button', { name: 'Janubiy kampus' }));
-    expect(await screen.findByText(/^holat \d{2}:\d{2} dagi$/)).toBeTruthy();
+    const asOf = `holat ${new Date(snapshot.takenAt).toLocaleString('uz')} dagi`;
+    expect(await screen.findByText(asOf)).toBeTruthy();
+    expect(screen.queryByText('Onlayn')).toBeNull();
+    expect(screen.queryByText('Oflayn')).toBeNull();
+    expect(screen.getAllByText("noma'lum")).toHaveLength(2);
   });
 
   test('campus audit pages to older entries', async () => {

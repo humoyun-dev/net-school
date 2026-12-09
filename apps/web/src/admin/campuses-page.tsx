@@ -34,11 +34,7 @@ export function CampusesPage() {
 
 function useTime() {
   const { locale } = useI18n();
-  return {
-    dateTime: (at: string) => new Date(at).toLocaleString(locale),
-    hhmm: (at: string) =>
-      new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-  };
+  return { dateTime: (at: string) => new Date(at).toLocaleString(locale) };
 }
 
 function CampusesPanel() {
@@ -227,13 +223,13 @@ function CampusDetail({ hub }: { hub: CampusHub }) {
               {detail.data.snapshotAt && (
                 <span className={stale ? 'font-medium text-warning' : 'text-muted-foreground'}>
                   {stale
-                    ? t('campuses.asOf', { time: time.hhmm(detail.data.snapshotAt) })
+                    ? t('campuses.asOf', { time: time.dateTime(detail.data.snapshotAt) })
                     : time.dateTime(detail.data.snapshotAt)}
                 </span>
               )}
             </div>
           </Section>
-          <SnapshotSites snapshot={snapshot} />
+          <SnapshotSites snapshot={snapshot} stale={stale} />
         </>
       )}
       <AuditHistory hubId={hub.id} />
@@ -241,7 +237,7 @@ function CampusDetail({ hub }: { hub: CampusHub }) {
   );
 }
 
-function SnapshotSites({ snapshot }: { snapshot: CampusSnapshot }) {
+function SnapshotSites({ snapshot, stale }: { snapshot: CampusSnapshot; stale: boolean }) {
   const { t } = useI18n();
   if (snapshot.sites.length === 0) return <Notice>{t('campuses.noSites')}</Notice>;
   return snapshot.sites.map((site) => {
@@ -255,14 +251,15 @@ function SnapshotSites({ snapshot }: { snapshot: CampusSnapshot }) {
     return (
       <Section key={site.id} title={site.name}>
         {groups.map((g) => (
-          <DeviceTable key={g.key} name={g.name} devices={g.devices} />
+          <DeviceTable key={g.key} name={g.name} devices={g.devices} stale={stale} />
         ))}
       </Section>
     );
   });
 }
 
-function DeviceTable(props: { name: string; devices: CampusSnapshot['devices'] }) {
+// Eskirgan kampusda eski snapshot'dagi "onlayn" hozirgi holat emas: neytral "noma'lum".
+function DeviceTable(props: { name: string; devices: CampusSnapshot['devices']; stale: boolean }) {
   const { t } = useI18n();
   const time = useTime();
   return (
@@ -286,9 +283,13 @@ function DeviceTable(props: { name: string; devices: CampusSnapshot['devices'] }
               </th>
               <td className="px-3 py-1.5 text-muted-foreground">{d.os ?? t('common.none')}</td>
               <td className="px-3 py-1.5">
-                <Badge tone={d.online ? 'success' : 'neutral'}>
-                  {d.online ? t('campuses.dev.online') : t('campuses.dev.offline')}
-                </Badge>
+                {props.stale ? (
+                  <Badge tone="neutral">{t('campuses.dev.unknown')}</Badge>
+                ) : (
+                  <Badge tone={d.online ? 'success' : 'neutral'}>
+                    {d.online ? t('campuses.dev.online') : t('campuses.dev.offline')}
+                  </Badge>
+                )}
               </td>
               <td className="px-3 py-1.5 text-muted-foreground">
                 {d.lastSeenAt ? time.dateTime(d.lastSeenAt) : t('common.none')}
