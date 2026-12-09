@@ -95,7 +95,7 @@ $s.Status; $s.SignerCertificate.Subject; $s.SignerCertificate.Thumbprint
 
 Kampus hub'i markazga holat va audit tarixini yuboradi, markaz uni faqat o'qish uchun ko'rsatadi ([ADR 0023](../../docs/adr/0023-campus-hubs.md)). Ulanish faqat kampusdan markazga (HTTPS); kampus NAT ortida bo'lishi mumkin. Oddiy bitta hub o'rnatmasi bu bo'limga muhtoj emas.
 
-**Markaz.** Hech narsa sozlanmaydi: butun tashkilot IT admini panelda **Kampuslar** sahifasida kampus nomini kiritib bir martalik juftlash tokenini oladi (24 soat, faqat bir marta ko'rsatiladi). Tokenni kampus adminiga xavfsiz kanal bilan bering. Markaz sertifikatini kampus tekshiradi, shuning uchun markaz `PUBLIC_ORIGIN` nomi sertifikatda bo'lishi shart.
+**Markaz.** Hech narsa sozlanmaydi: butun tashkilot IT admini panelda **Kampuslar** sahifasida kampus nomini kiritib bir martalik juftlash tokenini oladi (24 soat, faqat bir marta ko'rsatiladi). Tokenni kampus adminiga xavfsiz kanal bilan bering. Markaz sertifikatini kampus tekshiradi: kampusdagi `CENTRAL_URL` xosti markaz TLS sertifikatida (SAN) bo'lishi va sertifikat kampusga pin qilingan CA (`secrets/central_ca`) bilan imzolangan bo'lishi shart.
 
 **Kampus** (ikkinchi, mustaqil compose hub; yuqoridagi "Sirlar" va "Ishga tushirish" xuddi shunday bajariladi):
 
@@ -107,12 +107,14 @@ mkdir -p secrets/campus && chmod 700 secrets/campus
 # Linux'da konteyner `node` (uid 1000) shu katalogga yozadi: sudo chown 1000:1000 secrets/campus
 echo 'CENTRAL_URL=https://markaz.universitet.uz' >> .env   # yo'lsiz origin
 docker compose -f compose.yaml -f compose.campus.yaml up -d --build
-docker compose -f compose.yaml -f compose.campus.yaml run --rm --no-deps api node dist/cli.mjs campus-join --token <token>
+docker compose -f compose.yaml -f compose.campus.yaml exec api node dist/cli.mjs campus-join --token <token>
 ```
+
+Ikki haqiqiy compose hub orasida bu tartib (va Linux'dagi `chown`) hali sinab ko'rilmagan.
 
 - `CENTRAL_URL`, `CENTRAL_CA_FILE` (`/run/secrets/central_ca`) va `CAMPUS_KEY_FILE` (`/var/lib/netschool/campus/hub.key`) `compose.campus.yaml` da; uchalasi birga majburiy, biri yo'q bo'lsa API ishga tushmaydi.
 - `campus-join` Ed25519 kalit yaratadi, tokenni markazga beradi va `central_link` qatorini yozadi. **Maxfiy kalit `secrets/campus/hub.key` da (0600) — sir:** `secrets/` gitignored, repoga, loglarga va zaxira nusxalarga ochiq qo'yilmaydi. Kalit fayli bor bo'lsa `campus-join` uni ustidan yozmaydi (chiqish kodi 2), allaqachon bog'langan bo'lsa ham to'xtaydi (1). API qayta ishga tushirishsiz bog'lanishni o'zi ko'radi.
-- Tekshirish: `healthz` `central` `ok` bo'ladi (birinchi sinxronlashgacha, ~1 daqiqagacha, `stale`); markaz panelida kampus "Kampuslar" da ko'rinadi. Xato sababi `central_link.last_error` da va API logida.
+- Tekshirish: `healthz` `central` `ok` bo'ladi (birinchi sinxronlashgacha, ~1 daqiqagacha, `stale`); markaz panelida kampus "Kampuslar" da ko'rinadi. Xato sababi `central_link.last_error` da va API logida. To'g'ri kalit bilan doimiy `central hub answered 401 unauthenticated` odatda soatlar 30 s dan ko'p farq qilishini bildiradi: qayta bog'lamang (yangi hub ostida audit tarixi boshidan boshlanadi), ikkala hub'da NTP'ni tuzating.
 - Kampus markazsiz ishlashda davom etadi; aloqa tiklangach tarix yo'qolmasdan yetib boradi. Markaz 180 s dan eski holatni "eskirgan" deb belgilaydi.
 
 **Qayta bog'lash (kalit yo'qolgan, hub qayta o'rnatilgan yoki `campus-join` 201 dan keyin yiqilgan).** Eski hub shu tashkilotning bino ID'larini ushlab turadi, shuning uchun avval uni bekor qilish shart (ADR 0023, R2):
@@ -122,9 +124,15 @@ docker compose -f compose.yaml -f compose.campus.yaml run --rm --no-deps api nod
 
    ```bash
    docker compose exec postgres psql -U netschool -d netschool -c 'delete from central_link'
-   rm secrets/campus/hub.key
+   docker compose -f compose.yaml -f compose.campus.yaml exec api rm /var/lib/netschool/campus/hub.key
    ```
-3. `campus-join --token <yangi token>` ni qaytaring (yangi kalit yaratiladi). Bino ID'lari yangi hub'ga o'tadi; kampus audit tarixi yangi hub ostida boshidan keladi, eski yozuvlar bekor qilingan hub'da qoladi.
+3. Yangi token bilan qayta bog'lang (yangi kalit yaratiladi):
+
+   ```bash
+   docker compose -f compose.yaml -f compose.campus.yaml exec api node dist/cli.mjs campus-join --token <yangi token>
+   ```
+
+   Bino ID'lari yangi hub'ga o'tadi; kampus audit tarixi yangi hub ostida boshidan keladi, eski yozuvlar bekor qilingan hub'da qoladi.
 
 Kalit o'g'irlangan bo'lsa ham xuddi shu tartib: avval markazda bekor qilish.
 
