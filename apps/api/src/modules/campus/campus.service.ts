@@ -322,20 +322,29 @@ export class CampusService {
     });
   }
 
-  // Natija faqat shu hub'ning yetkazilgan amaliga: begona yoki noma'lum ID, terminal amalga qayta kelgan natija —
-  // e'tiborsiz (kampus 200 olguncha qayta yuboradi). running — oraliq summary, holat delivered qoladi, audit yo'q
-  // (har daqiqada yozilardi).
+  // Natija faqat shu hub'ning yetkazilgan (yoki javobsiz deb yopilgan — amal baribir bajarilgan bo'lishi mumkin)
+  // amaliga: begona yoki noma'lum ID, terminal amalga qayta kelgan natija — e'tiborsiz (kampus 200 olguncha qayta
+  // yuboradi). running — oraliq summary, holat delivered, audit yo'q (har daqiqada yozilardi).
   async #applyResults(tx: Db, hub: AuthenticatedHub, results: CampusActionResult[], now: Date, correlationId: string) {
     for (const r of results) {
       const terminal = r.status !== 'running';
       const [row] = await tx
         .update(campusActions)
         .set({
-          ...(terminal ? { status: r.status } : {}),
+          status: terminal ? r.status : 'delivered',
           result: { code: r.code, summary: r.summary },
           updatedAt: now,
         })
-        .where(and(eq(campusActions.id, r.id), eq(campusActions.hubId, hub.id), eq(campusActions.status, 'delivered')))
+        .where(
+          and(
+            eq(campusActions.id, r.id),
+            eq(campusActions.hubId, hub.id),
+            or(
+              eq(campusActions.status, 'delivered'),
+              and(eq(campusActions.status, 'expired'), sql`${campusActions.result}->>'code' = 'no_answer'`),
+            ),
+          ),
+        )
         .returning({ id: campusActions.id });
       if (!row || !terminal) continue;
       await this.audit.write(

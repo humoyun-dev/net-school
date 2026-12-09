@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { CampusAction, CampusSnapshot, CreateCampusAction } from '@netschool/contracts';
-import { and, desc, eq, lte } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -17,6 +17,9 @@ import { STALE_MS } from './campus.service.ts';
 
 // Kampus amalni shu vaqtgacha olmasa — expired (kech bajarilgan "o'chirish" anti-maqsad).
 export const CAMPUS_ACTION_TTL_MS = 10 * 60_000;
+// Yetkazilgan, lekin kampus expires_at'dan keyin ham shuncha vaqt hech narsa demagan amal — expired/no_answer
+// (masalan yangilanmagan kampus `actions`ni tashlab yuboradi). Kech kelgan natija baribir qabul qilinadi.
+export const CAMPUS_NO_ANSWER_MS = 10 * 60_000;
 
 type Row = typeof campusActions.$inferSelect;
 type Power = Extract<CreateCampusAction, { kind: 'power' }>['payload'];
@@ -204,32 +207,49 @@ export class CampusActionsService {
     return result;
   }
 
-  // Maintenance: muddatida yetkazilmagan amal expired. Shartli update — har amalga audit bir marta.
+  // Maintenance: muddatida yetkazilmagan amal — expired; yetkazilgan, lekin javobsiz qolgan — expired/no_answer (endi
+  // qayta yuborilmaydi). Shartli update — har amalga audit bir marta.
   async expireDue(now: number): Promise<number> {
     const at = new Date(now);
     const correlationId = `maintenance-${randomUUID()}`;
     return this.db.transaction(async (tx) => {
-      const expired = await tx
+      const undelivered = await tx
         .update(campusActions)
         .set({ status: 'expired', updatedAt: at })
         .where(and(eq(campusActions.status, 'pending'), lte(campusActions.expiresAt, at)))
         .returning();
-      for (const row of expired) {
-        await this.audit.write(
-          tx,
-          {
-            organizationId: row.organizationId,
-            actorUserId: null,
-            action: 'campus.action_expired',
-            targetType: 'campus_action',
-            targetId: row.id,
-            result: 'succeeded',
-            details: { hubId: row.hubId, kind: row.kind, expiresAt: row.expiresAt.toISOString() },
-          },
-          correlationId,
-        );
+      const unanswered = await tx
+        .update(campusActions)
+        .set({ status: 'expired', result: { code: 'no_answer', summary: {} }, updatedAt: at })
+        .where(
+          and(
+            eq(campusActions.status, 'delivered'),
+            isNull(campusActions.result),
+            lte(campusActions.expiresAt, new Date(now - CAMPUS_NO_ANSWER_MS)),
+          ),
+        )
+        .returning();
+      for (const [rows, reason] of [
+        [undelivered, 'not_delivered'],
+        [unanswered, 'no_answer'],
+      ] as const) {
+        for (const row of rows) {
+          await this.audit.write(
+            tx,
+            {
+              organizationId: row.organizationId,
+              actorUserId: null,
+              action: 'campus.action_expired',
+              targetType: 'campus_action',
+              targetId: row.id,
+              result: 'succeeded',
+              details: { hubId: row.hubId, kind: row.kind, reason, expiresAt: row.expiresAt.toISOString() },
+            },
+            correlationId,
+          );
+        }
       }
-      return expired.length;
+      return undelivered.length + unanswered.length;
     });
   }
 

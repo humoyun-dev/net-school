@@ -450,4 +450,62 @@ describe('campus actions', () => {
     expect(await row(id)).toMatchObject({ status: 'failed', result: { code: null, summary: final } });
     expect(await audits('campus.action_result')).toHaveLength(1);
   });
+
+  test('an unanswered delivered action expires as no_answer and stops being resent', async () => {
+    const c = await campus();
+    const silent = await queued(c);
+    const busy = await queued(c);
+    expect(delivered(await sync(c))).toEqual([silent, busy]);
+    // Kampus `busy` ni bajaryapti (running) — u muddat bilan yopilmaydi.
+    const running = { id: busy, status: 'running', code: null, summary: { total: 1 } };
+    expect(delivered(await sync(c, { actionResults: [running] }))).toEqual([silent]);
+    const expiresAt = (await row(silent))?.expiresAt.getTime() ?? 0;
+
+    now = expiresAt + TEN_MIN - 1;
+    await worker().tick(now);
+    expect((await row(silent))?.status).toBe('delivered');
+    expect(delivered(await sync(c))).toEqual([silent]);
+
+    now = expiresAt + TEN_MIN + 5_000;
+    await worker().tick(now);
+    await worker().tick(now + 1_000);
+    expect(await row(silent)).toMatchObject({ status: 'expired', result: { code: 'no_answer', summary: {} } });
+    expect(await row(busy)).toMatchObject({ status: 'delivered', result: { code: null, summary: { total: 1 } } });
+    expect(await audits('campus.action_expired')).toEqual([
+      expect.objectContaining({
+        targetId: silent,
+        actorUserId: null,
+        details: expect.objectContaining({ reason: 'no_answer' }),
+      }),
+    ]);
+    expect(delivered(await sync(c))).toEqual([]);
+  });
+
+  test('a late result still updates a no_answer action', async () => {
+    const c = await campus();
+    const done = await queued(c);
+    const late = await queued(c);
+    expect(delivered(await sync(c))).toEqual([done, late]);
+    now = ((await row(done))?.expiresAt.getTime() ?? 0) + TEN_MIN + 5_000;
+    await worker().tick(now);
+    expect((await row(done))?.result).toEqual({ code: 'no_answer', summary: {} });
+
+    // Amal bajarilgan bo'lishi mumkin: natija qabul qilinadi; running — yana delivered, lekin qayta yuborilmaydi.
+    const summary = { total: 1, succeeded: 1, failed: 0, unknown: 0 };
+    const res = await sync(c, {
+      actionResults: [
+        { id: done, status: 'done', code: null, summary },
+        { id: late, status: 'running', code: null, summary: { total: 1 } },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(delivered(res)).toEqual([]);
+    expect(await row(done)).toMatchObject({ status: 'done', result: { code: null, summary } });
+    expect(await row(late)).toMatchObject({ status: 'delivered', result: { code: null, summary: { total: 1 } } });
+    expect((await audits('campus.action_result')).map((a) => a.targetId)).toEqual([done]);
+    expect((await sync(c, { actionResults: [{ id: late, status: 'failed', code: 'x', summary: {} }] })).status).toBe(
+      200,
+    );
+    expect((await row(late))?.status).toBe('failed');
+  });
 });
