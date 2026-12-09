@@ -109,6 +109,15 @@ export class CampusActionsService {
   ): Promise<{ status: number; body: CampusAction }> {
     const permission = { power: 'power.manage', baseline: 'policy.manage', software: 'software.deploy' } as const;
     const { actor, hub } = await this.#hub(ctx, permission[input.kind], hubId);
+    // Mahalliy P2g bilan bir xil: netschool yangilanishi uchun software.deploy'dan tashqari software.publish ham kerak.
+    if (input.kind === 'software' && input.payload.type === 'update') {
+      await this.access.require(
+        ctx,
+        'software.publish',
+        { organizationId: actor.organizationId, siteId: null },
+        { targetType: 'software_package', targetId: input.payload.packageId },
+      );
+    }
     const scope = 'POST /campus-hubs/:id/actions';
     // Hub so'rov xeshida: bir kalit bilan boshqa hub'ga yuborilgani conflict.
     const request = { hubId: hub.id, ...input };

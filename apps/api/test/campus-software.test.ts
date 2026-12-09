@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { campusSoftwarePayloadSchema } from '@netschool/contracts';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Access } from '../src/common/access.ts';
 import { campusActions, softwarePackages } from '../src/db/schema.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, makeDeviceKey, signingInput } from './support/device.ts';
@@ -37,6 +38,7 @@ beforeEach(async () => {
   orgAdmin = await loginAs(app, 'org1');
   siteIt = await loginAs(app, 'it1');
 });
+afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await app?.close();
   rmSync(dir, { recursive: true, force: true });
@@ -159,8 +161,7 @@ describe('campus software actions', () => {
     expect((await create(c, body(c, pkg.id))).status).toBe(400);
   });
 
-  test('a netschool bundle only goes with update', async () => {
-    const c = await campus();
+  const netschoolPackage = async () => {
     const [pkg] = await app.db.db
       .insert(softwarePackages)
       .values({
@@ -174,10 +175,35 @@ describe('campus software actions', () => {
         createdAt: new Date(now),
       })
       .returning();
-    expect((await create(c, body(c, pkg?.id as string))).status).toBe(400);
-    const ok = await create(c, body(c, pkg?.id as string, { type: 'update' }));
+    return pkg?.id as string;
+  };
+
+  test('a netschool bundle only goes with update', async () => {
+    const c = await campus();
+    const id = await netschoolPackage();
+    expect((await create(c, body(c, id))).status).toBe(400);
+    const ok = await create(c, body(c, id, { type: 'update' }));
     expect(ok.status).toBe(201);
     expect(ok.json.payload.package.kind).toBe('netschool');
+  });
+
+  // Org-wide rolda deploy bor-u publish yo'q aktyor yo'q (school_admin hammasini oladi), shuning uchun qoida
+  // Access.require orqali rad etiladi: update software.publish'ni ham so'raydi, install so'ramaydi (mahalliy P2g kabi).
+  test('update needs software.publish in addition to software.deploy', async () => {
+    const c = await campus();
+    const id = await netschoolPackage();
+    const pkg = await upload(msi());
+    const require = Access.prototype.require;
+    const asked: string[] = [];
+    vi.spyOn(Access.prototype, 'require').mockImplementation(function (this: Access, ctx, action, target, on) {
+      asked.push(action);
+      return action === 'software.publish' ? this.deny(ctx, action, on) : require.call(this, ctx, action, target, on);
+    });
+    expect((await create(c, body(c, id, { type: 'update' }))).status).toBe(403);
+    expect(await app.db.db.select().from(campusActions)).toHaveLength(0);
+    expect((await create(c, body(c, pkg.id))).status).toBe(201);
+    // Faqat update so'rovi software.publish'ni so'raydi.
+    expect(asked.filter((a) => a === 'software.publish')).toHaveLength(1);
   });
 
   test('software needs software.deploy at organization scope', async () => {
