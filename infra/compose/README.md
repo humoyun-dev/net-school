@@ -117,7 +117,7 @@ docker compose -f compose.yaml -f compose.campus.yaml run --rm --no-deps api nod
 
 **Qayta bog'lash (kalit yo'qolgan, hub qayta o'rnatilgan yoki `campus-join` 201 dan keyin yiqilgan).** Eski hub shu tashkilotning bino ID'larini ushlab turadi, shuning uchun avval uni bekor qilish shart (ADR 0023, R2):
 
-1. Markaz panelida **Kampuslar** ro'yxatida shu kampus qatorida **Bekor qilish** (kalit darhol ishlamaydi). Yangi juftlash tokeni yarating.
+1. Markaz panelida **Kampuslar** ro'yxatida shu kampus qatorida **Uzish** (tasdiqlang; holat **Uzilgan** bo'ladi, kalit darhol ishlamaydi). Yangi juftlash tokeni yarating.
 2. Kampusda eski bog'ni va kalitni o'chiring:
 
    ```bash
