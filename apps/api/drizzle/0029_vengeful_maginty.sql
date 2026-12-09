@@ -1,0 +1,2 @@
+ALTER TABLE "campus_actions" DROP CONSTRAINT "campus_actions_kind";--> statement-breakpoint
+ALTER TABLE "campus_actions" ADD CONSTRAINT "campus_actions_kind" CHECK ("campus_actions"."kind" in ('power', 'baseline', 'software'));

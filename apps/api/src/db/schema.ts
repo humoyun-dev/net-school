@@ -1243,7 +1243,7 @@ export const campusActions = pgTable(
       columns: [t.organizationId, t.requestedBy],
       foreignColumns: [users.organizationId, users.id],
     }),
-    check('campus_actions_kind', sql`${t.kind} in ('power', 'baseline')`),
+    check('campus_actions_kind', sql`${t.kind} in ('power', 'baseline', 'software')`),
     check(
       'campus_actions_status',
       sql`${t.status} in ('pending', 'delivered', 'done', 'failed', 'rejected', 'expired', 'cancelled')`,

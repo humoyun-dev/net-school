@@ -204,6 +204,13 @@
       "when": 1796856410191,
       "tag": "0028_glorious_lord_hawal",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796859667749,
+      "tag": "0029_vengeful_maginty",
+      "breakpoints": true
     }
   ]
 }

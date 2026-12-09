@@ -1,10 +1,11 @@
-import { Body, Controller, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import { campusSyncSchema } from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';
 import { DeviceRoute } from '../../common/route-flags.ts';
 import { parseBody } from '../../common/validation.ts';
 import { CampusService } from './campus.service.ts';
+import { CampusActionsService } from './campus-actions.service.ts';
 import { authenticatedHub, CampusAuthGuard } from './campus-verifier.ts';
 
 // Kampus hub'ining o'zi chaqiradi: sessiya va Origin yo'q, har so'rov hub kaliti bilan imzolangan.
@@ -13,7 +14,10 @@ import { authenticatedHub, CampusAuthGuard } from './campus-verifier.ts';
 @DeviceRoute()
 @UseGuards(CampusAuthGuard)
 export class CampusSyncController {
-  constructor(@Inject(CampusService) private readonly campus: CampusService) {}
+  constructor(
+    @Inject(CampusService) private readonly campus: CampusService,
+    @Inject(CampusActionsService) private readonly actions: CampusActionsService,
+  ) {}
 
   @Post('sync')
   @HttpCode(200)
@@ -23,5 +27,12 @@ export class CampusSyncController {
       parseBody(campusSyncSchema, body),
       requestContext(req).correlationId,
     );
+  }
+
+  // Imzoli GET (bo'sh tana): 8 MiB darvozasi faqat POST /sync'ga tegishli.
+  @Get('packages/:sha256')
+  async download(@Param('sha256') sha256: string, @Req() req: Request) {
+    const { size, stream } = await this.actions.downloadPackage(authenticatedHub(req), sha256);
+    return new StreamableFile(stream, { type: 'application/octet-stream', length: size });
   }
 }
