@@ -179,9 +179,9 @@ function PowerDialog(props: {
       onClose={props.onClose}
     >
       <TypePicker value={type} onChange={setType} />
-      <fieldset>
-        <legend className="sr-only">{t('power.scope')}</legend>
-        <Section title={t('power.scope')}>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="px-3.5 pb-1.5 text-[12px] font-semibold text-muted-foreground">{t('power.scope')}</legend>
+        <div className="group-box">
           {(['sites', 'rooms', 'devices'] as const).map((k) => (
             <ChoiceRow
               key={k}
@@ -200,9 +200,10 @@ function PowerDialog(props: {
               {t(`power.scope.${k}`)}
             </ChoiceRow>
           ))}
-        </Section>
+        </div>
       </fieldset>
-      <div className="group-box max-h-64 overflow-y-auto">
+      <fieldset className="group-box max-h-64 overflow-y-auto">
+        <legend className="sr-only">{`${t('power.scope')}: ${t(`power.scope.${kind}`)}`}</legend>
         {items.map((item) => (
           <ChoiceRow
             key={item.id}
@@ -212,7 +213,7 @@ function PowerDialog(props: {
             {item.name}
           </ChoiceRow>
         ))}
-      </div>
+      </fieldset>
     </FormDialog>
   );
 }
@@ -327,7 +328,12 @@ function ActionsList(props: {
                 <Badge tone={STATUS_TONE[a.status]}>{t(`campuses.actions.status.${a.status}`)}</Badge>
                 {text && <span className="w-full text-muted-foreground">{text}</span>}
                 {a.status === 'pending' && (
-                  <Button variant="ghost" size="sm" onClick={() => void cancel(a)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t('campuses.actions.cancel', { action: label(a) })}
+                    onClick={() => void cancel(a)}
+                  >
                     {t('common.cancel')}
                   </Button>
                 )}

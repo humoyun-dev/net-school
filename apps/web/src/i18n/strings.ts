@@ -638,7 +638,7 @@ export const uz = {
   'campuses.actions.code.unsupported_action': 'kampus bu amalni tanimadi',
   'campuses.actions.code.expired': "kampusda amal muddati o'tgan",
   'campuses.actions.code.devices_failed': 'hamma kompyuterda xato',
-  'campuses.actions.noSites': "Snapshot'da bino yo'q",
+  'campuses.actions.cancel': 'Bekor qilish: {action}',
 };
 
 export type StringKey = keyof typeof uz;
@@ -1283,7 +1283,7 @@ const ru: Strings = {
   'campuses.actions.code.unsupported_action': 'кампус не распознал это действие',
   'campuses.actions.code.expired': 'срок действия истёк на кампусе',
   'campuses.actions.code.devices_failed': 'ошибка на всех компьютерах',
-  'campuses.actions.noSites': 'В состоянии кампуса нет зданий',
+  'campuses.actions.cancel': 'Отменить: {action}',
 };
 
 const en: Strings = {
@@ -1923,7 +1923,7 @@ const en: Strings = {
   'campuses.actions.code.unsupported_action': 'the campus did not recognize this action',
   'campuses.actions.code.expired': 'the action expired at the campus',
   'campuses.actions.code.devices_failed': 'failed on every computer',
-  'campuses.actions.noSites': 'The campus state has no sites',
+  'campuses.actions.cancel': 'Cancel: {action}',
 };
 
 export type Locale = 'uz' | 'ru' | 'en';

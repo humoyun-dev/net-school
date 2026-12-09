@@ -189,8 +189,8 @@ describe('campus actions', () => {
     ).toBeTruthy();
     expect(within(rows[4] as HTMLElement).getByText('kampusga yetib bormadi')).toBeTruthy();
     // Faqat kutilayotgan amalni bekor qilish mumkin.
-    expect(within(list).getAllByRole('button', { name: 'Bekor qilish' })).toHaveLength(1);
-    fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: 'Bekor qilish' }));
+    expect(within(list).getAllByRole('button', { name: /^Bekor qilish/ })).toHaveLength(1);
+    fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: /^Bekor qilish: / }));
     await waitFor(() =>
       expect(sent).toEqual([
         { method: 'POST', path: `/api/v1/campus-hubs/${HUB}/actions/${pending.id}/cancel`, body: undefined },
