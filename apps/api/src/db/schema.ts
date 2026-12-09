@@ -1172,3 +1172,44 @@ export const campusHubs = pgTable(
     }),
   ],
 );
+
+// Bitta writer: kampus binosi faqat bitta hub'niki (hub snapshot'idagi binolar to'plami).
+export const campusSites = pgTable('campus_sites', {
+  siteId: uuid('site_id').primaryKey(),
+  hubId: uuid('hub_id')
+    .notNull()
+    .references(() => campusHubs.id),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+});
+
+// Kampus audit nusxasi (o'zgarmas). organization_id — markazning o'z tashkiloti; site/aktor — kampus ID'lari.
+// `at` kampus yuborgan aniqlikda (mikrosekund) saqlanadi: kursor qator tashlab ketmasin.
+export const campusAuditEvents = pgTable(
+  'campus_audit_events',
+  {
+    hubId: uuid('hub_id')
+      .notNull()
+      .references(() => campusHubs.id),
+    id: uuid('id').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    siteId: uuid('site_id'),
+    actorUserId: uuid('actor_user_id'),
+    action: text('action').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    result: text('result').notNull(),
+    correlationId: text('correlation_id').notNull(),
+    details: jsonb('details').notNull(),
+    at: timestamp('at', { withTimezone: true, mode: 'string' }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.hubId, t.id] }),
+    check('campus_audit_events_result', sql`${t.result} in ('allowed', 'denied', 'failed', 'succeeded')`),
+    index('campus_audit_events_hub_at').on(t.hubId, t.at.desc(), t.id.desc()),
+  ],
+);

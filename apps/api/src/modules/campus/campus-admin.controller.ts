@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
-import { createCampusPairingSchema } from '@netschool/contracts';
+import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import { campusAuditQuerySchema, createCampusPairingSchema } from '@netschool/contracts';
 import type { Request } from 'express';
 import { requestContext } from '../../common/request-context.ts';
 import { parseBody } from '../../common/validation.ts';
@@ -18,6 +18,16 @@ export class CampusAdminController {
   @Get()
   list(@Req() req: Request) {
     return this.campus.list(requestContext(req));
+  }
+
+  @Get(':id')
+  detail(@Param('id') id: string, @Req() req: Request) {
+    return this.campus.detail(requestContext(req), id);
+  }
+
+  @Get(':id/audit')
+  audit(@Param('id') id: string, @Query() query: unknown, @Req() req: Request) {
+    return this.campus.auditPage(requestContext(req), id, parseBody(campusAuditQuerySchema, query));
   }
 
   @Post(':id/revoke')

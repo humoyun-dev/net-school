@@ -1,23 +1,31 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  CampusAuditEvent,
+  CampusAuditPage,
+  CampusAuditQuery,
   CampusClaim,
   CampusClaimResult,
   CampusHub,
+  CampusHubDetail,
   CampusPairing,
+  CampusSnapshot,
+  CampusSync,
+  CampusSyncResult,
   CreateCampusPairing,
 } from '@netschool/contracts';
-import { and, asc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { campusHubs, campusPairings, organizations } from '../../db/schema.ts';
+import { campusAuditEvents, campusHubs, campusPairings, campusSites, organizations, sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { parseDevicePublicKey } from '../devices/device-keys.ts';
 import type { LoginThrottle } from '../identity/login-throttle.ts';
+import type { AuthenticatedHub } from './campus-verifier.ts';
 
 export const CAMPUS_CLAIM_THROTTLE = Symbol('CAMPUS_CLAIM_THROTTLE');
 // Oxirgi sinxronlashdan shuncha vaqt o'tsa kampus "eskirgan".
@@ -28,8 +36,9 @@ type HubRow = typeof campusHubs.$inferSelect;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest();
 
-// Snapshot shakli Task 2'da qat'iylashadi; hozircha null-safe o'qiladi.
-type SnapshotDevices = { devices?: { online?: boolean; policy?: { failed?: number } | null }[] } | null;
+// Kursor `at`i mikrosekund aniqligida, UTC `Z` ko'rinishida (JS Date millisekundga qisqartirib qator tashlardi).
+const auditAt = sql<string>`to_char(${campusAuditEvents.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const siteConflict = () => new ApiError('conflict', 'Site belongs to another hub', 'site_conflict');
 
 @Injectable()
 export class CampusService {
@@ -159,13 +168,7 @@ export class CampusService {
 
   async revoke(ctx: RequestContext, hubId: string): Promise<CampusHub> {
     const actor = await this.#admin(ctx, hubId);
-    const [row] = isUuid(hubId)
-      ? await this.db
-          .select()
-          .from(campusHubs)
-          .where(and(eq(campusHubs.id, hubId), eq(campusHubs.organizationId, actor.organizationId)))
-      : [];
-    if (!row) return this.access.deny(ctx, 'site.create', { targetType: 'campus_hub', targetId: hubId });
+    const row = await this.#hub(ctx, actor.organizationId, hubId);
     return this.db.transaction(async (tx) => {
       const [revoked] = await tx
         .update(campusHubs)
@@ -191,8 +194,122 @@ export class CampusService {
     });
   }
 
+  async detail(ctx: RequestContext, hubId: string): Promise<CampusHubDetail> {
+    const actor = await this.#admin(ctx, hubId);
+    const row = await this.#hub(ctx, actor.organizationId, hubId);
+    return {
+      ...this.#view(row),
+      snapshot: row.snapshot as CampusSnapshot | null,
+      snapshotAt: row.snapshotAt?.toISOString() ?? null,
+    };
+  }
+
+  // Yangidan eskiga, (at, id) kursori bilan.
+  async auditPage(ctx: RequestContext, hubId: string, query: CampusAuditQuery): Promise<CampusAuditPage> {
+    const actor = await this.#admin(ctx, hubId);
+    const row = await this.#hub(ctx, actor.organizationId, hubId);
+    const rows = await this.db
+      .select({ event: campusAuditEvents, at: auditAt })
+      .from(campusAuditEvents)
+      .where(
+        and(
+          eq(campusAuditEvents.hubId, row.id),
+          query.before
+            ? sql`(${campusAuditEvents.at}, ${campusAuditEvents.id}) < (${query.before[0]}::timestamptz, ${query.before[1]}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(campusAuditEvents.at), desc(campusAuditEvents.id))
+      .limit(query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      events: page.map(({ event: e, at }) => ({
+        id: e.id,
+        siteId: e.siteId,
+        actorUserId: e.actorUserId,
+        action: e.action,
+        targetType: e.targetType,
+        targetId: e.targetId,
+        result: e.result as CampusAuditEvent['result'],
+        correlationId: e.correlationId,
+        details: e.details as Record<string, unknown>,
+        at,
+      })),
+      next: rows.length > query.limit && last ? { at: last.at, id: last.event.id } : null,
+    };
+  }
+
+  // Kampus tomoni (imzo CampusAuthGuard'da tekshirilgan). Bitta tranzaksiya: bino egaligi, snapshot, audit nusxasi.
+  // Bino markazniki yoki boshqa hub'niki bo'lsa — site_conflict va hech narsa yozilmaydi.
+  async sync(hub: AuthenticatedHub, input: CampusSync): Promise<CampusSyncResult> {
+    const now = new Date(this.now());
+    const siteIds = input.snapshot.sites.map((s) => s.id);
+    return this.db.transaction(async (tx) => {
+      if (siteIds.length > 0) {
+        const central = await tx.select({ id: sites.id }).from(sites).where(inArray(sites.id, siteIds)).limit(1);
+        if (central.length > 0) throw siteConflict();
+        // Parallel da'vo: kech qolgan tranzaksiya birinchisining commit'ini kutadi va pastdagi tekshiruvda to'xtaydi.
+        await tx
+          .insert(campusSites)
+          .values(siteIds.map((siteId) => ({ siteId, hubId: hub.id, organizationId: hub.organizationId })))
+          .onConflictDoNothing();
+        const foreign = await tx
+          .select({ id: campusSites.siteId })
+          .from(campusSites)
+          .where(and(inArray(campusSites.siteId, siteIds), ne(campusSites.hubId, hub.id)))
+          .limit(1);
+        if (foreign.length > 0) throw siteConflict();
+      }
+      // Snapshot'dan tushib qolgan binolar bu hub'dan bo'shatiladi.
+      await tx
+        .delete(campusSites)
+        .where(
+          and(eq(campusSites.hubId, hub.id), siteIds.length > 0 ? notInArray(campusSites.siteId, siteIds) : undefined),
+        );
+      // Guard'dan keyin bekor qilingan bo'lsa ham hech narsa yozilmaydi.
+      const updated = await tx
+        .update(campusHubs)
+        .set({ snapshot: input.snapshot, snapshotAt: now, lastSyncAt: now })
+        .where(and(eq(campusHubs.id, hub.id), isNull(campusHubs.revokedAt)))
+        .returning({ id: campusHubs.id });
+      if (updated.length !== 1) throw new ApiError('unauthenticated');
+      if (input.audit.length === 0) return { auditCursor: null };
+      await tx
+        .insert(campusAuditEvents)
+        .values(input.audit.map((e) => ({ ...e, hubId: hub.id, organizationId: hub.organizationId, receivedAt: now })))
+        .onConflictDoNothing();
+      const [last] = await tx
+        .select({ at: auditAt, id: campusAuditEvents.id })
+        .from(campusAuditEvents)
+        .where(
+          and(
+            eq(campusAuditEvents.hubId, hub.id),
+            inArray(
+              campusAuditEvents.id,
+              input.audit.map((e) => e.id),
+            ),
+          ),
+        )
+        .orderBy(desc(campusAuditEvents.at), desc(campusAuditEvents.id))
+        .limit(1);
+      return { auditCursor: last ?? null };
+    });
+  }
+
+  // Topilmagan yoki begona hub — ruxsatsizlik kabi (mavjudlik oshkor bo'lmaydi).
+  async #hub(ctx: RequestContext, organizationId: string, hubId: string): Promise<HubRow> {
+    const [row] = isUuid(hubId)
+      ? await this.db
+          .select()
+          .from(campusHubs)
+          .where(and(eq(campusHubs.id, hubId), eq(campusHubs.organizationId, organizationId)))
+      : [];
+    return row ?? this.access.deny(ctx, 'site.create', { targetType: 'campus_hub', targetId: hubId });
+  }
+
   #view(row: HubRow): CampusHub {
-    const devices = (row.snapshot as SnapshotDevices)?.devices ?? [];
+    const devices = (row.snapshot as CampusSnapshot | null)?.devices ?? [];
     return {
       id: row.id,
       name: row.name,

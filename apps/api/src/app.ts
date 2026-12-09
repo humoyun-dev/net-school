@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Global, type INestApplication, Module, type Type } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { json } from 'express';
 import { CLOCK } from './common/clock.ts';
 import { correlationMiddleware } from './common/correlation.ts';
 import { ErrorFilter } from './common/error-filter.ts';
@@ -122,6 +123,17 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
   });
   app.disable('x-powered-by');
   app.use(correlationMiddleware);
+  // Kampus snapshot'i (≤ 5000 kompyuter) uchun 8 MiB faqat shu yo'lda; birinchi o'qigan parser oqimni oladi,
+  // umumiy 64 KB parser keyin o'tkazib yuboradi. rawBody — imzo aynan kelgan baytlar ustida.
+  app.use(
+    '/api/v1/campus/sync',
+    json({
+      limit: '8mb',
+      verify: (req, _res, buf) => {
+        (req as { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.useBodyParser('json', { limit: '64kb' });
   if (config.webDistDir)
     mountStaticWeb(app, { dir: config.webDistDir, gatewayOrigin: config.gateway?.publicOrigin ?? null });
