@@ -16,9 +16,9 @@ import { useErrorText, useT } from '../i18n/i18n.tsx';
 import { Toolbar } from '../layout/toolbar.tsx';
 import { useConfirmedFlow } from '../power/use-confirmed-request.tsx';
 import { Button } from '../ui/button.tsx';
-import { Field, inputClass, Select } from '../ui/input.tsx';
+import { Select } from '../ui/input.tsx';
 import { Section } from '../ui/section.tsx';
-import { parsePatterns } from './patterns.ts';
+import { BaselineFields, type BaselineForm, blocksApps, documentOf, formOf } from './baseline-fields.tsx';
 import { SuspensionsSection } from './suspensions.tsx';
 
 const sitesSchema = z.object({ sites: z.array(siteSchema) });
@@ -29,36 +29,6 @@ interface Req {
   method: 'PUT' | 'POST';
   path: string;
   body: unknown;
-}
-const blocksApps = (doc: unknown) =>
-  (doc as { os?: { blockAppInstall?: boolean } } | null)?.os?.blockAppInstall === true;
-
-interface Form {
-  blocked: string;
-  managed: boolean;
-  incognito: boolean;
-  devTools: boolean;
-  standardUser: boolean;
-  blockAppInstall: boolean;
-  lockWallpaper: boolean;
-}
-
-// Hujjat (faqat shu ko'lamning o'zi) → forma; meros qolgan qiymatlar alohida "amaldagi" ro'yxatda ko'rinadi.
-function formOf(doc: unknown): Form {
-  const d = (doc ?? {}) as {
-    web?: { blocked?: string[] };
-    browser?: { managed?: boolean; incognito?: string; devTools?: string };
-    os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean };
-  };
-  return {
-    blocked: (d.web?.blocked ?? []).join('\n'),
-    managed: d.browser?.managed === true,
-    incognito: d.browser?.incognito === 'disabled',
-    devTools: d.browser?.devTools === 'disabled',
-    standardUser: d.os?.standardUser === true,
-    blockAppInstall: d.os?.blockAppInstall === true,
-    lockWallpaper: d.os?.lockWallpaper === true,
-  };
 }
 
 export function PoliciesPage() {
@@ -80,7 +50,7 @@ function PoliciesPanel() {
   const [current, setCurrent] = useState<PolicyVersion | null>(null);
   const [effective, setEffective] = useState<Effective | null>(null);
   const [versions, setVersions] = useState<PolicyVersion[]>([]);
-  const [form, setForm] = useState<Form>(formOf(null));
+  const [form, setForm] = useState<BaselineForm>(formOf(null));
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [pending, setPending] = useState(false);
   const query = siteId ? `?siteId=${siteId}` : '';
@@ -161,37 +131,16 @@ function PoliciesPanel() {
   };
 
   const save = async () => {
-    const parsed = parsePatterns(form.blocked);
-    if (parsed.invalid !== null) {
-      setMessage({ tone: 'error', text: t('policy.invalidPattern', { p: parsed.invalid }) });
+    const { document: body, invalid } = documentOf(form);
+    if (invalid !== null) {
+      setMessage({ tone: 'error', text: t('policy.invalidPattern', { p: invalid }) });
       return;
     }
-    const body = {
-      schemaVersion: 1,
-      web: { blocked: parsed.patterns },
-      browser: {
-        managed: form.managed,
-        incognito: form.incognito ? 'disabled' : 'allowed',
-        devTools: form.devTools ? 'disabled' : 'allowed',
-      },
-      os: { standardUser: form.standardUser, blockAppInstall: form.blockAppInstall, lockWallpaper: form.lockWallpaper },
-    };
     await run({ method: 'PUT', path: `/api/v1/policies/baseline${query}`, body }, body);
   };
 
   const restore = (v: PolicyVersion) =>
     run({ method: 'POST', path: `/api/v1/policies/baseline/versions/${v.id}/restore`, body: undefined }, v.document);
-
-  const check = (key: keyof Form, label: string) => (
-    <label className="flex items-center gap-2 text-[13px]">
-      <input
-        type="checkbox"
-        checked={form[key] as boolean}
-        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.checked }))}
-      />
-      {label}
-    </label>
-  );
 
   return (
     <>
@@ -220,31 +169,7 @@ function PoliciesPanel() {
             void save();
           }}
         >
-          <Section title={t('policy.web')}>
-            <Field label={t('policy.blocked')}>
-              <textarea
-                className={`${inputClass} h-32 py-1.5 font-mono`}
-                value={form.blocked}
-                onChange={(e) => setForm((f) => ({ ...f, blocked: e.target.value }))}
-              />
-            </Field>
-            <p className="mt-1 text-[11px] text-muted-foreground">{t('policy.blockedHint')}</p>
-          </Section>
-          <Section title={t('policy.browser')}>
-            <div className="flex flex-col gap-2">
-              {check('managed', t('policy.managed'))}
-              {check('incognito', t('policy.incognito'))}
-              {check('devTools', t('policy.devTools'))}
-            </div>
-          </Section>
-          <Section title={t('policy.os')}>
-            <p className="mb-2 text-[11px] text-muted-foreground">{t('policy.osHint')}</p>
-            <div className="flex flex-col gap-2">
-              {check('standardUser', t('policy.os.standardUser'))}
-              {check('blockAppInstall', t('policy.os.blockAppInstall'))}
-              {check('lockWallpaper', t('policy.os.lockWallpaper'))}
-            </div>
-          </Section>
+          <BaselineFields form={form} onChange={setForm} />
           {confirmFlow.error ? (
             <p role="alert" className="text-[12px] text-destructive">
               {confirmFlow.error}

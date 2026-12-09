@@ -76,6 +76,7 @@ const fake = (over: Partial<Fake> = {}): Fake => ({
     if (p === `/api/v1/campus-hubs/${STALE_HUB}`)
       return { ...hub(STALE_HUB, 'Janubiy kampus', { stale: true }), snapshot, snapshotAt: snapshot.takenAt };
     if (p.startsWith(`/api/v1/campus-hubs/${HUB}/audit`)) return { events: [], next: null };
+    if (p.startsWith(`/api/v1/campus-hubs/${HUB}/actions`)) return { actions: [] };
     return undefined;
   },
   ...over,
@@ -117,7 +118,7 @@ describe('campuses page', () => {
   test('campus detail shows sites, rooms and devices read-only', async () => {
     const { sent } = renderPage(<CampusesPage />, orgAdmin, fake());
     fireEvent.click(await screen.findByRole('button', { name: 'Shimoliy kampus' }));
-    expect(await screen.findByText('Shimoliy bino')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Shimoliy bino' })).toBeTruthy();
     expect(screen.getByRole('table', { name: '201-xona' })).toBeTruthy();
     expect(screen.getByText('PC-201-01')).toBeTruthy();
     expect(screen.getByText('PC-LOOSE')).toBeTruthy();
@@ -125,8 +126,8 @@ describe('campuses page', () => {
     expect(screen.getByText('1.4.0')).toBeTruthy();
     expect(screen.getByText('Onlayn')).toBeTruthy();
     expect(screen.getByText('Oflayn')).toBeTruthy();
-    // Kompyuter/xona ustida hech qanday amal tugmasi yo'q (faqat "ro'yxatga qaytish").
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(["Ro'yxatga qaytish"]);
+    // Kompyuter/xona jadvallarida hech qanday amal tugmasi yo'q (amallar alohida "Amallar" bo'limida).
+    for (const table of screen.getAllByRole('table')) expect(within(table).queryAllByRole('button')).toEqual([]);
     expect(sent).toEqual([]);
   });
 
