@@ -119,8 +119,11 @@ export class CampusActionsService {
       details = { type: input.payload.type, scope: scopeSummary(input.payload.scope), deviceCount };
     } else {
       const siteId = input.payload.siteId.toLowerCase();
-      if (!snapshot.sites.some((s) => s.id.toLowerCase() === siteId)) {
-        throw new ApiError('validation_failed', 'Site is not in the campus snapshot');
+      const site = snapshot.sites.find((s) => s.id.toLowerCase() === siteId);
+      if (!site) throw new ApiError('validation_failed', 'Site is not in the campus snapshot');
+      // Snapshot eskirgan bo'lishi mumkin — kampus baribir o'zi tekshiradi; bu yerda aniq xatoni erta qaytaramiz.
+      if ((site.baseline?.version ?? null) !== input.payload.expectedVersion) {
+        throw new ApiError('conflict', 'Site baseline version differs from the campus snapshot');
       }
       details = { siteId: input.payload.siteId, expectedVersion: input.payload.expectedVersion };
     }

@@ -225,6 +225,30 @@ describe('campus actions', () => {
     expect(await app.db.db.select().from(campusActions)).toHaveLength(0);
   });
 
+  test('a baseline action for a site of another campus is rejected on creation', async () => {
+    const c = await campus();
+    const other = await campus();
+    const res = await create(c.hubId, {
+      kind: 'baseline',
+      payload: { siteId: ids(other).site, expectedVersion: null, document: { schemaVersion: 1 } },
+    });
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe('validation_failed');
+  });
+
+  test('a baseline expectedVersion must match the snapshot version', async () => {
+    const c = await campus();
+    const baseline = (expectedVersion: number | null) => ({
+      kind: 'baseline',
+      payload: { siteId: ids(c).site, expectedVersion, document: { schemaVersion: 1 } },
+    });
+    expect((await create(c.hubId, baseline(1))).status).toBe(409);
+    c.snap.sites[0] = { ...c.snap.sites[0], baseline: { version: 2, document: { schemaVersion: 1 } } } as never;
+    expect((await sync(c)).status).toBe(200);
+    for (const stale of [null, 1, 3]) expect((await create(c.hubId, baseline(stale))).status, `${stale}`).toBe(409);
+    expect((await create(c.hubId, baseline(2))).status).toBe(201);
+  });
+
   test('several devices need the confirmed count from the snapshot', async () => {
     const c = await campus(3);
     const site = { kind: 'sites', siteIds: [ids(c).site] };

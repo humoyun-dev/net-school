@@ -109,9 +109,9 @@ async function ready(n: number) {
   return { hubId, devices };
 }
 
-async function queue(hubId: string, payload: Record<string, unknown>): Promise<string> {
+async function queue(hubId: string, payload: Record<string, unknown>, kind = 'power'): Promise<string> {
   const res = await central.request('POST', `/api/v1/campus-hubs/${hubId}/actions`, {
-    body: { kind: 'power', payload },
+    body: { kind, payload },
     cookie: centralAdmin,
     headers: { 'idempotency-key': randomUUID() },
   });
@@ -128,6 +128,19 @@ const delivered = (over: Partial<CampusDeliveredAction> = {}): CampusDeliveredAc
   expiresAt: new Date(now + 600_000).toISOString(),
   ...over,
 });
+
+const putBaseline = (cookie: string, document: unknown, ifMatch: number) =>
+  campus.request('PUT', `/api/v1/policies/baseline?siteId=${campusSite}`, {
+    body: document,
+    cookie,
+    headers: { 'if-match': String(ifMatch) },
+  });
+const campusBaseline = async () =>
+  (
+    await campus.request('GET', `/api/v1/policies/baseline?siteId=${campusSite}`, {
+      cookie: await loginAs(campus, 'admin1'),
+    })
+  ).json.current;
 
 describe('campus executor', () => {
   test('a power action from the central hub runs on the campus as the service user', async () => {
@@ -345,6 +358,114 @@ describe('campus executor', () => {
     await tick();
     expect((await link())?.serviceUserId).toBe(created);
     expect(await campus.db.db.select().from(users).where(eq(users.username, SERVICE_USERNAME))).toHaveLength(1);
+  });
+
+  test('a baseline action replaces the campus site baseline with the central document', async () => {
+    const hubId = await joinCampus();
+    const admin = await loginAs(campus, 'admin1');
+    expect((await putBaseline(admin, { schemaVersion: 1, web: { blocked: ['a.com'] } }, 0)).status).toBe(201);
+    await tick();
+    const document = { schemaVersion: 1, web: { blocked: ['b.com'] }, os: { standardUser: true } };
+    const id = await queue(hubId, { siteId: campusSite, expectedVersion: 1, document }, 'baseline');
+    await tick();
+
+    const current = await campusBaseline();
+    expect(current).toMatchObject({ version: 2, document });
+    const serviceUserId = (await link())?.serviceUserId;
+    const audits = await campus.db.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.action, 'policy.baseline_changed'));
+    const last = audits.find((a) => a.targetId === current.id);
+    expect(last).toMatchObject({ actorUserId: serviceUserId, correlationId: id });
+    expect(last?.details).toMatchObject({ version: 2, centralActor: { id: centralAdminId, name: 'org1' } });
+    expect(await receipt(id)).toMatchObject({
+      status: 'done',
+      code: null,
+      localRef: current.id,
+      summary: { version: 2 },
+    });
+
+    await tick();
+    expect(await centralAction(id)).toMatchObject({ status: 'done', result: { code: null, summary: { version: 2 } } });
+    // Snapshot'dagi versiya ham yangilandi (markaz keyingi tahrirni shunga asoslaydi).
+    await tick();
+    const snap = (await central.request('GET', `/api/v1/campus-hubs/${hubId}`, { cookie: centralAdmin })).json.snapshot;
+    expect(snap.sites.find((x: { id: string }) => x.id === campusSite).baseline).toMatchObject({ version: 2 });
+  });
+
+  test('a baseline action creates the first campus baseline when the site has none', async () => {
+    const hubId = await joinCampus();
+    await tick();
+    const document = { schemaVersion: 1, web: { blocked: ['c.com'] } };
+    const id = await queue(hubId, { siteId: campusSite, expectedVersion: null, document }, 'baseline');
+    await tick();
+    expect(await campusBaseline()).toMatchObject({ version: 1, document });
+    expect(await receipt(id)).toMatchObject({ status: 'done' });
+  });
+
+  test('a stale expectedVersion is rejected and the campus baseline is unchanged', async () => {
+    const hubId = await joinCampus();
+    const admin = await loginAs(campus, 'admin1');
+    expect((await putBaseline(admin, { schemaVersion: 1, web: { blocked: ['a.com'] } }, 0)).status).toBe(201);
+    await tick();
+    const id = await queue(
+      hubId,
+      { siteId: campusSite, expectedVersion: 1, document: { schemaVersion: 1, web: { blocked: ['central.com'] } } },
+      'baseline',
+    );
+    // Markaz snapshot'idan keyin kampus admini siyosatni o'zgartirdi.
+    const local = { schemaVersion: 1, web: { blocked: ['local.com'] } };
+    expect((await putBaseline(admin, local, 1)).status).toBe(201);
+    await tick();
+
+    expect(await receipt(id)).toMatchObject({ status: 'rejected', code: 'conflict' });
+    expect(await campusBaseline()).toMatchObject({ version: 2, document: local });
+    await tick();
+    expect(await centralAction(id)).toMatchObject({ status: 'rejected', result: { code: 'conflict' } });
+  });
+
+  test('enabling app blocking needs the campus device count', async () => {
+    const { hubId } = await ready(2);
+    const document = { schemaVersion: 1, os: { blockAppInstall: true } };
+    const wrong = await queue(
+      hubId,
+      { siteId: campusSite, expectedVersion: null, document, confirmDeviceCount: 1 },
+      'baseline',
+    );
+    await tick();
+    expect(await receipt(wrong)).toMatchObject({ status: 'rejected', code: 'confirmation_required' });
+    expect(await campusBaseline()).toBeNull();
+
+    const missing = await executor().run(
+      delivered({ kind: 'baseline', payload: { siteId: campusSite, expectedVersion: null, document } }),
+      now,
+    );
+    expect(missing).toMatchObject({ status: 'rejected', code: 'confirmation_required' });
+
+    const right = await queue(
+      hubId,
+      { siteId: campusSite, expectedVersion: null, document, confirmDeviceCount: 2 },
+      'baseline',
+    );
+    await tick();
+    expect(await receipt(right)).toMatchObject({ status: 'done' });
+    expect(await campusBaseline()).toMatchObject({ version: 1, document });
+  });
+
+  test('a baseline action for a site that is not on this campus is rejected', async () => {
+    await ready(1);
+    const foreign = delivered({
+      kind: 'baseline',
+      payload: { siteId: randomUUID(), expectedVersion: null, document: { schemaVersion: 1 } },
+    });
+    expect(await executor().run(foreign, now)).toEqual({
+      id: foreign.id,
+      status: 'rejected',
+      code: 'scope_denied',
+      summary: {},
+    });
+    expect(await campusBaseline()).toBeNull();
   });
 
   test('the snapshot carries the site baseline version and document', async () => {

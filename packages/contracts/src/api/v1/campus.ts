@@ -122,6 +122,8 @@ export const campusBaselinePayloadSchema = z.strictObject({
   // null — binoda hali siyosat yo'q.
   expectedVersion: z.int().min(1).nullable(),
   document: baselineDocumentSchema,
+  // Faqat dastur taqiqini yoqishda kerak (kampus o'z qurilmalar soniga solishtiradi).
+  confirmDeviceCount: z.int().min(0).optional(),
 });
 export const createCampusActionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('power'), payload: campusPowerPayloadSchema }),

@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { type CampusActionResult, type CampusDeliveredAction, campusPowerPayloadSchema } from '@netschool/contracts';
+import {
+  type CampusActionResult,
+  type CampusDeliveredAction,
+  campusBaselinePayloadSchema,
+  campusPowerPayloadSchema,
+} from '@netschool/contracts';
 import type { Actor, PowerTargetStatus } from '@netschool/domain';
 import { asc, eq, inArray, isNull } from 'drizzle-orm';
 import { canonical } from '../../common/canonical-json.ts';
@@ -9,6 +14,7 @@ import { DB, type Db } from '../../db/client.ts';
 import { campusActionReceipts, centralLink, roleAssignments, users } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { loadActor } from '../identity/actor.loader.ts';
+import { PolicyService } from '../policy/policy.service.ts';
 import { PowerService } from '../power/power.service.ts';
 
 // Panel va CLI foydalanuvchi nomi qoidasi (harf yoki raqam bilan boshlanadi) bu nomni hech qachon bermaydi.
@@ -18,7 +24,9 @@ export const EXPIRY_TOLERANCE_MS = 30_000;
 // campusSyncSchema.actionResults chegarasi.
 const MAX_RESULTS = 100;
 // Kampusning o'z tekshiruvi rad etgani; quvvat xizmatining boshqa xatosi — failed.
+// Siyosatda eskirgan versiya ham kampus rad etishi (spec 4.3), quvvatda 'conflict' — boshqa xato (qurilma yo'q).
 const REJECTED_CODES = new Set(['scope_denied', 'confirmation_required']);
+const BASELINE_REJECTED_CODES = new Set([...REJECTED_CODES, 'conflict']);
 
 type Receipt = typeof campusActionReceipts.$inferSelect;
 type Outcome = Pick<Receipt, 'status' | 'code' | 'localRef'> & { summary: Record<string, unknown> };
@@ -80,6 +88,7 @@ export class CampusExecutor {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(PowerService) private readonly power: PowerService,
+    @Inject(PolicyService) private readonly policy: PolicyService,
   ) {}
 
   // Takror yetkazish (markaz natijani olmagan) bajarilmaydi — saqlangan natija qayta yuboriladi.
@@ -102,19 +111,28 @@ export class CampusExecutor {
     return toResult(row);
   }
 
-  // Tekshiruv spec 4.3 tartibida: tur va payload, muddat, keyin quvvat xizmatining o'zi (ko'lam, tasdiq — markazdagi
-  // requireConfirmation qoidasi). Kalit = markaz amal ID'si: receipt yozilmay qolsa ham ikkinchi quvvat amali bo'lmaydi.
+  // Tekshiruv spec 4.3 tartibida: tur va payload, muddat, keyin mavjud xizmatning o'zi (ko'lam, tasdiq, versiya).
+  // Quvvat kaliti = markaz amal ID'si: receipt yozilmay qolsa ham ikkinchi quvvat amali bo'lmaydi; siyosatda esa
+  // takror `expectedVersion` bo'yicha conflict beradi.
   async #execute(action: CampusDeliveredAction, now: number, actor: Actor): Promise<Outcome> {
     const power = action.kind === 'power' ? campusPowerPayloadSchema.safeParse(action.payload) : null;
-    if (!power?.success) return rejected('unsupported_action');
+    const baseline = action.kind === 'baseline' ? campusBaselinePayloadSchema.safeParse(action.payload) : null;
+    if (!power?.success && !baseline?.success) return rejected('unsupported_action');
     if (Date.parse(action.expiresAt) < now - EXPIRY_TOLERANCE_MS) return rejected('expired');
     const ctx = { correlationId: action.id, clientIp: '', actor, sessionId: null, centralActor: action.requestedBy };
     try {
+      if (baseline?.success) {
+        const { siteId, expectedVersion, document, confirmDeviceCount } = baseline.data;
+        const { body } = await this.policy.putBaseline(ctx, siteId, expectedVersion ?? 0, document, confirmDeviceCount);
+        return { status: 'done', code: null, summary: { version: body.version }, localRef: body.id };
+      }
+      if (!power?.success) return rejected('unsupported_action');
       const { body } = await this.power.create(ctx, power.data, action.id);
       return { status: 'running', code: null, summary: powerSummary(body.summary), localRef: body.id };
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
-      return REJECTED_CODES.has(err.code) ? rejected(err.code) : { ...rejected(err.code), status: 'failed' };
+      const codes = baseline ? BASELINE_REJECTED_CODES : REJECTED_CODES;
+      return codes.has(err.code) ? rejected(err.code) : { ...rejected(err.code), status: 'failed' };
     }
   }
 
