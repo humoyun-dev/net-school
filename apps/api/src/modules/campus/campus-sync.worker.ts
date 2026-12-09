@@ -67,8 +67,9 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
         json = body(snapshot, batch);
       }
       if (Buffer.byteLength(json) > MAX_BODY_BYTES) throw new Error('snapshot is larger than 8 MiB');
-      // Markaz bir hub'dan teng yoki kichik vaqtni replay deb rad etadi.
-      this.#lastTs = Math.max(now, this.#lastTs + 1);
+      // Markaz bir hub'dan teng yoki kichik vaqtni replay deb rad etadi. Vaqt yuborish oldidan olinadi: snapshot
+      // yig'ish tick boshidagi `now`ni ±30 s oynadan chiqarib yubormasin.
+      this.#lastTs = Math.max(this.now(), this.#lastTs + 1);
       const res = await postCentral(campus, SYNC_PATH, json, { hubId: link.hubId, key, timestamp: this.#lastTs });
       if (res.status !== 200 || !campusSyncResultSchema.safeParse(res.json).success) throw centralError(res);
       await this.links.synced(now, batch.at(-1)?.cursor ?? null, notes.length > 0 ? notes.join('; ') : null);

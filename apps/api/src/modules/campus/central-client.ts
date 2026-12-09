@@ -55,8 +55,9 @@ export function postCentral(
 }
 
 // Xato matni: holat kodi va markazning barqaror xato kodi (tana boshqa narsa oshkor qilmaydi).
+// Markaz xato konverti: { error: { code, reason?, ... } } (error-filter.ts).
 export function centralError(res: { status: number; json: unknown }): Error {
-  const body = res.json as { code?: unknown; reason?: unknown } | undefined;
+  const body = (res.json as { error?: { code?: unknown; reason?: unknown } } | undefined)?.error;
   const code = [body?.code, body?.reason].filter((v) => typeof v === 'string').join('/');
   return new Error(`central hub answered ${res.status}${code ? ` ${code}` : ''}`);
 }

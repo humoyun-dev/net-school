@@ -23,6 +23,7 @@ let campus: TestApp;
 let dir: string;
 let keyFile: string;
 let centralAdmin: string;
+let centralOrg: string;
 let campusOrg: string;
 let campusSite: string;
 let campusOtherSite: string;
@@ -44,6 +45,7 @@ beforeEach(async () => {
   await central.db.reset();
   await campus.db.reset();
   const c = await seedOrg(central.db.db, 'Universitet');
+  centralOrg = c.orgId;
   await seedUser(central.db.db, c.orgId, 'org1', [{ role: 'school_admin', siteId: null }]);
   centralAdmin = await loginAs(central, 'org1');
   ({ orgId: campusOrg, siteId: campusSite, otherSiteId: campusOtherSite } = await seedOrg(campus.db.db, 'Kampus 2'));
@@ -296,6 +298,30 @@ describe('campus link', () => {
     } finally {
       await wrong.close();
     }
+  });
+
+  test('the central error code reaches last_error and campus-join output', async () => {
+    const token = await pairingToken();
+    expect(await run(['campus-join', '--token', token], cliEnv())).toBe(0);
+    // Kampus binosi markazning o'z binosi bilan bir xil ID'da.
+    await central.db.db.insert(sites).values({ id: campusSite, organizationId: centralOrg, name: 'Markaz binosi' });
+    expect(await tick()).toBe('failed');
+    expect((await link())?.lastError).toBe('central hub answered 409 conflict/site_conflict');
+
+    // Ishlatilgan token.
+    await campus.db.db.delete(centralLink);
+    rmSync(keyFile);
+    out.length = 0;
+    expect(await run(['campus-join', '--token', token], cliEnv())).toBe(2);
+    expect(out.join('')).toBe('central hub answered 401 unauthenticated\n');
+  });
+
+  test('the sync is signed with the clock read just before sending', async () => {
+    const hubId = await joinCampus();
+    now += 1000;
+    // Snapshot tick boshidagi vaqt bilan; 40 s o'tib ketgan bo'lsa ham imzo yangi vaqt bilan oynaga tushadi.
+    expect(await worker().tick(now - 40_000)).toBe('ok');
+    expect((await detail(hubId)).json.lastSyncAt).toBe(iso(now));
   });
 
   test('a standalone hub reports central disabled and never syncs', async () => {
