@@ -389,7 +389,11 @@ describe('campus actions', () => {
     expect((await row(expiring))?.status).toBe('pending');
     await worker().tick(now);
     await worker().tick(now + 1_000);
-    expect(await row(expiring)).toMatchObject({ status: 'expired', deliveredAt: null });
+    expect(await row(expiring)).toMatchObject({
+      status: 'expired',
+      deliveredAt: null,
+      result: { code: 'not_delivered', summary: {} },
+    });
     expect(await audits('campus.action_expired')).toEqual([
       expect.objectContaining({ organizationId: orgId, actorUserId: null, targetId: expiring }),
     ]);

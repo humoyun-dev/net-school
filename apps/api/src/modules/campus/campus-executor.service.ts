@@ -103,11 +103,30 @@ export class CampusExecutor {
     const loaded = link?.userId ? await loadActor(this.db, link.userId) : null;
     if (!loaded) throw new Error('campus service user is missing');
     const outcome = await this.#execute(action, now, loaded.actor);
-    const [row] = await this.db
-      .insert(campusActionReceipts)
-      .values({ id: action.id, organizationId: loaded.actor.organizationId, receivedAt: new Date(now), ...outcome })
-      .returning();
-    if (!row) throw new Error('receipt insert failed');
+    // Rad etilgan amal ham kampus auditida "markaz nomidan" ko'rinadi; receipt bilan bitta tranzaksiyada (takror yozilmaydi).
+    const row = await this.db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(campusActionReceipts)
+        .values({ id: action.id, organizationId: loaded.actor.organizationId, receivedAt: new Date(now), ...outcome })
+        .returning();
+      if (!inserted) throw new Error('receipt insert failed');
+      if (outcome.status === 'rejected') {
+        await new AuditWriter().write(
+          tx,
+          {
+            organizationId: loaded.actor.organizationId,
+            actorUserId: loaded.actor.userId,
+            action: 'campus.central_action_rejected',
+            targetType: 'campus_action',
+            targetId: action.id,
+            result: 'denied',
+            details: { centralActor: action.requestedBy, kind: action.kind, code: outcome.code },
+          },
+          action.id,
+        );
+      }
+      return inserted;
+    });
     return toResult(row);
   }
 

@@ -320,6 +320,21 @@ describe('campus executor', () => {
     expect(await localActions()).toEqual([]);
   });
 
+  test('a rejected central action is written to the campus audit once', async () => {
+    await ready(1);
+    const lesson = delivered({ kind: 'lesson.command', payload: { command: 'lock' } });
+    await executor().run(lesson, now);
+    await executor().run(lesson, now);
+    const rows = await campus.db.db.select().from(auditEvents).where(eq(auditEvents.correlationId, lesson.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      action: 'campus.central_action_rejected',
+      result: 'denied',
+      organizationId: campusOrg,
+      details: { centralActor: lesson.requestedBy, kind: 'lesson.command', code: 'unsupported_action' },
+    });
+  });
+
   test('the service user cannot log in', async () => {
     await joinCampus();
     const serviceUserId = (await link())?.serviceUserId;

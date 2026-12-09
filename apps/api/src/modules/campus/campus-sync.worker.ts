@@ -93,7 +93,7 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
       );
       // Har amal alohida: bittasining xatosi (masalan DB) boshqasini to'smaydi; receipt'siz amalni markaz qayta yuboradi.
       for (const action of answer.data.actions) {
-        await this.executor.run(action, now).catch((err: unknown) => {
+        await this.executor.run(action, this.now()).catch((err: unknown) => {
           this.#log.warn(`Campus action ${action.id} failed: ${err instanceof Error ? err.message : String(err)}`);
         });
       }

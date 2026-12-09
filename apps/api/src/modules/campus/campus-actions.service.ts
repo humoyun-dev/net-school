@@ -218,7 +218,7 @@ export class CampusActionsService {
     return this.db.transaction(async (tx) => {
       const undelivered = await tx
         .update(campusActions)
-        .set({ status: 'expired', updatedAt: at })
+        .set({ status: 'expired', result: { code: 'not_delivered', summary: {} }, updatedAt: at })
         .where(and(eq(campusActions.status, 'pending'), lte(campusActions.expiresAt, at)))
         .returning();
       const unanswered = await tx
