@@ -1,6 +1,6 @@
 # Linux kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
 
-Holat: **kod bor, haqiqiy Linux kompyuterda sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [runbook](../poc/results/linux-helper-manual.md): hamma qator `pending`). Imzolangan paket (deb/rpm) yo'q. **Unix uchun Companion paketi hali tayyor emas (P2e)**: tartib `install` → `enroll` (sudo bilan, repo'dan yig'ilgan `enroll.mjs`). Bu hujjat bugun mumkin bo'lgan qismni yozadi.
+Holat: **kod bor, haqiqiy Linux kompyuterda sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [ADR 0029](../adr/0029-unix-packages.md), [runbook](../poc/results/linux-helper-manual.md): hamma qator `pending`). `.deb` va `.rpm` paketlari bor (P2e), lekin **imzosiz** (GPG/repo yo'q) va faqat Docker'dagi Ubuntu 24.04 va Fedora 41'da (arm64) o'rnatib sinalgan; x64 paket yig'iladi, lekin o'rnatilmagan. Tartib: paketni o'rnatish → `sudo /opt/netschool/enroll`.
 
 ## 0. Kompyuterni tayyorlash
 
@@ -8,11 +8,40 @@ Holat: **kod bor, haqiqiy Linux kompyuterda sinalmagan** ([ADR 0027](../adr/0027
 
 ## 1. Tayyorgarlik
 
-- Binary: `pnpm build:helper` → `native/helper/dist/netschool-helper-linux-amd64` (yoki `-arm64`). Yig'ish `CGO_ENABLED=0`, tizimga kutubxona kerak emas.
-- Companion daraxti: `/opt/netschool/companion/netschool-companion` bo'lib joylashadigan papka (Electron paketi). Linux uchun paketlash **hali yo'q** (P2e); `install` shu papkani `--companion-dir` bilan kutadi va ichida `netschool-companion` bo'lmasa xato beradi.
+- Binary: `pnpm build:helper` → `native/helper/dist/netschool-helper-linux-amd64` (yoki `-arm64`). Yig'ish `CGO_ENABLED=0`, tizimga kutubxona kerak emas. **Paketdan oldin har safar qayta yig'ing:** paketlovchi faqat ELF belgisini tekshiradi, eskirgan `native/helper/dist` jim paketlanadi.
+- Companion daraxti (qo'lda o'rnatish uchun): `/opt/netschool/companion/netschool-companion` bo'lib joylashadigan papka (Electron paketi); `install` shu papkani `--companion-dir` bilan kutadi va ichida `netschool-companion` bo'lmasa xato beradi. Paket buni o'zi beradi.
 - Yo'llarda bo'sh joy, `%`, qo'shtirnoq yoki `\` bo'lmasin (systemd `ExecStart`).
 
 ## 2. O'rnatish
+
+### 2.1. Paketdan (tavsiya)
+
+Yig'ish (dasturchi mashinasida, Docker kerak; host'ga hech narsa o'rnatilmaydi):
+
+```bash
+pnpm build:helper                                            # BIRINCHI: helper binary'sini yangilaydi
+pnpm --filter @netschool/companion pack:linux --arch x64     # yoki arm64
+# → apps/companion/out/netschool_<ver>_<amd64|arm64>.deb va netschool-<ver>-1.<x86_64|aarch64>.rpm
+```
+
+O'rnatish (kompyuterda, root bilan):
+
+```bash
+sudo apt-get install ./netschool_<ver>_amd64.deb        # Debian/Ubuntu
+sudo dnf install ./netschool-<ver>-1.x86_64.rpm         # Fedora/RHEL
+sudo /opt/netschool/enroll --hub https://<hub> --ca <hub-ca.pem>   # NETSCHOOL_ENROLL_TOKEN=nse_... bilan
+```
+
+Paket `/opt/netschool/{companion,helper}` va `/opt/netschool/enroll`ni qo'yadi, so'ng (`postinst`/`%post`) helper'ning `install`ini ishga tushiradi: systemd unit, Companion avtostarti, `enable --now`. `enroll` root bo'lmasa chiqish kodi 5 bilan to'xtaydi; qolgan bayroqlar va `--force` quyida (qo'lda o'rnatish bilan bir xil).
+
+- **systemd'siz muhit** (konteyner, chroot, `/run/systemd/system` yo'q): paket o'rnatiladi, lekin helper xizmati yoqilmaydi, xabar chiqadi. systemd ishlay boshlagach bir marta: `sudo /opt/netschool/helper/netschool-helper install --companion-dir /opt/netschool/companion`.
+- **Yangilash** (yangi paketni ustidan o'rnatish): `helper.key` va `device.json` saqlanadi, qayta `enroll` kerak emas; daemon qayta ishga tushadi.
+- **O'chirish:** `sudo apt remove netschool` / `sudo dnf remove netschool` helper'ning `uninstall`ini chaqiradi (5-bo'lim bilan bir xil natija). Yangilashda `uninstall` chaqirilmaydi.
+- **O'chirish to'xtab qolsa:** deb `prerm` `set -e` bilan ishlaydi: `uninstall` xato bersa (masalan unit fayli bor, lekin systemd ishlamayapti: chroot yoki tiklangan disk obrazi), `apt remove` to'xtaydi. Yechim: systemd ishlaydigan muhitda qayta urining. Mashina baribir tozalanayotgan bo'lsa, `prerm` helper'ni faqat u bajariladigan fayl bo'lsa chaqiradi: `sudo rm /opt/netschool/helper/netschool-helper` qilib `apt remove`ni takrorlang, so'ng qolgan fayllarni (`/etc/systemd/system/netschool-helper.service`, `/etc/xdg/autostart/netschool-companion.desktop`, `/var/lib/netschool/helper`) qo'lda o'chiring.
+- **`%post`/`postinst` yiqilsa** (systemd bor, lekin helper `install` xato berdi): deb paketni "sozlanmagan" qoldiradi (`sudo dpkg --configure -a` qayta uradi); rpm'da `%post` xatosi fatal emas: paket o'rnatilgan, lekin helper ishlamayapti. Sababni tuzatib `sudo /opt/netschool/helper/netschool-helper install --companion-dir /opt/netschool/companion` ni qayta ishga tushiring.
+- Qaramliklar: gtk3, nss, xss, xtst, atspi, gbm, alsa, xdg-utils. Paket imzosiz: yuklab olingan fayl yaxlitligini o'zingiz sha256 bilan tekshiring.
+
+### 2.2. Qo'lda (paketsiz, repo'dan)
 
 Administrator (root) sifatida, binary o'quvchi yoza olmaydigan papkada:
 
@@ -28,7 +57,7 @@ Enrollment (hub'ga ulash): `install`dan **keyin**, administrator sifatida (`sudo
 sudo NETSCHOOL_ENROLL_TOKEN=nse_... node <companion>/dist/enroll.mjs --hub https://<hub> --ca <hub-ca.pem>
 ```
 
-Bu qadam hozircha repo'dan yig'ilgan `apps/companion/dist/enroll.mjs` bilan bajariladi (`pnpm --filter @netschool/companion build`); Unix uchun tayyor Companion paketi P2e'da. Qayta ro'yxatdan o'tkazish: `--force`. Ishlayotgan daemon hub mijozini eslab qoladi: qayta enroll'dan keyin `systemctl restart netschool-helper` .
+Paketdan o'rnatilganda shu buyruq `sudo /opt/netschool/enroll ...` (o'rash skripti, Electron'ni Node sifatida ishga tushiradi). Qo'lda o'rnatishda repo'dan yig'ilgan `apps/companion/dist/enroll.mjs` ishlatiladi (`pnpm --filter @netschool/companion build`). Qayta ro'yxatdan o'tkazish: `--force`. Ishlayotgan daemon hub mijozini eslab qoladi: qayta enroll'dan keyin `systemctl restart netschool-helper` .
 
 ## 3. Fayllar qayerda
 
@@ -82,4 +111,4 @@ Daemon to'xtatiladi, unit, avtostart, helper va Companion papkalari olib tashlan
 
 ## 7. Hozircha yo'q
 
-Qattiq blok va Ctrl+Alt+Del analogi, helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi. Panelda bular `unsupported` yoki `soft` ko'rinadi. Haqiqiy Ubuntu/Fedora'da dastur va OS cheklovlari sinalmagan ([runbook](../poc/results/linux-helper-manual.md), 26–36).
+Qattiq blok va Ctrl+Alt+Del analogi, helper'ni paneldan yangilash (Unix self-update yo'q: yangilash uchun yangi paketni o'rnating), Companion'ni helper qayta ishga tushirishi. Paketda MeshAgent yo'q (alohida o'rnatiladi, 4-bo'lim). Paket Electron GUI'ni haqiqiy ish stolida ishga tushirib sinalmagan (Companion oynasi, `chrome-sandbox` setuid, x64 o'rnatish: runbook 37–43). Panelda bular `unsupported` yoki `soft` ko'rinadi. Haqiqiy Ubuntu/Fedora'da dastur va OS cheklovlari sinalmagan ([runbook](../poc/results/linux-helper-manual.md), 26–36).
