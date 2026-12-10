@@ -242,7 +242,7 @@ func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool
 // applyBrowserWhilePending AppLocker natijasi kutilayotganda brauzer siyosatini kutmay qo'llaydi (MDM chaqiruvlari
 // daqiqalarga cho'zilishi mumkin): yangi siyosatda darhol, keyin drift oralig'ida. nextApply surilmaydi, receipt ketmaydi.
 func (a *PolicyAgent) applyBrowserWhilePending(now time.Duration) {
-	if a.appliedHash == a.current.Hash && now < a.pendingBrowserAt {
+	if now < a.pendingBrowserAt { // xato bo'lsa ham drift oralig'idan tez-tez urinilmaydi
 		return
 	}
 	a.pendingBrowserAt = now + PolicyDriftInterval
@@ -282,6 +282,9 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	}
 	if a.current == nil || a.current.Hash != p.Hash || a.current.Revision != p.Revision {
 		a.nextApply = now
+		if a.current == nil || a.current.Hash != p.Hash {
+			a.pendingBrowserAt = 0 // yangi siyosat kutilayotgan paytda ham darhol qo'llanadi
+		}
 		if p.DroppedApps > 0 {
 			a.d.Log("ruxsat etilgan dasturlardan %d tasi yaroqsiz va tashlandi", p.DroppedApps)
 		}

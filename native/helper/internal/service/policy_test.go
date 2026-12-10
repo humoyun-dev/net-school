@@ -43,6 +43,7 @@ type policyWorld struct {
 	osCalls   []string // OS chaqirilgan sessiya SID'lari ("" — sessiya yo'q)
 	osRepair  []string
 	suspended []bool // har OS chaqiruvidagi istisno belgisi
+	applyErr  error  // brauzer siyosatini qo'llash xatosi
 }
 
 func (w *policyWorld) agent() *PolicyAgent {
@@ -61,7 +62,7 @@ func (w *policyWorld) agent() *PolicyAgent {
 			w.applies++
 			c := w.changed
 			w.changed = nil
-			return c, nil
+			return c, w.applyErr
 		},
 		Unmanaged: func(uint32) ([]string, error) { return w.unmanaged, nil },
 		OS: func(r hub.OSRules, s Session, hasSession, _, suspended bool) (map[string]hub.RuleResult, []string, bool, bool) {
@@ -609,5 +610,26 @@ func TestAppBlockPendingSendsNoReceiptAndRechecksSoon(t *testing.T) {
 	step(3 * time.Second)
 	if len(w.receipts) != 1 || w.receipts[0].Rules["os.blockAppInstall"].State != hub.RuleApplied {
 		t.Fatalf("receipts = %+v", w.receipts)
+	}
+}
+
+// AppLocker kutilayotganda brauzer siyosati yiqilsa har Step'da qayta urinilmaydi (drift oralig'igacha), yangi siyosat
+// esa darhol qo'llanadi.
+func TestPendingBrowserFailureIsNotRetriedEveryStep(t *testing.T) {
+	apps := &resultApps{result: hub.RuleResult{State: hub.RulePending}}
+	w := &policyWorld{raw: appBlockPolicy("", 0), applyErr: errors.New("registry yopiq")}
+	a := w.agent()
+	worker := NewWorker()
+	engine := osrules.NewEngine(osrules.Deps{AppBlock: apps})
+	a.d.OSPending = engine.Pending
+	a.d.OS = osPort(engine, func(uint32) (hub.ConsoleUser, error) { return hub.ConsoleUser{SID: sidA}, nil },
+		worker, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	for i := range 6 {
+		a.Step(context.Background(), time.Duration(i)*time.Second, Session{ID: 1, UserSID: sidA}, true, true)
+		worker.settle()
+	}
+	if w.applies != 1 || len(w.receipts) != 0 {
+		t.Fatalf("applies=%d receipts=%d", w.applies, len(w.receipts))
 	}
 }

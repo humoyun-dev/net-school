@@ -250,3 +250,32 @@ func TestAsyncPendingDeadline(t *testing.T) {
 		t.Fatalf("yangi davr: %+v", got)
 	}
 }
+
+// Kutish davri yangi so'rov (ro'yxat o'zgarishi, Suspend/Restore) bilan yangidan boshlanadi: eski davr yangi pending'ni
+// darhol `failed` qilmaydi.
+func TestAsyncPendingWindowResetsOnNewRequest(t *testing.T) {
+	w := newWorld(t)
+	a := newAsync(t, w, w.sys)
+	a.Apply(nil) // pending, davr boshlandi
+	waitIdle(t, a)
+	w.now = w.now.Add(pendingDeadline + time.Minute)
+	if got, _ := a.Apply(telegram); got != pending {
+		t.Fatalf("ro'yxat o'zgargach: %+v", got)
+	}
+	waitIdle(t, a)
+	a.Apply(telegram) // natijani oladi
+	if err := a.Suspend(); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, a)
+	a.Apply(nil) // Suspend'dan keyin birinchi pending
+	waitIdle(t, a)
+	w.now = w.now.Add(pendingDeadline + time.Minute)
+	if err := a.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, a)
+	if got, _ := a.Apply(nil); got != pending {
+		t.Fatalf("Restore'dan keyin: %+v", got)
+	}
+}

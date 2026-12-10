@@ -49,7 +49,7 @@ func (a *Async) Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool) {
 	defer a.mu.Unlock()
 	// Ro'yxat o'zgargach eski natija rost emas: yangisi tekshirilguncha `applied` berilmaydi.
 	if !slices.Equal(a.allowed, allowed) {
-		a.allowed, a.result, a.changed = slices.Clone(allowed), nil, false
+		a.allowed, a.result, a.changed, a.pendingSince = slices.Clone(allowed), nil, false, time.Time{}
 	}
 	a.request(opApply)
 	if a.result == nil {
@@ -86,7 +86,7 @@ func (a *Async) requestErr(o op) error {
 // `applied` endi rost emas.
 func (a *Async) request(o op) {
 	if a.want != o {
-		a.want, a.result, a.changed, a.err = o, nil, false, nil
+		a.want, a.result, a.changed, a.err, a.pendingSince = o, nil, false, nil, time.Time{}
 	}
 	if a.running {
 		a.again = true
