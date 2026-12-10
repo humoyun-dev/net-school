@@ -12,7 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Collections natijasi bitta AppLockerPolicy'ga yig'ilib Test-AppLockerPolicy bilan tekshiriladi (sxemasi ham).
+// Collections natijasi bitta AppLockerPolicy'ga yig'ilib Test-AppLockerPolicy bilan tekshiriladi (sxemasi ham):
+// Everyone, SYSTEM va Administrators uchun.
 // MDM yozish/olib tashlash bu yerda sinalmaydi: SYSTEM kerak, Server runner isbot emas — u laptop sinovida. Cmdlet
 // bo'lmasa test yiqiladi (o'tkazib yuborish CI'da qamrovsiz yashil bo'lardi).
 func TestCollectionsDenyTempAllowProgramFiles(t *testing.T) {
@@ -54,24 +55,33 @@ func TestCollectionsDenyTempAllowProgramFiles(t *testing.T) {
 
 	cmd := exec.Command(filepath.Join(system, `WindowsPowerShell\v1.0\powershell.exe`), "-NoProfile", "-NonInteractive",
 		"-Command", `$ErrorActionPreference = 'Stop'
-Test-AppLockerPolicy -XmlPolicy $env:NS_POLICY -Path $env:NS_TEMP, $env:NS_PF -User Everyone |
-  ForEach-Object { '{0}|{1}' -f $_.FilePath, $_.PolicyDecision }`)
+foreach ($u in 'Everyone', 'S-1-5-18', 'S-1-5-32-544') {
+  Test-AppLockerPolicy -XmlPolicy $env:NS_POLICY -Path $env:NS_TEMP, $env:NS_PF -User $u |
+    ForEach-Object { '{0}|{1}|{2}' -f $u, $_.FilePath, $_.PolicyDecision }
+}`)
 	cmd.Env = append(os.Environ(), "NS_POLICY="+policy, "NS_TEMP="+tempExe, "NS_PF="+pfExe)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("Test-AppLockerPolicy: %v\n%s", err, out)
 	}
 	// Fayl nomi bo'yicha: cmdlet %TEMP%ning 8.3 qisqa yo'lini (RUNNER~1) to'liq yo'lga yoyishi mumkin.
-	decisions := map[string]string{}
+	decisions := map[string]string{} // "user|fayl" → qaror
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if path, decision, ok := strings.Cut(strings.TrimSpace(line), "|"); ok {
-			decisions[strings.ToLower(filepath.Base(path))] = decision
+		if parts := strings.SplitN(strings.TrimSpace(line), "|", 3); len(parts) == 3 {
+			decisions[parts[0]+"|"+strings.ToLower(filepath.Base(parts[1]))] = parts[2]
 		}
 	}
-	if d := decisions[strings.ToLower(filepath.Base(tempExe))]; d != "Denied" && d != "DeniedByDefault" {
-		t.Fatalf("%s: %q (Everyone uchun rad bo'lishi kerak)\n%s", tempExe, d, out)
+	temp, pfName := strings.ToLower(filepath.Base(tempExe)), strings.ToLower(filepath.Base(pfExe))
+	// Administratorlar ham (2026-12-10 egasi qarori): %TEMP%dagi exe ularga ham rad.
+	for _, user := range []string{"Everyone", "S-1-5-32-544"} {
+		if d := decisions[user+"|"+temp]; d != "Denied" && d != "DeniedByDefault" {
+			t.Fatalf("%s: %q (%s uchun rad bo'lishi kerak)\n%s", tempExe, d, user, out)
+		}
 	}
-	if d := decisions[strings.ToLower(filepath.Base(pfExe))]; d != "Allowed" {
+	if d := decisions["S-1-5-18|"+temp]; d != "Allowed" {
+		t.Fatalf("%s: %q (SYSTEM uchun ruxsat bo'lishi kerak)\n%s", tempExe, d, out)
+	}
+	if d := decisions["Everyone|"+pfName]; d != "Allowed" {
 		t.Fatalf("%s: %q (ruxsat bo'lishi kerak)\n%s", pfExe, d, out)
 	}
 }

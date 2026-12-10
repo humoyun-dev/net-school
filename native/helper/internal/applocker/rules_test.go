@@ -66,6 +66,9 @@ func TestCollections(t *testing.T) {
 	got := Collections(appx)
 
 	types := map[string]string{"EXE": "Exe", "MSI": "Msi", "Script": "Script", "StoreApps": "Appx"}
+	// Hammasiga ruxsat faqat SYSTEM'ga (eski administratorlar qoidasining GUID'i bilan); administratorlar ham bloklanadi.
+	system := map[string]string{"EXE": "8803b77d-7f65-4ab8-a10f-b12d2ea3ca47", "Script": "22ba3cca-0115-4ac2-b352-89a11b33e70b",
+		"MSI": "1c194f62-3c83-4044-a76c-7e7f95956262", "StoreApps": "26a8607d-ed9e-4a56-bf57-d2f4c8d75aa1"}
 	if !slices.Equal(slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(types))) {
 		t.Fatalf("kolleksiyalar: %v", slices.Sorted(maps.Keys(got)))
 	}
@@ -82,11 +85,28 @@ func TestCollections(t *testing.T) {
 		if !strings.HasPrefix(got[id], body) || !strings.HasSuffix(got[id], "</RuleCollection>") {
 			t.Fatalf("%s rules.xml'dagidek emas:\n%s", id, got[id])
 		}
+		var allowAll []string
 		for _, r := range c.Rules {
 			if ids[r.ID] {
 				t.Fatalf("takror qoida Id: %s", r.ID)
 			}
 			ids[r.ID] = true
+			if r.SID == "S-1-5-32-544" {
+				t.Fatalf("%s: administratorlar qoidasi qolgan: %s", id, r.ID)
+			}
+			for _, p := range r.Paths {
+				if p.Path == "*" {
+					allowAll = append(allowAll, r.ID+"|"+r.SID)
+				}
+			}
+			for _, p := range r.Publishers {
+				if p.Publisher == "*" && p.Product == "*" {
+					allowAll = append(allowAll, r.ID+"|"+r.SID)
+				}
+			}
+		}
+		if want := []string{system[id] + "|S-1-5-18"}; !slices.Equal(allowAll, want) {
+			t.Fatalf("%s: hammasiga ruxsat qoidalari %v, want %v", id, allowAll, want)
 		}
 	}
 	for _, exception := range []string{`%WINDIR%\Temp\*`, `%SYSTEM32%\com\dmp\*`, `%SYSTEM32%\FxsTmp\*`,

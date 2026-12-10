@@ -1,7 +1,8 @@
 // Package applocker `os.blockAppInstall` qoidasini MDM bridge WMI (`root\cimv2\mdm\dmmap`, AppLocker CSP) orqali
 // qo'llaydi: standart foydalanuvchi faqat `%WINDIR%` va `%ProgramFiles%`dagi dastur, skript va MSI'ni hamda oldindan
-// o'rnatilgan paketli ilovalarni ishga tushiradi, administratorlar — hammasini. Bitta usul Pro va Home'da (spike:
-// Home'da AppLocker cmdlet'lari yo'q). Toza mantiq; Windows ishi System porti orqali (system_windows.go).
+// o'rnatilgan paketli ilovalarni ishga tushiradi, administratorlar ham (2026-12-10 dan), hammasini faqat SYSTEM.
+// Bitta usul Pro va Home'da (spike: Home'da AppLocker cmdlet'lari yo'q). Toza mantiq; Windows ishi System porti
+// orqali (system_windows.go).
 package applocker
 
 import (
