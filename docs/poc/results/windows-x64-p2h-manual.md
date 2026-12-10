@@ -36,9 +36,9 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` va `os.lockWallpaper` — `failed/user_is_admin`; `os.blockAppInstall` — `applied` (2026-12-10 dan taqiq adminga ham amal qiladi) | pending | pending |
+| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` va `os.lockWallpaper` — `failed/user_is_admin`; `os.blockAppInstall` — `applied` (2026-12-10 dan taqiq adminga ham amal qiladi) | **o'tdi** — admin `obkel` konsolda receipt `os.blockAppInstall: applied` (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
 | B2 | Admin hisobining registry'siga oboi qulfi yozilmagan (`HKCU\...\Policies`) | yozilmagan | pending | pending |
-| B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | pending | pending |
+| B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | **o'tdi (exe)** — UAC "Да" bilan ochilgan installerlar (`ChromeSetup`, `SteamSetup` va b.) va `ns-test.exe` bloklandi (egasi xabari); `.msi`/`.cmd` alohida xabar qilinmagan (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
 | B4 | Bir mashinada admin keyin standart hisob (qayta kirish) | standartda qulf o'z hive'ida, admin hive'i toza | pending | pending |
 
 ## C. Hisoblarni standartga o'tkazish (demote / restore)
@@ -111,15 +111,15 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 ## H. Ruxsat etilgan dasturlar (`os.allowedApps`)
 
-Taqiq yoqilgan, standart o'quvchi va admin hisobida. Telegram Desktop `%APPDATA%` ga o'rnatiladi (taqiq paytida paneldagi vaqtincha olib turish bilan o'rnating). Nashriyot satri: `Get-AppLockerFileInformation -Path "$env:APPDATA\Telegram Desktop\Telegram.exe"` natijasida birinchi `\` gacha qism (publisher, `O=...` bilan boshlanadi), keyingisi — mahsulot (product).
+Taqiq yoqilgan, standart o'quvchi va admin hisobida. Telegram Desktop `%APPDATA%` ga o'rnatiladi (taqiq paytida paneldagi vaqtincha olib turish bilan o'rnating). Telegram uchun tasdiqlangan qiymatlar (PC'da `Get-AppLockerFileInformation`, 2026-12-10): publisher `O=TELEGRAM FZ-LLC, L=DUBAI, S=DUBAI, C=AE`, product `TELEGRAM DESKTOP` (installer'da BinaryName bo'sh — qoida `BinaryName="*"` bilan mos keladi). Nashriyot satri: `Get-AppLockerFileInformation -Path "$env:APPDATA\Telegram Desktop\Telegram.exe"` natijasida birinchi `\` gacha qism (publisher, `O=...` bilan boshlanadi), keyingisi — mahsulot (product).
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| H1 | Panel "OS cheklovlari"da Telegram'ni (nom, publisher, product) ruxsat ro'yxatiga qo'shib saqlash | `os.blockAppInstall` `applied` bo'lib qoladi; natija tekshirilguncha receipt kelmaydi, `failed/applocker_unavailable` ko'rinmaydi (A12 kabi o'lchang: saqlashdan `applied`gacha soniya); receipt'da `repaired` yo'q (ro'yxat o'zgarishi drift emas) | pending | pending |
+| H1 | Panel "OS cheklovlari"da Telegram'ni (nom, publisher, product) ruxsat ro'yxatiga qo'shib saqlash | `os.blockAppInstall` `applied` bo'lib qoladi; natija tekshirilguncha receipt kelmaydi, `failed/applocker_unavailable` ko'rinmaydi (A12 kabi o'lchang: saqlashdan `applied`gacha soniya); receipt'da `repaired` yo'q (ro'yxat o'zgarishi drift emas) | **o'tdi** — sayt baseline v4 (Telegram) saqlandi, receipt `applied` (vaqtincha olib turish bekor qilingach 6 s) (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
 | H1a | H1 paytida brauzer siyosati (masalan yangi bloklangan sayt) AppLocker natijasini kutmay qo'llanadi; ~5 daqiqadan uzoq kutilsa panelda `failed/applocker_unavailable` (qabul qilingan: shu oynadagi oboi `repaired` hisobotga tushmaydi) | ha | pending | pending |
 | H2 | Standart o'quvchi: `Telegram.exe` ni ishga tushirish | ishlaydi (Exe qoidasi imzo bo'yicha) | pending | pending |
-| H3 | Admin hisob: `Telegram.exe` | ishlaydi | pending | pending |
-| H4 | Ro'yxatda yo'q dastur (masalan boshqa `%APPDATA%` ga o'rnatiladigan dastur yoki `Downloads`dagi installer) | bloklanadi; jurnalda 8004 | pending | pending |
+| H3 | Admin hisob: `Telegram.exe` | ishlaydi | **o'tdi** — admin `obkel` hisobida Telegram ochildi (egasi xabari) (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
+| H4 | Ro'yxatda yo'q dastur (masalan boshqa `%APPDATA%` ga o'rnatiladigan dastur yoki `Downloads`dagi installer) | bloklanadi; jurnalda 8004 | **o'tdi** — boshqa installerlar bloklandi (egasi xabari) (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
 | H5 | Telegram'ni ro'yxatdan olib tashlab saqlash | `Telegram.exe` yana bloklanadi (receipt yana `applied`, `repaired` yo'q) | pending | pending |
 | H6 | `Get-AppLockerPolicy -Effective -Xml` da Exe va Msi kolleksiyalarida `NetSchool allow: ...` qoidalari bor, Script va StoreApps'da yo'q | ha | pending | pending |
 
