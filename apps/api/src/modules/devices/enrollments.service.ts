@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  ChromeosToken,
   ClaimRequest,
+  CreateChromeosTokenRequest,
   CreateEnrollmentBatchRequest,
   CreateEnrollmentRequest,
   Enrollment,
@@ -14,7 +16,7 @@ import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { deviceCapabilities, devices, enrollments, rooms, sites } from '../../db/schema.ts';
+import { chromeosEnrollmentTokens, deviceCapabilities, devices, enrollments, rooms, sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import type { LoginThrottle } from '../identity/login-throttle.ts';
 import { keyFingerprint, parseDevicePublicKey, verifyClaimProof } from './device-keys.ts';
@@ -24,7 +26,10 @@ const DEFAULT_TTL_MINUTES = 60;
 // Xonani aylanib chiqish vaqt oladi: batch tokenlari bir sutka yashaydi.
 const BATCH_TTL_MINUTES = 1440;
 
+const DAY_MS = 86_400_000;
+
 type EnrollmentRow = typeof enrollments.$inferSelect;
+type ChromeosTokenRow = typeof chromeosEnrollmentTokens.$inferSelect;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest();
 
@@ -83,6 +88,81 @@ export class EnrollmentsService {
         ctx.correlationId,
       );
       return { enrollments: made };
+    });
+  }
+
+  // P3b: ko'p martalik ChromeOS tokeni — site'ga bog'liq, muddatli, bekor qilinadi; faqat `device.enroll`.
+  async createChromeosToken(ctx: RequestContext, input: CreateChromeosTokenRequest) {
+    const site = await this.#target(ctx, input);
+    const token = `nsc_${randomBytes(32).toString('base64url')}`;
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(chromeosEnrollmentTokens)
+        .values({
+          organizationId: site.organizationId,
+          siteId: site.id,
+          roomId: input.roomId ?? null,
+          tokenHash: hashToken(token),
+          createdBy: this.access.actor(ctx).userId,
+          createdAt: new Date(this.now()),
+          expiresAt: new Date(this.now() + input.expiresInDays * DAY_MS),
+        })
+        .returning();
+      if (!row) throw new Error('chromeos token insert failed');
+      await this.#chromeosAudit(tx, ctx, 'chromeos_token.create', row, {
+        roomId: row.roomId,
+        expiresAt: row.expiresAt.toISOString(),
+      });
+      return { ...this.#chromeosView(row), token };
+    });
+  }
+
+  async listChromeosTokens(ctx: RequestContext, siteId: string): Promise<ChromeosToken[]> {
+    const site = await this.#site(ctx, siteId);
+    await this.access.require(
+      ctx,
+      'device.enroll',
+      { organizationId: site.organizationId, siteId: site.id },
+      { targetType: 'site', targetId: site.id },
+    );
+    const rows = await this.db
+      .select()
+      .from(chromeosEnrollmentTokens)
+      .where(eq(chromeosEnrollmentTokens.siteId, site.id))
+      .orderBy(desc(chromeosEnrollmentTokens.createdAt))
+      .limit(500);
+    return rows.map((r) => this.#chromeosView(r));
+  }
+
+  async revokeChromeosToken(ctx: RequestContext, tokenId: string): Promise<void> {
+    const actor = this.access.actor(ctx);
+    const [row] = isUuid(tokenId)
+      ? await this.db
+          .select()
+          .from(chromeosEnrollmentTokens)
+          .where(
+            and(
+              eq(chromeosEnrollmentTokens.id, tokenId),
+              eq(chromeosEnrollmentTokens.organizationId, actor.organizationId),
+            ),
+          )
+      : [];
+    if (!row) return this.access.deny(ctx, 'device.enroll', { targetType: 'enrollment', targetId: tokenId });
+    await this.access.require(
+      ctx,
+      'device.enroll',
+      { organizationId: row.organizationId, siteId: row.siteId },
+      { targetType: 'enrollment', targetId: row.id },
+    );
+    await this.db.transaction(async (tx) => {
+      // Qurilmalar o'chirilmaydi: bekor qilish faqat yangi claim'larni to'xtatadi.
+      const [revoked] = await tx
+        .update(chromeosEnrollmentTokens)
+        .set({ revokedAt: new Date(this.now()) })
+        .where(and(eq(chromeosEnrollmentTokens.id, row.id), isNull(chromeosEnrollmentTokens.revokedAt)))
+        .returning();
+      if (!revoked) throw new ApiError('conflict', 'Enrollment is not pending', 'enrollment_not_pending');
+      await this.#chromeosAudit(tx, ctx, 'chromeos_token.revoke', revoked);
     });
   }
 
@@ -187,7 +267,7 @@ export class EnrollmentsService {
     const key = parseDevicePublicKey(input.publicKey);
     // Proof tokenni sarflashdan oldin tekshiriladi: noto'g'ri proof tokenni yoqmaydi.
     if (!key || !verifyClaimProof(key, input.token, input.publicKey, input.proof)) {
-      return this.#claimFailed(tokenHash, 'invalid_proof', correlationId);
+      return this.#claimFailed(tokenHash, 'invalid_proof', correlationId, input.platform);
     }
     const der = Buffer.from(input.publicKey, 'base64url');
     // OS helper kaliti (ixtiyoriy): u ham tokenni sarflashdan oldin tekshiriladi.
@@ -208,6 +288,7 @@ export class EnrollmentsService {
     const now = new Date(this.now());
     try {
       const result = await this.db.transaction(async (tx) => {
+        if (input.platform === 'chromeos') return this.#claimChromeos(tx, input, tokenHash, der, now, correlationId);
         const [enrollment] = await tx
           .update(enrollments)
           .set({ claimedAt: now })
@@ -258,7 +339,7 @@ export class EnrollmentsService {
         );
         return { deviceId: device.id, siteId: device.siteId, heartbeatIntervalSeconds: HEARTBEAT_INTERVAL_MS / 1000 };
       });
-      return result ?? this.#claimFailed(tokenHash, 'invalid_token', correlationId);
+      return result ?? this.#claimFailed(tokenHash, 'invalid_token', correlationId, input.platform);
     } catch (err) {
       // Kalit allaqachon boshqa qurilmada: tranzaksiya qaytdi, token sarflanmadi.
       if (isUniqueViolation(err)) throw new ApiError('conflict', 'Device key is already enrolled');
@@ -266,16 +347,91 @@ export class EnrollmentsService {
     }
   }
 
+  // ChromeOS claim: token ko'p martalik (sarflanmaydi). Shu site'da shu machineId'li faol qurilma bo'lsa yangi qurilma
+  // yaratilmaydi — kaliti almashtiriladi va monoton hisoblagich nolga qaytadi (yangi kalit vaqtlari qabul qilinsin;
+  // eski kalit imzosi endi 401).
+  async #claimChromeos(tx: Db, input: ClaimRequest, tokenHash: Buffer, der: Buffer, now: Date, correlationId: string) {
+    const machineId = input.machineId;
+    if (machineId === undefined) throw new Error('chromeos claim without machineId');
+    const [token] = await tx
+      .select()
+      .from(chromeosEnrollmentTokens)
+      .where(
+        and(
+          eq(chromeosEnrollmentTokens.tokenHash, tokenHash),
+          isNull(chromeosEnrollmentTokens.revokedAt),
+          gt(chromeosEnrollmentTokens.expiresAt, now),
+        ),
+      );
+    if (!token) return null;
+    const [existing] = await tx
+      .select()
+      .from(devices)
+      .where(and(eq(devices.siteId, token.siteId), eq(devices.machineId, machineId), isNull(devices.retiredAt)));
+    let device: typeof devices.$inferSelect | undefined;
+    if (existing) {
+      [device] = await tx
+        .update(devices)
+        .set({ publicKey: der, keyFingerprint: keyFingerprint(der), hostname: input.hostname, lastSignedTs: null })
+        .where(eq(devices.id, existing.id))
+        .returning();
+    } else {
+      [device] = await tx
+        .insert(devices)
+        .values({
+          organizationId: token.organizationId,
+          siteId: token.siteId,
+          roomId: token.roomId,
+          hostname: input.hostname,
+          publicKey: der,
+          keyFingerprint: keyFingerprint(der),
+          machineId,
+          enrolledAt: now,
+        })
+        .returning();
+    }
+    if (!device) throw new Error('device write failed');
+    await tx
+      .insert(deviceCapabilities)
+      .values({
+        deviceId: device.id,
+        organizationId: device.organizationId,
+        report: input.capabilities,
+        reportedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: deviceCapabilities.deviceId,
+        set: { report: input.capabilities, reportedAt: now },
+      });
+    await this.audit.write(
+      tx,
+      {
+        organizationId: device.organizationId,
+        siteId: device.siteId,
+        actorUserId: null,
+        action: existing ? 'device.rekeyed' : 'device.claim',
+        targetType: 'device',
+        targetId: device.id,
+        result: 'succeeded',
+        details: { chromeosTokenId: token.id, hostname: device.hostname },
+      },
+      correlationId,
+    );
+    return { deviceId: device.id, siteId: device.siteId, heartbeatIntervalSeconds: HEARTBEAT_INTERVAL_MS / 1000 };
+  }
+
   // Companion xatosi — 401; helper kaliti yoki proof'i noto'g'ri bo'lsa — 400 (so'rov tuzilishi xato, token sarflanmaydi).
   async #claimFailed(
     tokenHash: Buffer,
     reason: 'invalid_token' | 'invalid_proof' | 'invalid_helper_key' | 'invalid_helper_proof',
     correlationId: string,
+    platform?: 'chromeos',
   ): Promise<never> {
+    const table = platform === 'chromeos' ? chromeosEnrollmentTokens : enrollments;
     const [known] = await this.db
-      .select({ organizationId: enrollments.organizationId, siteId: enrollments.siteId, id: enrollments.id })
-      .from(enrollments)
-      .where(eq(enrollments.tokenHash, tokenHash));
+      .select({ organizationId: table.organizationId, siteId: table.siteId, id: table.id })
+      .from(table)
+      .where(eq(table.tokenHash, tokenHash));
     await this.audit.write(
       this.db,
       {
@@ -311,6 +467,40 @@ export class EnrollmentsService {
       createdAt: row.createdAt.toISOString(),
       deviceId: row.deviceId,
     };
+  }
+
+  #chromeosView(row: ChromeosTokenRow): ChromeosToken {
+    return {
+      id: row.id,
+      siteId: row.siteId,
+      roomId: row.roomId,
+      status: row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= this.now() ? 'expired' : 'active',
+      expiresAt: row.expiresAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  #chromeosAudit(
+    tx: Db,
+    ctx: RequestContext,
+    action: string,
+    row: ChromeosTokenRow,
+    details?: Record<string, unknown>,
+  ) {
+    return this.audit.write(
+      tx,
+      {
+        organizationId: row.organizationId,
+        siteId: row.siteId,
+        actorUserId: this.access.actor(ctx).userId,
+        action,
+        targetType: 'enrollment',
+        targetId: row.id,
+        result: 'succeeded',
+        details,
+      },
+      ctx.correlationId,
+    );
   }
 
   async #site(ctx: RequestContext, siteId: string) {

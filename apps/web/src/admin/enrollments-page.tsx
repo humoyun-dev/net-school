@@ -1,5 +1,8 @@
 import {
+  type CreateChromeosTokenResponse,
   type CreateEnrollmentResponse,
+  chromeosTokenSchema,
+  createChromeosTokenResponseSchema,
   createEnrollmentBatchResponseSchema,
   deviceSchema,
   enrollmentSchema,
@@ -20,11 +23,13 @@ import { enrollmentsCsv } from './csv.ts';
 import { CopyButton, SecretOnce } from './secret-once.tsx';
 
 const enrollmentsSchema = z.object({ enrollments: z.array(enrollmentSchema) });
+const chromeosTokensSchema = z.object({ tokens: z.array(chromeosTokenSchema) });
 const roomsSchema = z.object({ rooms: z.array(roomSchema) });
 const devicesSchema = z.object({ devices: z.array(deviceSchema) });
 type Room = z.infer<typeof roomSchema>;
 
 const STATUS_TONE = { pending: 'info', claimed: 'success', expired: 'neutral', revoked: 'danger' } as const;
+const CHROMEOS_TONE = { active: 'success', expired: 'neutral', revoked: 'danger' } as const;
 
 export function EnrollmentsPage() {
   return (
@@ -43,15 +48,19 @@ function EnrollmentsPanel() {
   const site = sites?.find((s) => s.id === params.get('site')) ?? sites?.[0];
   const [issuing, setIssuing] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [issuingChromeos, setIssuingChromeos] = useState(false);
+  const [revokingChromeos, setRevokingChromeos] = useState<string | null>(null);
+  const [issuedChromeos, setIssuedChromeos] = useState<CreateChromeosTokenResponse | null>(null);
   // Tokenlar faqat shu holatda: dialog yopilgach yo'qoladi.
   const [issued, setIssued] = useState<CreateEnrollmentResponse[] | null>(null);
   const data = useLoad(site ? `enrollments:${site.id}` : null, async (signal) => {
-    const [{ enrollments }, { rooms }, { devices }] = await Promise.all([
+    const [{ enrollments }, { rooms }, { devices }, { tokens: chromeosTokens }] = await Promise.all([
       api.get(`/api/v1/sites/${site?.id}/enrollments`, enrollmentsSchema, signal),
       api.get(`/api/v1/sites/${site?.id}/rooms`, roomsSchema, signal),
       api.get(`/api/v1/sites/${site?.id}/devices`, devicesSchema, signal),
+      api.get(`/api/v1/sites/${site?.id}/enrollments/chromeos`, chromeosTokensSchema, signal),
     ]);
-    return { enrollments, rooms, devices };
+    return { enrollments, rooms, devices, chromeosTokens };
   });
   const roomName = (id: string | null) => data.data?.rooms.find((r) => r.id === id)?.name ?? t('devices.noRoom');
   const at = (iso: string) => new Date(iso).toLocaleString(locale);
@@ -81,6 +90,9 @@ function EnrollmentsPanel() {
             </option>
           ))}
         </Select>
+        <Button variant="secondary" disabled={!data.data} onClick={() => setIssuingChromeos(true)}>
+          {t('chromeos.add')}
+        </Button>
         <Button disabled={!data.data} onClick={() => setIssuing(true)}>
           {t('tokens.add')}
         </Button>
@@ -109,6 +121,30 @@ function EnrollmentsPanel() {
             ))}
           </ul>
         )}
+        {data.data && (
+          <>
+            <h2 className="mt-2 text-[13px] font-medium">{t('chromeos.title')}</h2>
+            {data.data.chromeosTokens.length === 0 && <Notice>{t('chromeos.empty')}</Notice>}
+            {data.data.chromeosTokens.length > 0 && (
+              <ul className="group-box">
+                {data.data.chromeosTokens.map((k) => (
+                  <li key={k.id} className="group-row flex-wrap text-[12px]">
+                    <span className="w-28 truncate text-[13px] font-medium">{roomName(k.roomId)}</span>
+                    <Badge tone={CHROMEOS_TONE[k.status]}>{t(`chromeos.status.${k.status}`)}</Badge>
+                    <span className="flex-1 text-muted-foreground">
+                      {t('tokens.created')}: {at(k.createdAt)} · {t('tokens.expires')}: {at(k.expiresAt)}
+                    </span>
+                    {k.status === 'active' && (
+                      <Button variant="ghost" size="sm" onClick={() => setRevokingChromeos(k.id)}>
+                        {t('chromeos.revoke')}
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
       </div>
 
       {issuing && site && (
@@ -133,6 +169,42 @@ function EnrollmentsPanel() {
           }}
           onClose={() => setRevoking(null)}
         />
+      )}
+      {issuingChromeos && site && (
+        <IssueChromeosDialog
+          siteId={site.id}
+          rooms={data.data?.rooms ?? []}
+          onIssued={(token) => {
+            setIssuedChromeos(token);
+            data.reload();
+          }}
+          onClose={() => setIssuingChromeos(false)}
+        />
+      )}
+      {revokingChromeos && (
+        <FormDialog
+          title={t('chromeos.revoke')}
+          description={t('chromeos.revoke.confirm')}
+          submitLabel={t('common.confirm')}
+          destructive
+          onSubmit={async () => {
+            await api.send('POST', `/api/v1/enrollments/chromeos/${revokingChromeos}/revoke`, {}, null);
+            data.reload();
+          }}
+          onClose={() => setRevokingChromeos(null)}
+        />
+      )}
+      {issuedChromeos && (
+        <SecretOnce title={t('chromeos.issued')} onClose={() => setIssuedChromeos(null)}>
+          <p className="text-[12px] text-muted-foreground">{t('chromeos.hint')}</p>
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate text-[12px] select-all">{issuedChromeos.token}</code>
+            <CopyButton text={issuedChromeos.token} />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {t('tokens.expires')}: {at(issuedChromeos.expiresAt)}
+          </p>
+        </SecretOnce>
       )}
       {issued && (
         <IssuedTokens
@@ -194,6 +266,51 @@ function IssueDialog(props: {
             </option>
           ))}
         </Select>
+      </Field>
+    </FormDialog>
+  );
+}
+
+function IssueChromeosDialog(props: {
+  siteId: string;
+  rooms: Room[];
+  onIssued: (token: CreateChromeosTokenResponse) => void;
+  onClose: () => void;
+}) {
+  const api = useApi();
+  const { t } = useI18n();
+  const [roomId, setRoomId] = useState('');
+  const [days, setDays] = useState('30');
+  const n = Number(days);
+  return (
+    <FormDialog
+      title={t('chromeos.add')}
+      submitLabel={t('common.add')}
+      disabled={!Number.isInteger(n) || n < 1 || n > 365}
+      onSubmit={async () => {
+        props.onIssued(
+          await api.send(
+            'POST',
+            '/api/v1/enrollments/chromeos',
+            { siteId: props.siteId, ...(roomId ? { roomId } : {}), expiresInDays: n },
+            createChromeosTokenResponseSchema,
+          ),
+        );
+      }}
+      onClose={props.onClose}
+    >
+      <Field label={t('devices.room')}>
+        <Select value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+          <option value="">{t('devices.noRoom')}</option>
+          {props.rooms.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t('chromeos.days')}>
+        <Input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
       </Field>
     </FormDialog>
   );

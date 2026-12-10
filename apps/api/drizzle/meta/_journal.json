@@ -218,6 +218,13 @@
       "when": 1796873099951,
       "tag": "0030_luxuriant_fallen_one",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796876151118,
+      "tag": "0031_lowly_paibok",
+      "breakpoints": true
     }
   ]
 }

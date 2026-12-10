@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import {
   claimRequestSchema,
+  createChromeosTokenRequestSchema,
   createEnrollmentBatchRequestSchema,
   createEnrollmentRequestSchema,
 } from '@netschool/contracts';
@@ -24,6 +25,23 @@ export class EnrollmentsController {
   @Header('Cache-Control', 'no-store')
   create(@Body() body: unknown, @Req() req: Request) {
     return this.enrollments.create(requestContext(req), parseBody(createEnrollmentRequestSchema, body));
+  }
+
+  @Post('enrollments/chromeos')
+  @Header('Cache-Control', 'no-store')
+  createChromeos(@Body() body: unknown, @Req() req: Request) {
+    return this.enrollments.createChromeosToken(requestContext(req), parseBody(createChromeosTokenRequestSchema, body));
+  }
+
+  @Post('enrollments/chromeos/:tokenId/revoke')
+  @HttpCode(204)
+  async revokeChromeos(@Param('tokenId') tokenId: string, @Req() req: Request): Promise<void> {
+    await this.enrollments.revokeChromeosToken(requestContext(req), tokenId);
+  }
+
+  @Get('sites/:siteId/enrollments/chromeos')
+  async listChromeos(@Param('siteId') siteId: string, @Req() req: Request) {
+    return { tokens: await this.enrollments.listChromeosTokens(requestContext(req), siteId) };
   }
 
   @Post('enrollments/claim')
