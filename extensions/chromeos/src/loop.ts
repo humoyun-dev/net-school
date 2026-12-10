@@ -86,6 +86,8 @@ async function beat(): Promise<boolean> {
       await rekey();
       return false;
     }
+    // Hub yetib bo'lmayapti: dars direktivasi noma'lum, kadrlar oqimi to'xtaydi (keyingi yaxshi heartbeat qayta boshlaydi).
+    stopThumbnails();
     await writeState({ status: { online: false, help: false } });
     return true;
   }
@@ -93,6 +95,9 @@ async function beat(): Promise<boolean> {
   syncThumbnails(device.hub, lesson?.thumbnails ?? null);
   await syncPolicy(device.hub, policy);
   // Blok matni va natijasi buyruq orqali: tarmoq xatosida buyruq keyingi heartbeat'da qayta yetkaziladi.
+  // Faqat dars paytida tortiladi: aks holda hub'ning dars tugagani haqidagi "kompyuter N daqiqadan keyin qayta
+  // yuklanadi" ogohlantirishi (lessons/lesson-restart.ts) qayta yuklanmaydigan Chromebook'ga ham yetib boradi.
+  // Keyingi vazifa: restart nishonlarini `power.reboot` capability bo'yicha filtrlash — shundan keyin bu shart olinadi.
   if (lesson) await pullCommands(device.hub).catch(() => undefined);
   await sendCapabilities(device.hub, device.deviceId).catch(() => undefined);
   await writeState({ status: { online: true, help: lesson?.helpRequest != null } });

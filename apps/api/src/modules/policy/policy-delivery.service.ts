@@ -24,7 +24,15 @@ import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { devices, lessonDevices, lessons, policyAssignments, policyReceipts, rooms } from '../../db/schema.ts';
+import {
+  deviceCapabilities,
+  devices,
+  lessonDevices,
+  lessons,
+  policyAssignments,
+  policyReceipts,
+  rooms,
+} from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { PolicyService } from './policy.service.ts';
 import { remainingSeconds, suspensionsOf } from './suspension.service.ts';
@@ -44,6 +52,25 @@ export const RECEIPT_STALE_MS = 15 * 60_000;
 type LayerStatus = 'applied' | 'partial' | 'failed' | 'pending';
 type ReceiptRow = typeof policyReceipts.$inferSelect;
 type Rules = Partial<Record<RuleKey, { state: 'applied' | 'failed' | 'unsupported'; code?: string }>>;
+
+// Qurilmada OS helper bo'lishi mumkin emas (ChromeOS kengaytmasi: brauzer/OS qoidalarini Google Admin boshqaradi):
+// capability hisobotida `os: chromeos` yoki `os.restrictions` `unsupported`. Hisobot yo'q — helper bor deb hisoblanadi.
+function helperless(report: unknown): boolean {
+  const r = report as { os?: string; capabilities?: Record<string, { state?: string }> } | undefined;
+  return r?.os === 'chromeos' || r?.capabilities?.['os.restrictions']?.state === 'unsupported';
+}
+
+// Helper kutiladigan qoidalarni helper'siz qurilmada Companion receipt'i hal qiladi (kengaytma ularni halol
+// `unsupported` deb yuboradi); `unsupported` qo'llangan hisoblanmaydi (receiptStatus), lekin `pending` ham emas.
+function expectedRules(
+  layer: 'baseline' | 'lesson',
+  doc: EffectiveBaseline | LessonDocument,
+  reporter: PolicyReporter,
+  noHelper: boolean,
+): RuleKey[] {
+  if (!noHelper || layer !== 'baseline') return activeRules(layer, doc, reporter);
+  return reporter === 'helper' ? [] : [...activeRules(layer, doc, 'companion'), ...activeRules(layer, doc, 'helper')];
+}
 
 const WORST: LayerStatus[] = ['failed', 'partial', 'pending', 'applied'];
 const worst = (list: LayerStatus[]): LayerStatus => WORST.find((s) => list.includes(s)) ?? 'applied';
@@ -195,6 +222,7 @@ export class PolicyDeliveryService {
     const receipts = await this.db.select().from(policyReceipts).where(inArray(policyReceipts.deviceId, ids));
     const lessonsOf = await this.#activeLessonsOf(ids);
     const suspended = await suspensionsOf(this.db, ids, this.now());
+    const noHelper = await this.#helperless(ids);
     const layers = new Map<string, Awaited<ReturnType<PolicyService['lessonLayerOf']>>>();
     for (const lessonId of new Set(lessonsOf.values())) {
       layers.set(lessonId, await this.policies.lessonLayerOf(actor.organizationId, target.siteId, lessonId));
@@ -206,9 +234,10 @@ export class PolicyDeliveryService {
           mine.find((r) => r.layer === layer && r.reporter === reporter) ?? null;
         const companion = pick('baseline', 'companion');
         const helper = pick('baseline', 'helper');
+        const none = noHelper.has(d.id);
         const baselineStatus = worst([
-          this.#layerStatus(baseline.document, 'baseline', 'companion', baseline.hash, companion, () => true),
-          this.#layerStatus(baseline.document, 'baseline', 'helper', baseline.hash, helper, () => true),
+          this.#layerStatus(baseline.document, 'baseline', 'companion', baseline.hash, companion, () => true, none),
+          this.#layerStatus(baseline.document, 'baseline', 'helper', baseline.hash, helper, () => true, none),
         ]);
         const lessonId = lessonsOf.get(d.id);
         const layer = lessonId ? layers.get(lessonId) : null;
@@ -217,15 +246,15 @@ export class PolicyDeliveryService {
           deviceId: d.id,
           baseline: {
             desired: baseline.revision,
-            companion: view(companion, baseline.document, 'baseline', 'companion'),
-            helper: view(helper, baseline.document, 'baseline', 'helper'),
+            companion: view(companion, baseline.document, 'baseline', 'companion', none),
+            helper: view(helper, baseline.document, 'baseline', 'helper', none),
             status: baselineStatus,
           },
           lesson:
             layer && lessonId
               ? {
                   desired: { lessonId, version: layer.version },
-                  companion: view(lessonReceipt, layer.document, 'lesson', 'companion'),
+                  companion: view(lessonReceipt, layer.document, 'lesson', 'companion', none),
                   status: this.#layerStatus(
                     layer.document,
                     'lesson',
@@ -262,13 +291,14 @@ export class PolicyDeliveryService {
             .from(policyReceipts)
             .where(and(inArray(policyReceipts.deviceId, deviceIds), eq(policyReceipts.layer, 'baseline')));
     const byKey = new Map(receipts.map((r) => [`${r.deviceId}/${r.reporter}`, r]));
+    const noHelper = await this.#helperless(deviceIds);
     return new Map(
       deviceIds.map((id) => {
         const counts = { applied: 0, failed: 0, unsupported: 0, pending: 0 };
         for (const reporter of ['companion', 'helper'] as const) {
           const receipt = byKey.get(`${id}/${reporter}`) ?? null;
           const confirmed = this.#confirms(receipt, baseline.hash, () => true) ? (receipt.rules as Rules) : null;
-          for (const rule of activeRules('baseline', baseline.document, reporter)) {
+          for (const rule of expectedRules('baseline', baseline.document, reporter, noHelper.has(id))) {
             counts[confirmed ? (confirmed[rule]?.state ?? 'failed') : 'pending'] += 1;
           }
         }
@@ -284,11 +314,21 @@ export class PolicyDeliveryService {
     desiredHash: string,
     receipt: ReceiptRow | null,
     matches: (applied: unknown) => boolean,
+    noHelper = false,
   ): LayerStatus {
-    const expected = activeRules(layer, doc, reporter);
+    const expected = expectedRules(layer, doc, reporter, noHelper);
     if (expected.length === 0) return 'applied';
     if (!this.#confirms(receipt, desiredHash, matches)) return 'pending';
     return receiptStatus(expected, receipt.rules as Rules);
+  }
+
+  async #helperless(deviceIds: string[]): Promise<Set<string>> {
+    if (deviceIds.length === 0) return new Set();
+    const rows = await this.db
+      .select({ deviceId: deviceCapabilities.deviceId, report: deviceCapabilities.report })
+      .from(deviceCapabilities)
+      .where(inArray(deviceCapabilities.deviceId, deviceIds));
+    return new Set(rows.filter((r) => helperless(r.report)).map((r) => r.deviceId));
   }
 
   // Receipt joriy versiyani tasdiqlaydi: xesh va qatlam mos, eskirmagan.
@@ -355,12 +395,13 @@ function view(
   doc: EffectiveBaseline | LessonDocument,
   layer: 'baseline' | 'lesson',
   reporter: PolicyReporter,
+  noHelper: boolean,
 ) {
   if (!row) return null;
   const rules = row.rules as Rules;
   return {
     applied: row.applied,
-    status: receiptStatus(activeRules(layer, doc, reporter), rules),
+    status: receiptStatus(expectedRules(layer, doc, reporter, noHelper), rules),
     rules,
     reportedAt: row.reportedAt.toISOString(),
   };

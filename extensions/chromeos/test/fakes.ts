@@ -1,4 +1,4 @@
-import type { DeviceCommand, DevicePolicy, HeartbeatLesson } from '@netschool/contracts';
+import { type DeviceCommand, type DevicePolicy, type HeartbeatLesson, policyReceiptSchema } from '@netschool/contracts';
 import { vi } from 'vitest';
 import {
   deviceSigningInput,
@@ -530,7 +530,8 @@ export function fakeHub() {
           hub.policyFetches++;
           return json(200, hub.policy);
         case 'PUT /api/v1/device/policy/receipt':
-          hub.policyReceipts.push(bodyOf(req));
+          // Haqiqiy schema bilan: contract o'zgarsa test yiqiladi.
+          hub.policyReceipts.push(policyReceiptSchema.parse(bodyOf(req)));
           return noContent();
         case 'GET /api/v1/device/commands': {
           // Natijasi (succeeded/failed) kelmagan buyruqlar qayta yetkaziladi.
