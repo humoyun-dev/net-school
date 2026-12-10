@@ -1,7 +1,7 @@
 // ChromeOS managed extension build: dist/ (unpacked; Google Admin orqali majburan o'rnatish uchun).
 // Imzolashni do'kon bajaradi — repoda va hub'da extension kaliti yo'q (CLAUDE.md).
 //
-// Faqat qabul testi: NETSCHOOL_TEST_BUILD='{"hubOrigin":"https://…","enrollmentToken":"nsc_…","machineId":"…"}'.
+// Faqat qabul testi: NETSCHOOL_TEST_BUILD='{"hubOrigin":"https://…","enrollmentToken":"nsk_…","machineId":"…"}'.
 // Bu qiymat bundle'ga yoziladi va managed storage hamda chrome.enterprise o'rniga ishlatiladi; natija alohida
 // dist-test/ga (yoki NETSCHOOL_CHROMEOS_OUT) chiqadi. Oddiy build'da `NETSCHOOL_TEST_BUILD` literal `null`.
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';

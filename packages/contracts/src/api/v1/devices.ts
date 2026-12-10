@@ -36,11 +36,13 @@ export const createEnrollmentBatchResponseSchema = z.object({
   enrollments: z.array(createEnrollmentResponseSchema),
 });
 
-// P3b: ko'p martalik ChromeOS tokeni (`nsc_`) — bir martalik Windows tokenidan (`nse_`) alohida.
+// P3b: ko'p martalik ChromeOS tokeni (`nsk_`) — bir martalik Windows tokenidan (`nse_`) alohida.
 export const createChromeosTokenRequestSchema = z.strictObject({
   siteId: z.uuid(),
   roomId: z.uuid().optional(),
   expiresInDays: z.int().min(1).max(365),
+  // Token bilan ro'yxatdan o'tgan faol qurilmalar chegarasi; yo'q bo'lsa — cheklanmagan.
+  maxDevices: z.int().min(1).max(5000).optional(),
 });
 export type CreateChromeosTokenRequest = z.infer<typeof createChromeosTokenRequestSchema>;
 
@@ -49,6 +51,7 @@ export const chromeosTokenSchema = z.object({
   siteId: z.uuid(),
   roomId: z.uuid().nullable(),
   status: z.enum(['active', 'expired', 'revoked']),
+  maxDevices: z.int().nullable(),
   expiresAt: timestamp,
   createdAt: timestamp,
 });
@@ -60,7 +63,7 @@ export type CreateChromeosTokenResponse = z.infer<typeof createChromeosTokenResp
 
 export const claimRequestSchema = z
   .strictObject({
-    token: z.string().regex(/^ns[ec]_[A-Za-z0-9_-]{43}$/),
+    token: z.string().regex(/^ns[ek]_[A-Za-z0-9_-]{43}$/),
     publicKey: base64url.max(128),
     proof: base64url.max(128),
     hostname: z
@@ -84,6 +87,10 @@ export const claimRequestSchema = z
   .refine((c) => (c.platform === 'chromeos') === (c.machineId !== undefined), {
     message: 'platform chromeos and machineId must be sent together',
     path: ['machineId'],
+  })
+  .refine((c) => c.platform === undefined || c.capabilities.os === 'chromeos', {
+    message: 'a ChromeOS claim reports os chromeos',
+    path: ['capabilities', 'os'],
   })
   .refine((c) => c.platform === undefined || c.helperPublicKey === undefined, {
     message: 'a ChromeOS claim has no helper key',

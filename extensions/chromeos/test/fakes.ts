@@ -10,7 +10,7 @@ import {
 // "service worker qayta tug'ildi" — `vi.resetModules()` + qayta import, saqlangan ma'lumot shu obyektlarda qoladi.
 
 export const ORIGIN = 'https://hub.school.example';
-export const TOKEN = `nsc_${'t'.repeat(43)}`;
+export const TOKEN = `nsk_${'t'.repeat(43)}`;
 export const CONFIG = { hubOrigin: ORIGIN, enrollmentToken: TOKEN };
 export const DEVICE_ID = '7d1f2a40-3c55-4b8e-9a61-0f2e8c4d5b6a';
 export const SITE_ID = '0b9a7c1e-2f43-4d6a-8e15-3c7b9d0f1a2e';
@@ -346,10 +346,11 @@ export function overlayCommand(
 const noContent = () => new Response(null, { status: 204 });
 
 // Soxta hub: claim kalitni yozadi, qolgan yo'llar faqat shu kalit imzosi va o'suvchi timestamp bilan (aks holda 401).
-// `key`ni boshqasiga almashtirish — shu machineId bilan boshqa profil claim qildi.
+// `key`ni boshqasiga almashtirish — shu machineId bilan boshqa profil claim qildi; `claimReject` — claim rad javobi.
 export function fakeHub() {
   const hub = {
     key: null as string | null,
+    claimReject: null as (() => Response) | null,
     lastTs: 0,
     down: false,
     lesson: null as HeartbeatLesson | null,
@@ -363,6 +364,7 @@ export function fakeHub() {
       if (hub.down) throw new TypeError('network');
       const { pathname } = new URL(req.url);
       if (pathname === '/api/v1/enrollments/claim') {
+        if (hub.claimReject) return hub.claimReject();
         hub.key = bodyOf(req).publicKey as string;
         return claimed();
       }

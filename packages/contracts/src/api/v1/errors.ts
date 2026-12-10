@@ -44,6 +44,10 @@ export const CONFLICT_REASONS = [
   'site_conflict',
   'campus_stale',
   'campus_revoked',
+  // ChromeOS claim: kalitning qurilmasi hisobdan chiqarilgan; qurilma hozir onlayn (re-key rad); token chegarasi to'lgan.
+  'device_retired',
+  'device_active',
+  'token_device_limit',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 

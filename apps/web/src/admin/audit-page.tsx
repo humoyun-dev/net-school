@@ -65,9 +65,10 @@ function AuditPanel() {
   const query = new URLSearchParams();
   if (siteId) query.set('siteId', siteId);
   if (actor) query.set('actorUserId', actor);
-  if (group) query.set('action', `${group}.*`);
-  // `*` URL'da ruxsatli belgi: o'qilishi oson qolsin.
-  const search = query.toString().replaceAll('%2A', '*');
+  // "Tokenlar" guruhiga ChromeOS tokenlari ham kiradi.
+  if (group) query.set('action', group === 'enrollment' ? 'enrollment.*,chromeos_token.*' : `${group}.*`);
+  // `*` va `,` URL'da ruxsatli belgi: o'qilishi oson qolsin.
+  const search = query.toString().replaceAll('%2A', '*').replaceAll('%2C', ',');
 
   return (
     <>

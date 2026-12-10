@@ -232,6 +232,8 @@ export const chromeosEnrollmentTokens = pgTable(
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    // Shu token yaratgan faol (retired emas) qurilmalar chegarasi; null — cheklanmagan. Re-key hisoblanmaydi.
+    maxDevices: integer('max_devices'),
   },
   (t) => [
     foreignKey({
@@ -278,6 +280,8 @@ export const devices = pgTable(
     retiredAt: timestamp('retired_at', { withTimezone: true }),
     // ChromeOS: boshqariladigan Chromebook'ning katalog qurilma id'si; shu site'da faol qurilmada bitta (kalit almashtirish uchun).
     machineId: text('machine_id'),
+    // ChromeOS: qurilmani yaratgan token (`max_devices` hisobi uchun); re-key o'zgartirmaydi.
+    chromeosTokenId: uuid('chromeos_token_id').references(() => chromeosEnrollmentTokens.id),
   },
   (t) => [
     foreignKey({
@@ -289,6 +293,7 @@ export const devices = pgTable(
     unique('devices_org_id').on(t.organizationId, t.id),
     unique('devices_site_id').on(t.siteId, t.id),
     index('devices_site_room').on(t.siteId, t.roomId),
+    index('devices_chromeos_token').on(t.chromeosTokenId),
     uniqueIndex('devices_site_machine_active')
       .on(t.siteId, t.machineId)
       .where(sql`${t.machineId} is not null and ${t.retiredAt} is null`),

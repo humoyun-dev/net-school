@@ -216,10 +216,12 @@ describe('audit filters', () => {
     expect((await events('action=room.*')).map((e) => e.action)).toEqual(['room.create']);
     expect(await events('action=roo.*')).toEqual([]);
     expect(await events(`actorUserId=${bossId}&action=room.*`)).toEqual([]);
+    // Bir nechta guruh vergul bilan (panelda "Tokenlar" — `enrollment.*,chromeos_token.*`).
+    expect((await events('action=room.*,site.*')).map((e) => e.action).sort()).toEqual(['room.create', 'site.update']);
   });
 
   test('rejects pattern characters', async () => {
-    for (const action of ['%', 'role_%', '*', 'role.*x']) {
+    for (const action of ['%', 'role_%', '*', 'role.*x', 'room.*,', ',room.*']) {
       expect((await call('GET', `/audit-events?action=${encodeURIComponent(action)}`, boss)).status).toBe(400);
     }
   });

@@ -78,3 +78,30 @@ test('device tile shows partial policy reason', () => {
   const badge = screen.getByText('Siyosat qisman');
   expect(badge.closest('[title]')?.getAttribute('title')).toBe('NetSchool boshqarmaydigan brauzer bor');
 });
+
+test('a Chromebook tile says ChromeOS and soft lock instead of the MeshAgent state', () => {
+  render(
+    <LocaleProvider initial="uz">
+      <DeviceTile
+        device={
+          {
+            id: '00000000-0000-4000-8000-000000000006',
+            hostname: 'cb-01',
+            companion: { presence: 'online' },
+            agent: 'unbound',
+            capabilities: { os: 'chromeos' },
+          } as never
+        }
+        frameUrl={null}
+        help={null}
+        result={null}
+        selected={false}
+        canCommand={false}
+        onToggle={() => {}}
+        onClearHelp={() => {}}
+      />
+    </LocaleProvider>,
+  );
+  expect(screen.getByText('ChromeOS · yumshoq blok')).toBeTruthy();
+  expect(screen.queryByText("Agent: bog'lanmagan")).toBeNull();
+});

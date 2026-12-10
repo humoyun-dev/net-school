@@ -111,7 +111,8 @@ export function DeviceTile(props: {
           <strong className="block truncate text-[13px] font-semibold text-stage-foreground">{device.hostname}</strong>
           <ul className="badges flex flex-wrap gap-x-2 text-[11px] text-stage-muted">
             <li className="sr-only">{t(`presence.${device.companion.presence}`)}</li>
-            <li>{t(`agent.${device.agent}`)}</li>
+            {/* Chromebook'da MeshAgent yo'q va blok faqat yumshoq (kengaytma) — o'qituvchi buni plitkadan biladi. */}
+            <li>{device.capabilities?.os === 'chromeos' ? t('tile.chromeos') : t(`agent.${device.agent}`)}</li>
             {props.policy && (
               <li
                 className={props.policy.status === 'pending' ? 'text-stage-muted' : 'text-warning'}

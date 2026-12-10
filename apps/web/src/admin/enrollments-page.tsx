@@ -281,18 +281,25 @@ function IssueChromeosDialog(props: {
   const { t } = useI18n();
   const [roomId, setRoomId] = useState('');
   const [days, setDays] = useState('30');
+  const [max, setMax] = useState('');
   const n = Number(days);
+  const m = Number(max);
   return (
     <FormDialog
       title={t('chromeos.add')}
       submitLabel={t('common.add')}
-      disabled={!Number.isInteger(n) || n < 1 || n > 365}
+      disabled={!Number.isInteger(n) || n < 1 || n > 365 || (max !== '' && (!Number.isInteger(m) || m < 1 || m > 5000))}
       onSubmit={async () => {
         props.onIssued(
           await api.send(
             'POST',
             '/api/v1/enrollments/chromeos',
-            { siteId: props.siteId, ...(roomId ? { roomId } : {}), expiresInDays: n },
+            {
+              siteId: props.siteId,
+              ...(roomId ? { roomId } : {}),
+              expiresInDays: n,
+              ...(max ? { maxDevices: m } : {}),
+            },
             createChromeosTokenResponseSchema,
           ),
         );
@@ -311,6 +318,9 @@ function IssueChromeosDialog(props: {
       </Field>
       <Field label={t('chromeos.days')}>
         <Input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
+      </Field>
+      <Field label={t('chromeos.maxDevices')}>
+        <Input type="number" min={1} max={5000} value={max} onChange={(e) => setMax(e.target.value)} />
       </Field>
     </FormDialog>
   );

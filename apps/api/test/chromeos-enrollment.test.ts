@@ -70,22 +70,22 @@ describe('ChromeOS enrollment tokens', () => {
     await seedUser(app.db.db, orgId, 'it1', [{ role: 'it_support', siteId }]);
     const it = await loginAs(app, 'it1');
     const created = await createToken({ siteId, expiresInDays: 365 }, it);
-    expect(created.token).toMatch(/^nsc_[A-Za-z0-9_-]{43}$/);
+    expect(created.token).toMatch(/^nsk_[A-Za-z0-9_-]{43}$/);
     expect(new Date(created.expiresAt).getTime()).toBe(now + 365 * 86_400_000);
     const list = await app.request('GET', `/api/v1/sites/${siteId}/enrollments/chromeos`, { cookie: it });
     expect(list.status).toBe(200);
     expect(list.json.tokens).toHaveLength(1);
-    expect(list.json.tokens[0]).toMatchObject({ id: created.id, status: 'active', roomId: null });
+    expect(list.json.tokens[0]).toMatchObject({ id: created.id, status: 'active', roomId: null, maxDevices: null });
     expect(JSON.stringify(list.json)).not.toContain(created.token);
     const [row] = await app.db.db.select().from(chromeosEnrollmentTokens);
     expect(Buffer.from(row?.tokenHash ?? []).equals(createHash('sha256').update(created.token).digest())).toBe(true);
     const audits = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'chromeos_token.create'));
     expect(audits).toHaveLength(1);
     expect(JSON.stringify(audits)).not.toContain(created.token);
-    // Muddat 1..365 kun.
-    for (const expiresInDays of [0, 366]) {
+    // Muddat 1..365 kun, qurilma chegarasi 1..5000.
+    for (const extra of [{ expiresInDays: 0 }, { expiresInDays: 366 }, { maxDevices: 0 }, { maxDevices: 5001 }]) {
       const bad = await app.request('POST', '/api/v1/enrollments/chromeos', {
-        body: { siteId, expiresInDays },
+        body: { siteId, expiresInDays: 30, ...extra },
         cookie: admin,
       });
       expect(bad.status).toBe(400);
@@ -107,12 +107,20 @@ describe('ChromeOS enrollment tokens', () => {
     expect(list.json.tokens[0].status).toBe('active');
   });
 
-  test('a second claim for the same machineId re-keys the device', async () => {
+  test('a second claim for the same machineId re-keys the device once it is no longer online', async () => {
     const { token } = await createToken();
     const oldKey = makeDeviceKey();
     const first = await claim(token, oldKey);
     expect((await heartbeat(oldKey, first.json.deviceId)).status).toBe(200);
     const newKey = makeDeviceKey();
+    // Qurilma onlayn (30 s oynasi): token va machineId'ni bilgan boshqa birov kalitni tortib ololmaydi.
+    now += 29_000;
+    const busy = await claim(token, newKey, { hostname: 'chromebook-1b' });
+    expect(busy.status).toBe(409);
+    expect(busy.json.error).toMatchObject({ code: 'conflict', reason: 'device_active' });
+    // O'sha kalitning qayta claim'i (javobi yo'qolgan) tortib olish emas.
+    expect((await claim(token, oldKey)).json.deviceId).toBe(first.json.deviceId);
+    now += 1_000;
     const second = await claim(token, newKey, { hostname: 'chromebook-1b' });
     expect(second.status).toBe(201);
     expect(second.json.deviceId).toBe(first.json.deviceId);
@@ -125,13 +133,50 @@ describe('ChromeOS enrollment tokens', () => {
     expect(JSON.stringify(rekeyed)).not.toContain(newKey.publicKey);
   });
 
-  test('a retired device is not re-keyed: the machineId enrolls a new device', async () => {
+  test('a retired device stays retired for its key; a new profile enrolls a new device', async () => {
     const { token } = await createToken();
-    const first = await claim(token);
+    const oldKey = makeDeviceKey();
+    const first = await claim(token, oldKey);
     await app.db.db.update(devices).set({ retiredAt: new Date(now) });
+    // O'sha profil (o'sha kalit) heartbeat'da 401 olib qayta claim qiladi: aniq, takrorlanmaydigan rad.
+    expect((await heartbeat(oldKey, first.json.deviceId)).status).toBe(401);
+    const again = await claim(token, oldKey);
+    expect(again.status).toBe(409);
+    expect(again.json.error).toMatchObject({ code: 'conflict', reason: 'device_retired' });
+    expect(await app.db.db.select().from(devices)).toHaveLength(1);
     const second = await claim(token);
     expect(second.status).toBe(201);
     expect(second.json.deviceId).not.toBe(first.json.deviceId);
+  });
+
+  test('maxDevices caps new devices of the token, re-keys and retired devices do not count', async () => {
+    const created = await createToken({ siteId, expiresInDays: 30, maxDevices: 2 });
+    expect(created).toMatchObject({ maxDevices: 2 });
+    const a = await claim(created.token, makeDeviceKey(), { machineId: 'dir-a' });
+    expect((await claim(created.token, makeDeviceKey(), { machineId: 'dir-b' })).status).toBe(201);
+    const full = await claim(created.token, makeDeviceKey(), { machineId: 'dir-c' });
+    expect(full.status).toBe(409);
+    expect(full.json.error).toMatchObject({ code: 'conflict', reason: 'token_device_limit' });
+    // Re-key yangi qurilma emas: chegarada ham o'tadi.
+    const rekeyed = await claim(created.token, makeDeviceKey(), { machineId: 'dir-a' });
+    expect(rekeyed.status).toBe(201);
+    expect(rekeyed.json.deviceId).toBe(a.json.deviceId);
+    // Hisobdan chiqarilgan qurilma joyni bo'shatadi.
+    await app.db.db
+      .update(devices)
+      .set({ retiredAt: new Date(now) })
+      .where(eq(devices.id, a.json.deviceId));
+    expect((await claim(created.token, makeDeviceKey(), { machineId: 'dir-c' })).status).toBe(201);
+    // Chegara faqat shu tokenga: boshqa (cheklanmagan) token yangi qurilma qo'sha oladi.
+    const other = await createToken();
+    expect((await claim(other.token, makeDeviceKey(), { machineId: 'dir-d' })).status).toBe(201);
+  });
+
+  test('a ChromeOS claim must report os chromeos', async () => {
+    const { token } = await createToken();
+    const res = await claim(token, makeDeviceKey(), { capabilities: { ...report, os: 'windows' } });
+    expect(res.status).toBe(400);
+    expect(await app.db.db.select().from(devices)).toHaveLength(0);
   });
 
   test('claim without machineId, with a revoked or expired token is rejected', async () => {

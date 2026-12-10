@@ -8,8 +8,8 @@ import type {
   CreateEnrollmentRequest,
   Enrollment,
 } from '@netschool/contracts';
-import { HEARTBEAT_INTERVAL_MS } from '@netschool/domain';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { companionPresence, HEARTBEAT_INTERVAL_MS } from '@netschool/domain';
+import { and, count, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
@@ -94,7 +94,7 @@ export class EnrollmentsService {
   // P3b: ko'p martalik ChromeOS tokeni — site'ga bog'liq, muddatli, bekor qilinadi; faqat `device.enroll`.
   async createChromeosToken(ctx: RequestContext, input: CreateChromeosTokenRequest) {
     const site = await this.#target(ctx, input);
-    const token = `nsc_${randomBytes(32).toString('base64url')}`;
+    const token = `nsk_${randomBytes(32).toString('base64url')}`;
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .insert(chromeosEnrollmentTokens)
@@ -106,12 +106,14 @@ export class EnrollmentsService {
           createdBy: this.access.actor(ctx).userId,
           createdAt: new Date(this.now()),
           expiresAt: new Date(this.now() + input.expiresInDays * DAY_MS),
+          maxDevices: input.maxDevices ?? null,
         })
         .returning();
       if (!row) throw new Error('chromeos token insert failed');
       await this.#chromeosAudit(tx, ctx, 'chromeos_token.create', row, {
         roomId: row.roomId,
         expiresAt: row.expiresAt.toISOString(),
+        maxDevices: row.maxDevices,
       });
       return { ...this.#chromeosView(row), token };
     });
@@ -353,6 +355,7 @@ export class EnrollmentsService {
   async #claimChromeos(tx: Db, input: ClaimRequest, tokenHash: Buffer, der: Buffer, now: Date, correlationId: string) {
     const machineId = input.machineId;
     if (machineId === undefined) throw new Error('chromeos claim without machineId');
+    // Qator qulfi: parallel claim'lar `max_devices`dan oshib ketmasin.
     const [token] = await tx
       .select()
       .from(chromeosEnrollmentTokens)
@@ -362,20 +365,44 @@ export class EnrollmentsService {
           isNull(chromeosEnrollmentTokens.revokedAt),
           gt(chromeosEnrollmentTokens.expiresAt, now),
         ),
-      );
+      )
+      .for('update');
     if (!token) return null;
+    const fingerprint = keyFingerprint(der);
+    // Hisobdan chiqarilgan qurilmaning kaliti (o'sha profil) qaytib kirmaydi; yangi profil yangi kalit bilan yangi qurilma
+    // bo'ladi. Chromebook'ni butunlay olish — uni kengaytma majburan o'rnatilgan OU'dan chiqarish (ADR 0026).
+    const [retired] = await tx
+      .select({ id: devices.id })
+      .from(devices)
+      .where(and(eq(devices.keyFingerprint, fingerprint), isNotNull(devices.retiredAt)));
+    if (retired) throw new ApiError('conflict', 'Device is retired', 'device_retired');
     const [existing] = await tx
       .select()
       .from(devices)
       .where(and(eq(devices.siteId, token.siteId), eq(devices.machineId, machineId), isNull(devices.retiredAt)));
     let device: typeof devices.$inferSelect | undefined;
     if (existing) {
+      // Onlayn qurilmaning kalitini (tokeni bor va machineId'ni bilgan) boshqa birov tortib ololmaydi. Oddiy profil
+      // almashishida eski profil heartbeat'i to'xtagach (≤30 s) o'tadi; o'sha kalitning qayta claim'i — tortib olish emas.
+      const sameKey = existing.keyFingerprint === fingerprint;
+      if (!sameKey && companionPresence(existing.lastHeartbeatAt?.getTime() ?? null, now.getTime()) === 'online') {
+        throw new ApiError('conflict', 'Device is online', 'device_active');
+      }
       [device] = await tx
         .update(devices)
-        .set({ publicKey: der, keyFingerprint: keyFingerprint(der), hostname: input.hostname, lastSignedTs: null })
+        .set({ publicKey: der, keyFingerprint: fingerprint, hostname: input.hostname, lastSignedTs: null })
         .where(eq(devices.id, existing.id))
         .returning();
     } else {
+      if (token.maxDevices !== null) {
+        const [enrolled] = await tx
+          .select({ n: count() })
+          .from(devices)
+          .where(and(eq(devices.chromeosTokenId, token.id), isNull(devices.retiredAt)));
+        if ((enrolled?.n ?? 0) >= token.maxDevices) {
+          throw new ApiError('conflict', 'Token device limit reached', 'token_device_limit');
+        }
+      }
       [device] = await tx
         .insert(devices)
         .values({
@@ -384,8 +411,9 @@ export class EnrollmentsService {
           roomId: token.roomId,
           hostname: input.hostname,
           publicKey: der,
-          keyFingerprint: keyFingerprint(der),
+          keyFingerprint: fingerprint,
           machineId,
+          chromeosTokenId: token.id,
           enrolledAt: now,
         })
         .returning();
@@ -475,6 +503,7 @@ export class EnrollmentsService {
       siteId: row.siteId,
       roomId: row.roomId,
       status: row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= this.now() ? 'expired' : 'active',
+      maxDevices: row.maxDevices,
       expiresAt: row.expiresAt.toISOString(),
       createdAt: row.createdAt.toISOString(),
     };

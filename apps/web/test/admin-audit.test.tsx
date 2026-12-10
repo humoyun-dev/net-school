@@ -79,6 +79,11 @@ describe('audit page', () => {
     fireEvent.change(screen.getByLabelText('Amal turi'), { target: { value: 'power' } });
     fireEvent.change(screen.getByLabelText('Bino'), { target: { value: SITE } });
     await waitFor(() => expect(gets).toContain(`/api/v1/audit-events?siteId=${SITE}&action=power.*`));
+    // "Tokenlar" guruhi ChromeOS tokenlarini ham oladi.
+    fireEvent.change(screen.getByLabelText('Amal turi'), { target: { value: 'enrollment' } });
+    await waitFor(() =>
+      expect(gets).toContain(`/api/v1/audit-events?siteId=${SITE}&action=enrollment.*,chromeos_token.*`),
+    );
   });
 
   test('a site admin cannot ask for the whole university', async () => {

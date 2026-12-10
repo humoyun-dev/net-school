@@ -8,7 +8,7 @@
     },
     "enrollmentToken": {
       "title": "ChromeOS enrollment token",
-      "description": "Panelda IT admin yaratgan ko'p martalik token (nsc_...)",
+      "description": "Panelda IT admin yaratgan ko'p martalik token (nsk_...)",
       "type": "string"
     }
   }
