@@ -178,9 +178,19 @@ function fakeBrowser() {
     onActivated.emit({ tabId: tab.id, windowId: tab.windowId });
   };
   const view = (t: FakeTab) => ({ id: t.id, windowId: t.windowId, url: t.url, active: t.active });
+  // Faol tab skrinshoti: sinov `capture.run`ni almashtiradi (rad etish — chrome:// kabi sahifa).
+  const capture = {
+    calls: 0,
+    run: async (): Promise<string> => frameDataUrl(1920, 1080),
+  };
   const tabs = {
     all,
     onActivated,
+    capture,
+    captureVisibleTab: async (_windowId: number | undefined, _options: object) => {
+      capture.calls++;
+      return capture.run();
+    },
     query: async (_query: object) => all.map(view),
     create: async ({ windowId = 1, url, active = true }: { windowId?: number; url: string; active?: boolean }) => {
       const tab: FakeTab = { id: nextTab++, windowId, url, active: false, history: [] };
@@ -232,6 +242,41 @@ function fakeBrowser() {
   };
   const events = [runtime.onStartup, runtime.onInstalled, onMessage, alarms.onAlarm, onActivated, windows.onCreated];
   return { runtime, alarms, declarativeNetRequest, tabs, windows, i18n: { getUILanguage: () => 'uz' }, events };
+}
+
+// Soxta JPEG: FF D8 FF + kenglik/balandlik (2 bayt) + to'ldirgich. `OffscreenCanvas` va `createImageBitmap` shuni o'qiydi/yozadi.
+export function fakeFrame(width: number, height: number, size = 64): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(Math.max(size, 7));
+  bytes.set([0xff, 0xd8, 0xff, width >> 8, width & 0xff, height >> 8, height & 0xff]);
+  return bytes;
+}
+export const frameSize = (bytes: Uint8Array) => ({
+  width: ((bytes[3] ?? 0) << 8) | (bytes[4] ?? 0),
+  height: ((bytes[5] ?? 0) << 8) | (bytes[6] ?? 0),
+});
+export const frameDataUrl = (width: number, height: number) =>
+  `data:image/jpeg;base64,${Buffer.from(fakeFrame(width, height)).toString('base64')}`;
+
+// Brauzer tasvir API'lari (Node'da yo'q): kichraytirilgan kadr hajmi `imaging.scaledBytes`.
+export function fakeImaging() {
+  const imaging = { scaledBytes: 2_000 };
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => ({
+    ...frameSize(new Uint8Array(await blob.arrayBuffer())),
+    close: () => undefined,
+  }));
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      constructor(
+        readonly width: number,
+        readonly height: number,
+      ) {}
+      getContext = () => ({ drawImage: () => undefined });
+      convertToBlob = async () =>
+        new Blob([fakeFrame(this.width, this.height, imaging.scaledBytes)], { type: 'image/jpeg' });
+    },
+  );
+  return imaging;
 }
 
 export function install(
@@ -316,11 +361,14 @@ export function hubAccepts(req: HubRequest, publicKey: string, last: number): bo
   );
 }
 
-export function lesson(overlay: { locked: boolean; sequence: string | null }): HeartbeatLesson {
+export function lesson(
+  overlay: { locked: boolean; sequence: string | null },
+  thumbnails: HeartbeatLesson['thumbnails'] = null,
+): HeartbeatLesson {
   return {
     id: LESSON_ID,
     overlay: { ...overlay, leaseExpiresAt: new Date(Date.now() + 120_000).toISOString(), leaseSeconds: 120 },
-    thumbnails: null,
+    thumbnails,
     helpRequest: null,
     show: null,
   };
@@ -358,6 +406,9 @@ export function fakeHub() {
     receipts: [] as { commandId: string; status: string }[],
     capabilities: [] as unknown[],
     help: 0,
+    // Qabul qilingan miniaturalar; `thumbnailStatus` — hub shu kod bilan rad etadi.
+    frames: [] as { bytes: Uint8Array; contentType: string | undefined }[],
+    thumbnailStatus: 204,
     // Imzosi qabul qilingan so'rovlar: `METHOD /path`.
     accepted: [] as string[],
     handle: (req: HubRequest): Response => {
@@ -389,6 +440,10 @@ export function fakeHub() {
         }
         case 'PUT /api/v1/device/capabilities':
           hub.capabilities.push(bodyOf(req));
+          return noContent();
+        case 'POST /api/v1/device/thumbnails':
+          if (hub.thumbnailStatus !== 204) return json(hub.thumbnailStatus, { error: { code: 'conflict' } });
+          hub.frames.push({ bytes: req.body, contentType: req.headers['content-type'] });
           return noContent();
         case 'POST /api/v1/device/help-request':
           if (!hub.lesson) return json(409, { error: { code: 'conflict' } });

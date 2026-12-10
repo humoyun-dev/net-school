@@ -240,6 +240,9 @@ importers:
       '@netschool/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@netschool/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
     devDependencies:
       esbuild:
         specifier: ^0.28.2

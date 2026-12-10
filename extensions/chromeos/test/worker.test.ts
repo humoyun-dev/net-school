@@ -123,6 +123,7 @@ describe('chromeos service worker', () => {
     expect(report.os).toBe('chromeos');
     expect(report.capabilities['classroom.overlay']).toEqual({ state: 'available', enforcement: 'soft' });
     expect(report.capabilities['classroom.help']).toEqual({ state: 'available' });
+    expect(report.capabilities['classroom.thumbnails']).toEqual({ state: 'degraded', reason: 'active_tab_only' });
     for (const name of [
       'remote.desktop',
       'power.shutdown',
@@ -131,7 +132,6 @@ describe('chromeos service worker', () => {
       'os.restrictions',
       'classroom.message',
       'classroom.files',
-      'classroom.thumbnails',
     ]) {
       expect(report.capabilities[name], name).toEqual({ state: 'unsupported', reason: expect.any(String) });
     }

@@ -51,8 +51,11 @@ Oddiy build'da bu yo'l bundle'da yo'q.
 ## Presence, dars bloki, yordam
 
 - Heartbeat har 10 s; SW o'lsa `netschool-loop` alarm'i (30 s) siklni qayta boshlaydi. Hisobot: `os: chromeos`,
-  `classroom.overlay` yumshoq, `classroom.help` bor; masofaviy ekran, quvvat, dastur, OS cheklovlari, xabar, fayl va
-  miniatura `unsupported` (sababi bilan).
+  `classroom.overlay` yumshoq, `classroom.help` bor; `classroom.thumbnails` `degraded` (`active_tab_only`); masofaviy ekran, quvvat,
+  dastur, OS cheklovlari, xabar va fayl `unsupported` (sababi bilan).
+- Miniatura: heartbeat direktivasi (`intervalMs`, `maxWidth`) bo'lsa `chrome.tabs.captureVisibleTab` → `OffscreenCanvas`
+  bilan kichraytirilgan JPEG, imzolangan `POST /api/v1/device/thumbnails` (brauzer WS sarlavhalarini qo'ya olmaydi).
+  Kadr ≤ 256 KiB, interval ≥ 500 ms; `chrome://` kabi sahifa o'tkazib yuboriladi; direktiva yo'qolsa darhol to'xtaydi.
 - Blok holati heartbeat'dan, o'qituvchi matni `overlay.lock` buyrug'idan (`/device/commands?wait=0`, receipt bilan).
   Blokda har oynada `lock.html` oldinda va DNR session qoidasi barcha `main_frame` navigatsiyani unga yo'naltiradi;
   o'quvchi tablari yopilmaydi, blok olinganda oldingi faol tab qaytadi. `lock.html` `web_accessible_resources`da:
@@ -69,4 +72,4 @@ Oddiy build'da bu yo'l bundle'da yo'q.
 
 - Qaror, qoldiq risklar: [ADR 0026](../../docs/adr/0026-chromeos-extension.md).
 - Google Admin sozlash va qo'lda qabul (hamma qator `pending`): [runbook](../../docs/poc/results/chromeos-manual.md).
-- 2-bo'lak (rejada): faol tab miniaturasi, hub'dan web siyosati (DNR), o'qituvchi xabarlari.
+- 2-bo'lak (rejada): hub'dan web siyosati (DNR), o'qituvchi xabarlari.

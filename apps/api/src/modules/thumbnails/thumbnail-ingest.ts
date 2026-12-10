@@ -2,14 +2,13 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { THUMBNAIL_MAX_BYTES } from '@netschool/domain';
-import { and, eq, isNull } from 'drizzle-orm';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { ApiError } from '../../common/errors.ts';
 import { refuse, UpgradeRouter } from '../../common/upgrade-router.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { lessonDevices, lessons } from '../../db/schema.ts';
 import { DeviceVerifier } from '../devices/device-verifier.ts';
+import { activeLessonOf } from './active-lesson.ts';
 import { ThumbnailStore } from './thumbnail-store.ts';
 
 export const THUMBNAIL_PATH = '/api/v1/device/thumbnails';
@@ -80,23 +79,13 @@ export class ThumbnailIngest implements OnApplicationBootstrap, OnModuleDestroy 
       }
       throw err;
     }
-    const lessonId = await this.#activeLesson(device.id);
+    const lessonId = await activeLessonOf(this.db, device.id);
     if (!lessonId) {
       refuse(socket, 409, 'Conflict');
       return;
     }
     if (socket.destroyed) return;
     this.#wss.handleUpgrade(req, socket, head, (ws) => this.#accept(ws, device.id, lessonId));
-  }
-
-  // A'zolik: qurilmaning bo'shatilmagan lesson_devices qatori va `active` dars (PresenceService.heartbeat bilan bir xil).
-  async #activeLesson(deviceId: string): Promise<string | null> {
-    const [row] = await this.db
-      .select({ lessonId: lessonDevices.lessonId })
-      .from(lessonDevices)
-      .innerJoin(lessons, eq(lessons.id, lessonDevices.lessonId))
-      .where(and(eq(lessonDevices.deviceId, deviceId), isNull(lessonDevices.releasedAt), eq(lessons.status, 'active')));
-    return row?.lessonId ?? null;
   }
 
   #accept(ws: WebSocket, deviceId: string, lessonId: string): void {
@@ -130,7 +119,7 @@ export class ThumbnailIngest implements OnApplicationBootstrap, OnModuleDestroy 
     if (conn.ws.readyState !== conn.ws.OPEN || !Buffer.isBuffer(data)) return;
     const at = this.now();
     if (at - conn.checkedAt >= MEMBERSHIP_RECHECK_MS) {
-      const current = await this.#activeLesson(conn.deviceId);
+      const current = await activeLessonOf(this.db, conn.deviceId);
       conn.checkedAt = at;
       if (current !== conn.lessonId) {
         conn.ws.close(4409, 'left_lesson');

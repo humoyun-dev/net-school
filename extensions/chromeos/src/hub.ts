@@ -60,28 +60,37 @@ export class Hub {
   }
 
   json(method: string, path: string, body?: unknown): Promise<unknown> {
-    const run = () => this.#exchange(method, path, body);
+    const bytes = body === undefined ? new Uint8Array() : new TextEncoder().encode(JSON.stringify(body));
+    return this.#queued(method, path, bytes, 'application/json');
+  }
+
+  // Ikkilik tana (JPEG miniatura): imzo aynan yuboriladigan baytlar ustida; boshqa so'rovlar bilan bir navbatda.
+  upload(path: string, bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise<unknown> {
+    return this.#queued('POST', path, bytes, contentType);
+  }
+
+  #queued(method: string, path: string, bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise<unknown> {
+    const run = () => this.#exchange(method, path, bytes, contentType);
     const next = tail.then(run, run);
     tail = next.catch(() => undefined);
     return next;
   }
 
-  async #exchange(method: string, path: string, body: unknown): Promise<unknown> {
-    const bytes = body === undefined ? new Uint8Array() : new TextEncoder().encode(JSON.stringify(body));
-    let res = await this.#send(method, path, bytes);
+  async #exchange(method: string, path: string, bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise<unknown> {
+    let res = await this.#send(method, path, bytes, contentType);
     // 401: soat noto'g'ri bo'lishi mumkin — hub vaqtiga moslab bir marta qayta imzolanadi.
     if (res.status === 401 && this.#device) {
       const hubTime = Date.parse(res.headers.get('date') ?? '');
       if (Number.isFinite(hubTime)) await syncClock(hubTime);
-      res = await this.#send(method, path, bytes);
+      res = await this.#send(method, path, bytes, contentType);
     }
     const text = await res.text();
     if (!res.ok) throw new HubError(res.status, errorCode(text) ?? `http_${res.status}`);
     return text ? JSON.parse(text) : undefined;
   }
 
-  async #send(method: string, path: string, bytes: Uint8Array<ArrayBuffer>): Promise<Response> {
-    const headers: Record<string, string> = bytes.length ? { 'content-type': 'application/json' } : {};
+  async #send(method: string, path: string, bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise<Response> {
+    const headers: Record<string, string> = bytes.length ? { 'content-type': contentType } : {};
     if (this.#device) {
       const ts = await nextTimestamp();
       headers['x-ns-device-id'] = this.#device.id;

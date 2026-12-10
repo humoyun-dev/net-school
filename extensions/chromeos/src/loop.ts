@@ -10,6 +10,7 @@ import { Hub, HubError } from './hub.ts';
 import { DeviceIdentity } from './identity.ts';
 import { applyCommand, applyHeartbeat, reconcile } from './lock.ts';
 import { clearState, readState, type State, writeState } from './state.ts';
+import { stopThumbnails, syncThumbnails } from './thumbnails.ts';
 
 // Presence (spec §4.3): heartbeat har 10 s (Companion bilan bir xil, presence 30 s oynasi). Har heartbeat imzosi
 // `chrome.storage`ga yozadi — kengaytma API chaqiruvi SW'ni tirik ushlaydi; SW baribir o'lsa 30 s alarm qayta boshlaydi.
@@ -82,6 +83,7 @@ async function beat(): Promise<boolean> {
     return true;
   }
   await applyHeartbeat(lesson);
+  syncThumbnails(device.hub, lesson?.thumbnails ?? null);
   // Blok matni va natijasi buyruq orqali: tarmoq xatosida buyruq keyingi heartbeat'da qayta yetkaziladi.
   if (lesson) await pullCommands(device.hub).catch(() => undefined);
   await sendCapabilities(device.hub, device.deviceId).catch(() => undefined);
@@ -92,6 +94,7 @@ async function beat(): Promise<boolean> {
 // Shu Chromebook'dagi boshqa profil (yoki qayta o'rnatish) shu machineId bilan claim qilgan yoki qurilma hisobdan
 // chiqarilgan: o'z kalitimiz bilan qayta claim qilinadi; ikki profil bir-birini to'xtovsiz almashtirmasligi uchun kutish o'sadi.
 async function rekey(): Promise<void> {
+  stopThumbnails();
   await backoff(BACKOFF_MAX_MS);
   await clearState('enrollment');
 }

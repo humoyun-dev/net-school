@@ -42,6 +42,11 @@ declare namespace chrome {
     function update(tabId: number, props: { active?: boolean }): Promise<Tab>;
     function remove(tabId: number): Promise<void>;
     function goBack(tabId: number): Promise<void>;
+    // Faol tab (hozirgi oyna), data: URL. Chrome sekundiga ko'pi bilan 2 chaqiruvga ruxsat beradi.
+    function captureVisibleTab(
+      windowId: number | undefined,
+      options: { format: 'jpeg'; quality: number },
+    ): Promise<string>;
     const onActivated: { addListener(fn: () => void): void };
   }
   namespace windows {
