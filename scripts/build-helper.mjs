@@ -1,12 +1,14 @@
-// Windows OS helper'ni ikki arxitektura uchun yig'adi: native/helper/dist/netschool-helper-windows-<arch>.exe.
+// OS helper'ni windows/linux/darwin × amd64/arm64 uchun yig'adi: native/helper/dist/netschool-helper-<os>-<arch>[.exe].
+// NETSCHOOL_HELPER_OSES va NETSCHOOL_HELPER_ARCHES (vergul bilan) to'plamni toraytiradi.
 // Versiya `git describe --tags --always --dirty` dan olinadi va ldflags orqali binary'ga yoziladi.
 // macOS, Linux va Windows'da ishlaydi (Go cross-compile; CGO yo'q).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { targets } from './helper/targets.mjs';
 
-const ARCHES = process.env.NETSCHOOL_HELPER_ARCHES?.split(',') ?? ['amd64', 'arm64'];
+const TARGETS = targets(process.env.NETSCHOOL_HELPER_OSES?.split(','), process.env.NETSCHOOL_HELPER_ARCHES?.split(','));
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const helperDir = join(root, 'native', 'helper');
 const distDir = join(helperDir, 'dist');
@@ -37,11 +39,11 @@ const ldflags = `-s -w ${stamps
 const hasGo = spawnSync('go', ['version']).status === 0;
 mkdirSync(distDir, { recursive: true });
 
-for (const arch of ARCHES) {
-  const out = join('dist', `netschool-helper-windows-${arch}.exe`);
+for (const { goos, goarch, name } of TARGETS) {
+  const out = join('dist', name);
   console.log(`build ${out} (${version})`);
   const args = ['build', '-buildvcs=false', '-trimpath', '-ldflags', ldflags, '-o', out, './cmd/netschool-helper'];
-  const target = { GOOS: 'windows', GOARCH: arch, CGO_ENABLED: '0' };
+  const target = { GOOS: goos, GOARCH: goarch, CGO_ENABLED: '0' };
   // Go o'rnatilmagan bo'lsa rasmiy konteyner bilan.
   const r = hasGo
     ? spawnSync('go', args, { cwd: helperDir, stdio: 'inherit', env: { ...process.env, ...target } })

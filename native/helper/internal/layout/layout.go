@@ -3,13 +3,24 @@
 // foydalanadi. Toza: har OS'da test qilinadi, shuning uchun ajratuvchi doim `\`.
 package layout
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // CompanionExe Companion paketidagi exe nomi (apps/companion/scripts/pack-win.mjs `EXE`).
 const CompanionExe = "NetSchool Companion.exe"
 
-// HelperExe helper binary'sining o'rnatilgan nomi.
+// HelperExe helper binary'sining Windows'dagi o'rnatilgan nomi; boshqa OS uchun `HelperExeName`.
 const HelperExe = "netschool-helper.exe"
+
+// HelperExeName goos (runtime.GOOS qiymati) uchun helper binary'sining nomi.
+func HelperExeName(goos string) string {
+	if goos == "windows" {
+		return HelperExe
+	}
+	return "netschool-helper"
+}
 
 // Paths helper ishlatadigan hamma yo'l.
 //
@@ -46,8 +57,48 @@ type Paths struct {
 	Explorer string
 }
 
-func join(base string, parts ...string) string {
-	return strings.Join(append([]string{strings.TrimRight(base, `\`)}, parts...), `\`)
+func join(base string, parts ...string) string { return joinSep(`\`, base, parts...) }
+
+func joinSep(sep, base string, parts ...string) string {
+	return strings.Join(append([]string{strings.TrimRight(base, sep)}, parts...), sep)
+}
+
+// ForOS Unix (linux, darwin) uchun qat'iy yo'llar (spec §4). Windows ildizlari Known Folders'dan olinadi, shuning
+// uchun u yerda `New` ishlatiladi. Toza: har host'da har OS uchun test qilinadi. Companion fayli va Windows'ga xos
+// maydonlar (Explorer) bu yerda bo'sh.
+func ForOS(goos string) (Paths, error) {
+	var root, dataRoot string
+	switch goos {
+	case "linux":
+		root, dataRoot = "/opt/netschool", "/var/lib/netschool"
+	case "darwin":
+		root, dataRoot = "/Library/NetSchool", "/Library/Application Support/NetSchool"
+	default:
+		return Paths{}, fmt.Errorf("layout: %q uchun qat'iy yo'llar yo'q", goos)
+	}
+	j := func(base string, parts ...string) string { return joinSep("/", base, parts...) }
+	data := j(dataRoot, "helper")
+	return Paths{
+		InstallRoot:      root,
+		HelperDir:        j(root, "helper"),
+		HelperExe:        j(root, "helper", HelperExeName(goos)),
+		CompanionDir:     j(root, "companion"),
+		DataRoot:         dataRoot,
+		HelperData:       data,
+		DeviceJSON:       j(data, "device.json"),
+		HubCA:            j(data, "hub-ca.pem"),
+		HelperKey:        j(data, "helper.key"),
+		HelperKeyPending: j(data, "helper.key.pending"),
+		Lock:             j(data, "lock.json"),
+		PolicyJournal:    j(data, "policy-journal.json"),
+		BaselineCache:    j(data, "baseline.json"),
+		BrowserDir:       j(dataRoot, "browser"),
+		UpdateDir:        j(data, "update"),
+		UpdatePending:    j(data, "update-pending.json"),
+		UpdateAlive:      j(data, "update-alive"),
+		UpdateLog:        j(data, "update.log"),
+		EnrollDir:        j(dataRoot, "companion"),
+	}, nil
 }
 
 // New programFiles, programData va windowsDir (FOLDERID_ProgramFiles, FOLDERID_ProgramData, FOLDERID_Windows)

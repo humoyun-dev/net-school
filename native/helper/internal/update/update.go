@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 )
 
 // Reliz skripti `-ldflags -X` bilan yozadi; bo'sh bo'lsa (dev build) o'zini yangilash o'chiq.
@@ -33,8 +35,6 @@ const (
 	magic = "NSUPDATE1"
 	// Purpose shu kalit bilan imzolangan boshqa narsa yangilanish sifatida o'tmasin.
 	Purpose = "netschool-companion-update"
-	// HelperExe paket ildizidagi o'rnatuvchi.
-	HelperExe = "netschool-helper.exe"
 
 	maxHeader = 4 << 10
 	maxFiles  = 5000
@@ -265,7 +265,7 @@ func Apply(ctx context.Context, id, path string, d Deps) (Result, error) {
 	if err := Extract(path, offset, m.Size, d.Dir); err != nil {
 		return failed("bad_package"), nil
 	}
-	if _, err := os.Stat(filepath.Join(d.Dir, HelperExe)); err != nil {
+	if _, err := os.Stat(filepath.Join(d.Dir, layout.HelperExeName(d.OS))); err != nil {
 		return failed("bad_package"), nil
 	}
 	wanted, err := d.StillWanted(ctx)

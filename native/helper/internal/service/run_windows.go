@@ -447,7 +447,7 @@ func startInstaller(dir, logPath string) error {
 		return err
 	}
 	defer log.Close()
-	cmd := exec.Command(filepath.Join(dir, update.HelperExe), "install", "--companion-dir", dir, "--confirm")
+	cmd := exec.Command(filepath.Join(dir, layout.HelperExe), "install", "--companion-dir", dir, "--confirm")
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	return cmd.Run()
