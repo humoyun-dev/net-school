@@ -436,6 +436,7 @@ func TestLinuxUninstallRemovesPolkitRuleAndDconfLock(t *testing.T) {
 		}
 	}
 	cmd.calls = nil
+	u.Have = func(string) bool { return true }
 	if err := u.Uninstall(&bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
@@ -446,6 +447,26 @@ func TestLinuxUninstallRemovesPolkitRuleAndDconfLock(t *testing.T) {
 	}
 	if !slices.Contains(cmd.calls, "dconf update") {
 		t.Fatalf("dconf update chaqirilmadi: %v", cmd.calls)
+	}
+}
+
+// dconf yo'q, lekin qulf fayli bor: fayl olinadi, uninstall xato bermaydi.
+func TestLinuxUninstallWithoutDconfStillSucceeds(t *testing.T) {
+	u, cmd, root := newUnix(t, "linux")
+	lock := filepath.Join(root, "etc/dconf/db/local.d/locks/netschool")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	u.Have = func(string) bool { return false }
+	cmd.failOn = "dconf"
+	if err := u.Uninstall(&bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(lock); err == nil {
+		t.Fatal("qulf fayli qoldi")
 	}
 }
 

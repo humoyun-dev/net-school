@@ -29,7 +29,9 @@ type Unix struct {
 	Paths layout.Paths // prefikssiz, haqiqiy tizim yo'llari (unit/plist ichiga shular yoziladi)
 	Euid  func() int
 	Cmd   Commander
-	Self  string // o'rnatilayotgan helper binary'si
+	// Have buyruq bormi; nil — syscmd bilan tekshiriladi (testlar uchun).
+	Have func(name string) bool
+	Self string // o'rnatilayotgan helper binary'si
 }
 
 // Commander tizim buyruqlari (systemctl, launchctl) porti: testlarda soxta.
@@ -384,6 +386,15 @@ func (u *Unix) installDarwin(out io.Writer) error {
 	return nil
 }
 
+// have buyruq tizim papkalarida bormi (testda Unix.Have bilan almashtiriladi).
+func (u *Unix) have(name string) bool {
+	if u.Have != nil {
+		return u.Have(name)
+	}
+	_, err := syscmd.Resolve(name)
+	return err == nil
+}
+
 // Uninstall faqat Install va helper-key/set-hub yaratgan fayllarni olib tashlaydi (begona fayllar va Companion
 // enrollment'i tegilmaydi). Daemon to'xtamasa holat fayllari (kalit, jurnallar) o'chirilmaydi.
 func (u *Unix) Uninstall(out io.Writer) error {
@@ -442,7 +453,7 @@ func (u *Unix) Uninstall(out io.Writer) error {
 	// Linux: NetSchool'ning polkit taqiqi va dconf oboi qulfi ham olinadi (helper yo'q — ularni tiklovchi ham yo'q).
 	if u.OS == "linux" {
 		run := func(name string, args ...string) (string, error) { return "", u.Cmd.Run(name, args...) }
-		errs = append(errs, osrules.RemoveLinux(u.Root, run))
+		errs = append(errs, osrules.RemoveLinux(u.Root, run, u.have))
 	}
 	for _, d := range []string{p.HelperDir, p.CompanionDir, p.CompanionDir + ".new", p.CompanionDir + ".old", p.UpdateDir} {
 		if d == "" {

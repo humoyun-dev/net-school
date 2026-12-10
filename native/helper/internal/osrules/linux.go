@@ -127,6 +127,7 @@ func (p polkitBlock) Restore() error { return p.remove() }
 type dconfWallpaper struct {
 	root string
 	run  Runner
+	have func(name string) bool
 	log  func(format string, args ...any)
 }
 
@@ -142,7 +143,7 @@ func NewDconfWallpaper(root string, run Runner, have func(name string) bool, log
 	if log == nil {
 		log = func(string, ...any) {}
 	}
-	return dconfWallpaper{root: root, run: run, log: log}
+	return dconfWallpaper{root: root, run: run, have: have, log: log}
 }
 
 // profile mavjud profilni buzmay `system-db:local` qatorini qo'shadi. `user-db:user` yo'q profil — ziddiyat:
@@ -200,19 +201,34 @@ func (d dconfWallpaper) Lock(string) (bool, error) {
 
 func (dconfWallpaper) Unlock(string) error { return nil }
 
-func (d dconfWallpaper) UnlockAll() error { return removeDconfLock(d.root, d.run) }
+func (d dconfWallpaper) UnlockAll() error { return removeDconfLock(d.root, d.run, d.have) }
 
-func removeDconfLock(root string, run Runner) error {
-	changed, err := put(root, dconfLockPath, nil)
-	if err != nil || !changed {
+// removeDconfLock qulf faylini olib tashlab `dconf update`ni ishlatadi. Update yiqilsa fayl qaytariladi: eski
+// kompilyatsiya qilingan qulf bilan bir xil holat qoladi va keyingi chaqiruv (engine har tekshiruvda) qayta urinadi.
+// dconf yo'q — kompilyatsiya qiladigan narsa yo'q: fayl shunchaki olinadi.
+func removeDconfLock(root string, run Runner, have func(string) bool) error {
+	prev, rerr := os.ReadFile(filepath.Join(root, dconfLockPath))
+	if rerr != nil {
+		if os.IsNotExist(rerr) {
+			return nil
+		}
+		return rerr
+	}
+	if _, err := put(root, dconfLockPath, nil); err != nil {
 		return err
 	}
-	_, err = run("dconf", "update")
-	return err
+	if !have("dconf") {
+		return nil
+	}
+	if _, err := run("dconf", "update"); err != nil {
+		_, putErr := put(root, dconfLockPath, prev)
+		return errors.Join(err, putErr)
+	}
+	return nil
 }
 
 // RemoveLinux uninstall'da NetSchool'ning polkit qoidasi va dconf qulfini olib tashlaydi (profilga tegilmaydi).
-func RemoveLinux(root string, run Runner) error {
+func RemoveLinux(root string, run Runner, have func(string) bool) error {
 	_, err := put(root, polkitRulePath, nil)
-	return errors.Join(err, removeDconfLock(root, run))
+	return errors.Join(err, removeDconfLock(root, run, have))
 }

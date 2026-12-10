@@ -276,13 +276,58 @@ func TestRemoveLinuxDeletesBothFilesAndRecompilesOnce(t *testing.T) {
 	NewPolkitBlock(root, haveAll, nil).Apply(nil)
 	NewDconfWallpaper(root, f.run, haveAll, nil).Lock("uid:1")
 	f.calls = nil
-	if err := RemoveLinux(root, f.run); err != nil {
+	if err := RemoveLinux(root, f.run, haveAll); err != nil {
 		t.Fatal(err)
 	}
 	if exists(root, polkitRulePath) || exists(root, dconfLockPath) || len(f.calls) != 1 {
 		t.Fatalf("%v", f.calls)
 	}
-	if err := RemoveLinux(root, f.run); err != nil || len(f.calls) != 1 {
+	if err := RemoveLinux(root, f.run, haveAll); err != nil || len(f.calls) != 1 {
 		t.Fatalf("ikkinchi marta hech narsa qilmaydi: %v %v", err, f.calls)
+	}
+}
+
+// failOnce birinchi `dconf update`da yiqiladi.
+type failOnce struct {
+	fakeDconf
+	failed bool
+}
+
+func (f *failOnce) run(name string, args ...string) (string, error) {
+	out, _ := f.fakeDconf.run(name, args...)
+	if !f.failed {
+		f.failed = true
+		return out, errors.New("boom")
+	}
+	return out, nil
+}
+
+func TestFailedDconfUpdateOnUnlockIsRetriedUntilItConverges(t *testing.T) {
+	root := gnome(t)
+	f := &failOnce{}
+	w := NewDconfWallpaper(root, (&fakeDconf{}).run, haveAll, nil)
+	if _, err := w.Lock("uid:1"); err != nil {
+		t.Fatal(err)
+	}
+	w = NewDconfWallpaper(root, f.run, haveAll, nil)
+	if err := w.UnlockAll(); err == nil {
+		t.Fatal("update yiqildi: xato kerak")
+	}
+	if !exists(root, dconfLockPath) {
+		t.Fatal("update yiqilsa qulf fayli qaytishi kerak (keyingi tekshiruv qayta urinadi)")
+	}
+	if err := w.UnlockAll(); err != nil || exists(root, dconfLockPath) || len(f.calls) != 2 {
+		t.Fatalf("%v %v", err, f.calls)
+	}
+	if err := w.UnlockAll(); err != nil || len(f.calls) != 2 {
+		t.Fatalf("yaqinlashgach update kerak emas: %v %v", err, f.calls)
+	}
+}
+
+func TestRemoveLinuxWithoutDconfJustRemovesTheFile(t *testing.T) {
+	root, f := t.TempDir(), &fakeDconf{err: errors.New("dconf yo'q")}
+	wr(t, root, dconfLockPath, "x")
+	if err := RemoveLinux(root, f.run, haveNone); err != nil || exists(root, dconfLockPath) || len(f.calls) != 0 {
+		t.Fatalf("%v %v", err, f.calls)
 	}
 }
