@@ -26,7 +26,10 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await settle(); // oxirgi tick tugab, keyingisini rejalashtirsin — keyin taymer tozalanadi
+  // Uchib yurgan tick tugab keyingisini (soxta taymer bilan) rejalashtirsin, keyin tozalanadi: aks holda u haqiqiy
+  // taymer bilan keyingi testga o'tib ketardi. Sikl to'xtagan testda taymer yo'q — kutish qisqa.
+  await until(() => vi.getTimerCount() > 0, 'drain', 300).catch(() => undefined);
+  await settle();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
