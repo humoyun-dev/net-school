@@ -91,10 +91,18 @@ if [ "${1:-}" = "in-container" ]; then
   [ ! -e /opt/netschool ] || fail "/opt/netschool qoldi"
 
   echo "== C: systemctl yiqiladi"
-  # Helper o'rnatishi yiqilsa paket menejeri xatoni ko'rsatishi shart (rpm skripti -e'siz ishlaydi: chmod'dan keyin exit $rc).
+  # Helper o'rnatishi yiqilsa xato ko'rinishi shart. deb: o'rnatish nolga teng bo'lmagan kod bilan tugaydi. rpm: %post
+  # xatosi rpm'da fatal emas (paket o'rnatilgan, chiqish kodi 0), lekin "scriptlet failed" ogohlantirishi chiqadi;
+  # skript `-e`siz ishlagani uchun avval u ham ko'rinmas edi (chmod'dan keyin exit $rc).
   : > /tmp/systemctl.log
   touch /tmp/systemctl.fail
-  if install_pkg > /tmp/fail-install.log 2>&1; then cat /tmp/fail-install.log; fail "systemctl yiqildi, lekin o'rnatish muvaffaqiyatli ko'rindi"; fi
+  code=0
+  install_pkg > /tmp/fail-install.log 2>&1 || code=$?
+  if [ "$kind" = deb ]; then
+    [ "$code" -ne 0 ] || { cat /tmp/fail-install.log; fail "systemctl yiqildi, lekin o'rnatish muvaffaqiyatli ko'rindi"; }
+  else
+    grep -qi 'scriptlet' /tmp/fail-install.log || { cat /tmp/fail-install.log; fail "systemctl yiqildi, lekin %post xatosi ko'rinmadi"; }
+  fi
   tail -n 5 /tmp/fail-install.log
   perm /opt/netschool/companion/chrome-sandbox "4755 root:root"
   rm -f /tmp/systemctl.fail
