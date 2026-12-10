@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, policyReceipts } from '../src/db/schema.ts';
+import { auditEvents, deviceCapabilities, policyReceipts } from '../src/db/schema.ts';
+import { PolicyDeliveryService } from '../src/modules/policy/policy-delivery.service.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, helperRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { endLesson, startLesson } from './support/lesson.ts';
@@ -246,5 +247,81 @@ describe('device policy', () => {
     expect((await status()).baseline.status).toBe('applied');
     now += 16 * 60_000;
     expect((await status()).baseline.status).toBe('pending');
+  });
+  // Chromebook'da OS helper yo'q: helper kutiladigan qoidalarni kengaytmaning `unsupported` receipt'i hal qiladi.
+  describe('devices without an OS helper', () => {
+    const report = (os: string, restrictions: string) => ({
+      protocolVersion: 1,
+      os,
+      architecture: 'x64',
+      desktopSession: null,
+      capabilities: { 'os.restrictions': { state: restrictions } },
+    });
+    const setCapabilities = async (r: unknown) => {
+      const [dev] = await app.db.db.query.devices.findMany({ where: (d, { eq }) => eq(d.id, deviceId) });
+      await app.db.db
+        .insert(deviceCapabilities)
+        .values({ deviceId, organizationId: dev?.organizationId ?? '', report: r, reportedAt: new Date(now) });
+    };
+    const summary = async () => {
+      const [dev] = await app.db.db.query.devices.findMany({ where: (d, { eq }) => eq(d.id, deviceId) });
+      const map = await app
+        .get<PolicyDeliveryService>(PolicyDeliveryService)
+        .baselineSummary(dev?.organizationId ?? '', siteId, [deviceId]);
+      return map.get(deviceId);
+    };
+    const sendCompanion = async (rules: unknown) => {
+      const b = (await asCompanion('GET', DEVICE_POLICY)).json.baseline;
+      await asCompanion('PUT', DEVICE_RECEIPT, { layer: 'baseline', revision: b.revision, hash: b.hash, rules });
+    };
+    const chromeos = { state: 'unsupported', code: 'chromeos' };
+    const baseline = { web: { blocked: ['a.com'] }, browser: { managed: true, incognito: 'disabled' } };
+
+    test('a Chromebook is judged by the companion receipt alone', async () => {
+      await putBaseline(baseline, '0');
+      await setCapabilities(report('chromeos', 'unsupported'));
+      expect((await status()).baseline.status).toBe('pending');
+      expect(await summary()).toEqual({ applied: 0, failed: 0, unsupported: 0, pending: 4 });
+
+      await sendCompanion({
+        'web.blocked': { state: 'applied' },
+        'browser.managed': chromeos,
+        'browser.onlyManaged': chromeos,
+        'browser.incognito': chromeos,
+      });
+      const got = await status();
+      // `unsupported` qo'llangan hisoblanmaydi (partial), lekin helper receipt'ini kutib `pending` ham turmaydi.
+      expect(got.baseline.status).toBe('partial');
+      expect(got.baseline.companion.status).toBe('partial');
+      expect(got.baseline.helper).toBeNull();
+      expect(await summary()).toEqual({ applied: 1, failed: 0, unsupported: 3, pending: 0 });
+    });
+
+    test('a baseline without browser or os rules is applied from the companion receipt', async () => {
+      await putBaseline({ web: { blocked: ['a.com'] } }, '0');
+      await setCapabilities(report('chromeos', 'unsupported'));
+      await sendCompanion({ 'web.blocked': { state: 'applied' } });
+      expect((await status()).baseline.status).toBe('applied');
+    });
+
+    test('a Windows device without a helper receipt stays pending', async () => {
+      await putBaseline(baseline, '0');
+      await setCapabilities(report('windows', 'available'));
+      await sendCompanion({ 'web.blocked': { state: 'applied' } });
+      expect((await status()).baseline.status).toBe('pending');
+      expect(await summary()).toEqual({ applied: 1, failed: 0, unsupported: 0, pending: 3 });
+    });
+
+    test('a device whose os.restrictions is unsupported has no helper either', async () => {
+      await putBaseline(baseline, '0');
+      await setCapabilities(report('linux', 'unsupported'));
+      await sendCompanion({
+        'web.blocked': { state: 'applied' },
+        'browser.managed': chromeos,
+        'browser.onlyManaged': chromeos,
+        'browser.incognito': chromeos,
+      });
+      expect((await status()).baseline.status).toBe('partial');
+    });
   });
 });
