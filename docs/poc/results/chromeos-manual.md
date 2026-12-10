@@ -46,6 +46,9 @@ Holat: **hech narsa sinalmagan**. Boshqariladigan Chromebook va Chrome Web Store
 | 11 | Inkognito, `chrome://` sahifalari, blokdan oldin ochilgan popup/PWA oynalari | Bloklanmaydi (ma'lum cheklov) — plitkadagi "ChromeOS · yumshoq blok" belgisi buni ko'rsatadi | pending |
 | 12 | Qurilmani panelda hisobdan chiqarish | O'sha profil qayta ro'yxatdan o'tmaydi (`device_retired`, takroriy claim yo'q); boshqa (yangi yoki avval kirgan) profil yangi qurilma bo'lib kiradi | pending |
 | 13 | Directory API device ID o'quvchiga ko'rinadimi (`chrome://policy`, `chrome://system`, qurilma holati sahifasi)? | Javob ADR 0026 risk 1 ga yoziladi (ko'rinsa — `machineId` ma'lum deb hisoblanadi) | pending |
+| 14 | Darsda o'quvchi oddiy sayt ochiq; o'qituvchi panelida shu Chromebook plitkasi | Faol tab miniaturasi ko'rinadi (`classroom.thumbnails` `degraded`: faqat faol tab); `chrome://` sahifasida kadr kelmaydi, ish buzilmaydi | pending |
+| 15 | Bazaviy siyosatda saytni bloklab (P2c), Chromebook'da shu saytni ochish; keyin darsda allowlist | Sayt kengaytmaning "bloklangan" sahifasiga tushadi; allowlist tashqarisidagi saytlar ham; siyosat olinsa qoidalar tozalanadi; hub o'chsa dars allowlist'i ~120 s dan keyin bazaviyga qaytadi | pending |
+| 16 | O'qituvchi "xabar yuborish"; ChromeOS bildirishnoma sozlamalari yoqilgan va yopiq | Bildirishnoma chiqadi (matn to'liq), popup'da oxirgi xabar; buyruq receipti `succeeded`; bildirishnomalar o'chiq bo'lsa natija qayd etiladi | pending |
 
 ## Natija
 

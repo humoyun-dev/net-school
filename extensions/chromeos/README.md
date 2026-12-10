@@ -2,7 +2,8 @@
 
 Boshqariladigan Chromebook uchun MV3 kengaytma: Google Admin orqali majburan o'rnatiladi, hub'da qurilma sifatida
 ro'yxatdan o'tadi ([spec](../../docs/superpowers/specs/2026-12-10-p3b-chromeos-design.md)). 1-bo'lak: ro'yxatdan
-o'tish, imzolangan hub mijozi, heartbeat, halol capability hisoboti, yumshoq dars bloki va yordam so'rovi.
+o'tish, imzolangan hub mijozi, heartbeat, halol capability hisoboti, yumshoq dars bloki va yordam so'rovi. 2-bo'lak:
+faol tab miniaturasi, hub'dan web siyosati (DNR) va o'qituvchi xabarlari.
 
 ```bash
 pnpm build:extension:chromeos                     # dist/ — unpacked, do'konga yuklash uchun
@@ -55,6 +56,7 @@ Oddiy build'da bu yo'l bundle'da yo'q.
   dastur, OS cheklovlari va fayl `unsupported` (sababi bilan).
 - Xabar: `message.show` (`{ text }`, 1..500) → `chrome.notifications` (`notifications` ruxsati, `icon.png`) va popup'da oxirgi xabar
   (`lastMessage`); noto'g'ri payload yoki Chrome rad etsa receipt `failed`/`error`, sikl davom etadi.
+- Ruxsatlar: `host_permissions: ["<all_urls>"]` — `captureVisibleTab` aynan shuni (yoki `activeTab`) talab qiladi, `https://*/*` yetmaydi.
 - Miniatura: heartbeat direktivasi (`intervalMs`, `maxWidth`) bo'lsa `chrome.tabs.captureVisibleTab` → `OffscreenCanvas`
   bilan kichraytirilgan JPEG, imzolangan `POST /api/v1/device/thumbnails` (brauzer WS sarlavhalarini qo'ya olmaydi).
   Kadr ≤ 256 KiB, interval ≥ 500 ms; `chrome://` kabi sahifa o'tkazib yuboriladi; direktiva yo'qolsa darhol to'xtaydi.
@@ -81,4 +83,4 @@ Oddiy build'da bu yo'l bundle'da yo'q.
 
 - Qaror, qoldiq risklar: [ADR 0026](../../docs/adr/0026-chromeos-extension.md).
 - Google Admin sozlash va qo'lda qabul (hamma qator `pending`): [runbook](../../docs/poc/results/chromeos-manual.md).
-- 2-bo'lak (rejada): hub'dan web siyosati (DNR), o'qituvchi xabarlari.
+- Hal qilinmagan: panel `browser.*`/`os.*` receipt'ini helper reporter'idan kutadi, ChromeOS'da helper yo'q — plitkada `pending` ko'rinishi mumkin (ADR 0026, 2-bo'lak, 5-band).
