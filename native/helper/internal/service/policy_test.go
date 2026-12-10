@@ -584,7 +584,9 @@ func TestAppBlockPendingSendsNoReceiptAndRechecksSoon(t *testing.T) {
 	a := w.agent()
 	worker := NewWorker()
 	consoleCalls := 0
-	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{AppBlock: apps}), func(uint32) (hub.ConsoleUser, error) {
+	engine := osrules.NewEngine(osrules.Deps{AppBlock: apps})
+	a.d.OSPending = engine.Pending
+	a.d.OS = osPort(engine, func(uint32) (hub.ConsoleUser, error) {
 		consoleCalls++
 		return hub.ConsoleUser{SID: sidA}, nil
 	}, worker, func(string, ...any) {})
@@ -598,6 +600,10 @@ func TestAppBlockPendingSendsNoReceiptAndRechecksSoon(t *testing.T) {
 	step(2 * time.Second)
 	if len(w.receipts) != 0 || apps.calls < 2 || consoleCalls != 1 {
 		t.Fatalf("pending: receipts=%v apply=%d console=%d", w.receipts, apps.calls, consoleCalls)
+	}
+	// AppLocker kutilayotganda brauzer siyosati qo'llanadi (bir marta: drift oralig'igacha qayta emas).
+	if w.applies != 1 {
+		t.Fatalf("brauzer siyosati pending paytida %d marta qo'llandi", w.applies)
 	}
 	apps.result = hub.RuleResult{State: hub.RuleApplied}
 	step(3 * time.Second)

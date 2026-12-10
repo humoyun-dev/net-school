@@ -121,6 +121,9 @@ func failed(code string) hub.RuleResult { return hub.RuleResult{State: hub.RuleF
 // tez orada qayta chaqiradi.
 func (e *Engine) Pending() bool { return e.pending }
 
+// ClearPending oxirgi natija eskirgan (chaqiruvchi konsol tekshiruvini kutmoqda): Pending false.
+func (e *Engine) ClearPending() { e.pending = false }
+
 func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleResult, suspended bool) (map[string]hub.RuleResult, []string) {
 	e.pending = false
 	rules := map[string]hub.RuleResult{}

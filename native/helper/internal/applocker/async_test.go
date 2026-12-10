@@ -222,3 +222,31 @@ func TestAsyncAllowListChangeWhileRunInFlight(t *testing.T) {
 		t.Fatalf("eski natija qoldi: %+v", got)
 	}
 }
+
+// Natija cheksiz kutilmaydi: ~5 daqiqadan keyin rost `failed`, fon ishi davom etadi va tugagach natija ko'rinadi.
+func TestAsyncPendingDeadline(t *testing.T) {
+	w := newWorld(t)
+	g := gated(w)
+	a := newAsync(t, w, g)
+	if got, _ := a.Apply(nil); got != pending {
+		t.Fatalf("%+v", got)
+	}
+	<-g.entered
+	w.now = w.now.Add(pendingDeadline - time.Second)
+	if got, _ := a.Apply(nil); got != pending {
+		t.Fatalf("muddatdan oldin: %+v", got)
+	}
+	w.now = w.now.Add(time.Second)
+	if got, changed := a.Apply(nil); got != unavailable || changed {
+		t.Fatalf("muddat tugadi: %+v %v", got, changed)
+	}
+	close(g.gate)
+	waitIdle(t, a)
+	if got, _ := a.Apply(nil); got != applied {
+		t.Fatalf("natija kelgach: %+v", got)
+	}
+	// Yangi kutish davri yangidan sanaladi.
+	if got, _ := a.Apply(telegram); got != pending {
+		t.Fatalf("yangi davr: %+v", got)
+	}
+}

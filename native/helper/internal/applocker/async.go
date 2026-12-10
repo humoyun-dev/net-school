@@ -3,6 +3,7 @@ package applocker
 import (
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
@@ -19,14 +20,19 @@ type Async struct {
 	mu      sync.Mutex
 	want    op
 	allowed []hub.AllowedApp // so'nggi so'ralgan ruxsat ro'yxati
-	running bool             // fon goroutine'i Block ustida ishlayapti (bir vaqtda bitta)
-	again   bool             // ish paytida yana so'raldi
+	// pendingSince natija kutilayotgan uzluksiz davr boshlanishi (nol — kutilmayapti).
+	pendingSince time.Time
+	running      bool // fon goroutine'i Block ustida ishlayapti (bir vaqtda bitta)
+	again        bool // ish paytida yana so'raldi
 	// result va changed — want opApply bo'lgandan beri tugagan so'nggi Apply natijasi (changed bir marta beriladi);
 	// err — want o'rnatilgandan beri tugagan so'nggi Suspend yoki Restore xatosi.
 	result  *hub.RuleResult
 	changed bool
 	err     error
 }
+
+// pendingDeadline Async natijasi shuncha kutilsa `pending` o'rniga `failed/applocker_unavailable`.
+const pendingDeadline = 5 * time.Minute
 
 type op int
 
@@ -47,8 +53,18 @@ func (a *Async) Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool) {
 	}
 	a.request(opApply)
 	if a.result == nil {
+		// Cheksiz kutish yo'q: PowerShell/bridge osilib qolsa ham ~5 daqiqadan keyin rost `failed` beriladi (ish fonda
+		// davom etadi va natijasi keyingi chaqiruvlarda ko'rinadi).
+		now := a.b.now()
+		if a.pendingSince.IsZero() {
+			a.pendingSince = now
+		}
+		if now.Sub(a.pendingSince) >= pendingDeadline {
+			return failed(codeUnavailable), false
+		}
 		return hub.RuleResult{State: hub.RulePending}, false
 	}
+	a.pendingSince = time.Time{}
 	changed := a.changed
 	a.changed = false
 	return *a.result, changed
