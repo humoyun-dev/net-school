@@ -25,6 +25,15 @@ func TestLayoutPathsPerOSMatchTheSpec(t *testing.T) {
 			}
 		}
 	}
+	wantExe := map[string]string{
+		"linux":  "/opt/netschool/companion/netschool-companion",
+		"darwin": "/Library/NetSchool/companion/NetSchool Companion.app/Contents/MacOS/NetSchool Companion",
+	}
+	for goos, want := range wantExe {
+		if p, _ := ForOS(goos); p.CompanionExe != want {
+			t.Errorf("%s CompanionExe = %q, want %q", goos, p.CompanionExe, want)
+		}
+	}
 	if _, err := ForOS("windows"); err == nil {
 		t.Error("windows uchun ForOS xato qaytarishi kerak")
 	}

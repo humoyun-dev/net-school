@@ -1,6 +1,7 @@
-// Package layout helper va Companion fayllarining Windows'dagi joylashuvi. Yo'llar Known Folders'dan olingan
-// ildizlardan yasaladi (muhit o'zgaruvchilariga ishonilmaydi). `install` va xizmat (`run`) bir xil jadvaldan
-// foydalanadi. Toza: har OS'da test qilinadi, shuning uchun ajratuvchi doim `\`.
+// Package layout helper va Companion fayllarining joylashuvi. Windows yo'llari (`New`) Known Folders'dan olingan
+// ildizlardan yasaladi (muhit o'zgaruvchilariga ishonilmaydi, ajratuvchi `\`); Linux va macOS yo'llari (`ForOS`)
+// qat'iy, ajratuvchi `/`. `install` va xizmat (`run`) bir xil jadvaldan foydalanadi. Toza: har host'da har OS
+// uchun test qilinadi.
 package layout
 
 import (
@@ -10,6 +11,12 @@ import (
 
 // CompanionExe Companion paketidagi exe nomi (apps/companion/scripts/pack-win.mjs `EXE`).
 const CompanionExe = "NetSchool Companion.exe"
+
+// CompanionExe'ning Linux va macOS'dagi muqobillari: Companion katalogiga nisbatan yo'l (P2e paketi shu yerga qo'yadi).
+const (
+	companionExeLinux  = "netschool-companion"
+	companionExeDarwin = "NetSchool Companion.app/Contents/MacOS/NetSchool Companion"
+)
 
 // HelperExe helper binary'sining Windows'dagi o'rnatilgan nomi; boshqa OS uchun `HelperExeName`.
 const HelperExe = "netschool-helper.exe"
@@ -64,15 +71,15 @@ func joinSep(sep, base string, parts ...string) string {
 }
 
 // ForOS Unix (linux, darwin) uchun qat'iy yo'llar (spec §4). Windows ildizlari Known Folders'dan olinadi, shuning
-// uchun u yerda `New` ishlatiladi. Toza: har host'da har OS uchun test qilinadi. Companion fayli va Windows'ga xos
-// maydonlar (Explorer) bu yerda bo'sh.
+// uchun u yerda `New` ishlatiladi. Toza: har host'da har OS uchun test qilinadi. Windows'ga xos va hali Unix'da
+// ishlatilmaydigan maydonlar (Explorer, CADJournal, ...) bo'sh: ularni ishlatuvchi kod bo'shligini tekshirishi shart.
 func ForOS(goos string) (Paths, error) {
-	var root, dataRoot string
+	var root, dataRoot, companionExe string
 	switch goos {
 	case "linux":
-		root, dataRoot = "/opt/netschool", "/var/lib/netschool"
+		root, dataRoot, companionExe = "/opt/netschool", "/var/lib/netschool", companionExeLinux
 	case "darwin":
-		root, dataRoot = "/Library/NetSchool", "/Library/Application Support/NetSchool"
+		root, dataRoot, companionExe = "/Library/NetSchool", "/Library/Application Support/NetSchool", companionExeDarwin
 	default:
 		return Paths{}, fmt.Errorf("layout: %q uchun qat'iy yo'llar yo'q", goos)
 	}
@@ -83,6 +90,7 @@ func ForOS(goos string) (Paths, error) {
 		HelperDir:        j(root, "helper"),
 		HelperExe:        j(root, "helper", HelperExeName(goos)),
 		CompanionDir:     j(root, "companion"),
+		CompanionExe:     j(root, "companion", companionExe),
 		DataRoot:         dataRoot,
 		HelperData:       data,
 		DeviceJSON:       j(data, "device.json"),
