@@ -45,9 +45,9 @@ const RPM_REQUIRES = [
 // `enroll` Windows'dagi enroll.cmd kabi: Electron Node sifatida enroll.mjs'ni ishga tushiradi (RunAsNode fuse'i
 // yoqiq qoladi). Helper o'rnatuvchi allaqachon paket bilan o'rnatilgan: tartib install → sudo enroll (ADR 0027).
 const ENROLL_SH = `#!/bin/sh
-# Ro'yxatdan o'tkazish (root sifatida): sudo ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem>
+# Ro'yxatdan o'tkazish (root sifatida): sudo NETSCHOOL_ENROLL_TOKEN=nse_... ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem>
 if [ "$(id -u)" -ne 0 ]; then
-  echo "enroll root huquqini talab qiladi: sudo ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem>" >&2
+  echo "enroll root huquqini talab qiladi: sudo NETSCHOOL_ENROLL_TOKEN=nse_... ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem> (yoki --token nse_...)" >&2
   exit 5
 fi
 ELECTRON_RUN_AS_NODE=1 exec ${COMPANION_EXE} ${COMPANION}/resources/app/dist/enroll.mjs "$@"
@@ -56,13 +56,17 @@ ELECTRON_RUN_AS_NODE=1 exec ${COMPANION_EXE} ${COMPANION}/resources/app/dist/enr
 // Helper'ni o'zi o'rnatgan layout yo'lidan ishga tushiramiz (u o'zini nusxalamaydi). systemd ishlamasa (konteyner,
 // chroot) xizmat yoqilmaydi, lekin paket xatosiz o'rnatiladi va xabar chiqadi; systemd bor-u helper yiqilsa skript
 // xato bilan tugaydi (dpkg paketni "sozlanmagan" holda qoldiradi, `dpkg --configure -a` bilan qayta uriniladi).
-// chrome-sandbox'ning setuid biti helper nusxalashidan keyin tiklanadi (usiz Electron sandbox'siz ishga tushmaydi).
-const POST_BODY = `if [ -d /run/systemd/system ]; then
-  ${HELPER} install --companion-dir ${COMPANION}
+// Helper xatosi `rc`da saqlanadi va chmod'dan keyin `exit $rc` bilan qaytariladi: rpm skriptlari `-e`siz ishlaydi
+// (chiqish kodi oxirgi buyruqniki), shuning uchun usiz yiqilgan o'rnatish "muvaffaqiyatli" ko'rinardi.
+// chrome-sandbox'ning setuid biti paket yuklamasida ham bor; chmod uni har holda kafolatlaydi (usiz Electron ishga tushmaydi).
+const POST_BODY = `rc=0
+if [ -d /run/systemd/system ]; then
+  ${HELPER} install --companion-dir ${COMPANION} || rc=$?
 else
   echo "netschool: systemd ishlamayapti, helper xizmati yoqilmadi. systemd bor tizimda ishga tushiring: ${HELPER} install --companion-dir ${COMPANION}" >&2
 fi
-chmod 4755 ${SANDBOX}`;
+chmod 4755 ${SANDBOX}
+exit $rc`;
 
 // Faqat to'liq o'chirishda: uninstall helper.key va device.json'ni ham o'chiradi, yangilashda esa ular saqlanishi kerak.
 const UNINSTALL_RUN = `if [ -x ${HELPER} ]; then
@@ -199,7 +203,8 @@ export async function packLinux({
     kind: 'Linux',
   });
   assertNotTestBuild(appDistDir);
-  // Rejimlar: group/other yozish biti olib tashlanadi, setuid (chrome-sandbox) saqlanadi.
+  // Rejimlar: group/other yozish biti olib tashlanadi. Haqiqiy Electron zip'ida chrome-sandbox 0755 (setuid yo'q),
+  // shuning uchun 4755 aniq qo'yiladi (deb ma'lumotlari va rpm %attr).
   const files = [];
   const add = (path, data, mode) => files.push({ path, data, mode: fmtMode(mode & ~0o022) });
   for (const e of readZip(await getElectronZip({ version, arch }), { withModes: true })) {
@@ -207,6 +212,7 @@ export async function packLinux({
     if (((e.mode ?? 0) & 0o170000) === 0o120000)
       throw new Error(`refusing to pack: symlink ${e.name} in the Electron zip`);
     if (e.name === 'electron') add(COMPANION_EXE, flipFuses(e.data), 0o755);
+    else if (e.name === 'chrome-sandbox') add(SANDBOX, e.data, 0o4755);
     else add(`${COMPANION}/${e.name}`, e.data, e.mode ?? 0o644);
   }
   for (const e of appPayloadEntries(appDistDir)) add(`${COMPANION}/resources/app/${e.path}`, e.data, 0o644);

@@ -17,11 +17,11 @@ const fuseWire = (fuses = '101100011') =>
 const fakeElf = (arch: string) =>
   Buffer.concat([Buffer.from('\x7fELF electron '), Buffer.from(`${arch} `), fuseWire(), Buffer.from(' tail')]);
 
-// Haqiqiy Electron linux zip'i kabi: rejimlar central directory'da (chrome-sandbox 4755).
+// Haqiqiy Electron linux zip'i kabi: rejimlar central directory'da (chrome-sandbox 0755: setuid zip'da yo'q).
 function fakeElectronZip(arch: string): Buffer {
   return writeZip([
     { name: 'electron', data: fakeElf(arch), mode: 0o755 },
-    { name: 'chrome-sandbox', data: Buffer.from('sandbox'), mode: 0o4755 },
+    { name: 'chrome-sandbox', data: Buffer.from('sandbox'), mode: 0o755 },
     { name: 'chrome_crashpad_handler', data: Buffer.from('crashpad'), mode: 0o755 },
     { name: 'libffmpeg.so', data: Buffer.from('ffmpeg'), mode: 0o775 },
     { name: 'locales/en-US.pak', data: Buffer.from('pak'), mode: 0o664 },
@@ -131,7 +131,7 @@ describe('Linux packages', () => {
     expect(m('/opt/netschool/enroll')).toBe('0755');
     expect(m(`${c}/netschool-companion`)).toBe('0755');
     expect(m(`${c}/chrome_crashpad_handler`)).toBe('0755');
-    // group-writable bit olib tashlanadi; setuid chrome-sandbox saqlanadi.
+    // group-writable bit olib tashlanadi; chrome-sandbox zip'da 0755 bo'lsa ham paketda aniq 4755.
     expect(m(`${c}/libffmpeg.so`)).toBe('0755');
     expect(m(`${c}/locales/en-US.pak`)).toBe('0644');
     expect(m(`${c}/chrome-sandbox`)).toBe('4755');
@@ -222,8 +222,10 @@ describe('Linux packages', () => {
       // systemd yo'q (konteyner) bo'lsa xizmatni yoqish o'tkazib yuboriladi, paket yarim holatda qolmaydi.
       expect(post).toContain('/run/systemd/system');
       expect(post).toMatch(/chmod 4755 \/opt\/netschool\/companion\/chrome-sandbox/);
-      // sandbox'ni install'dan keyin tiklash (helper nusxalashi setuid'ni tushiradi).
       expect(post.indexOf('chmod 4755')).toBeGreaterThan(post.indexOf('install --companion-dir'));
+      // helper xatosi yutilmaydi: rpm skripti `-e`siz ishlaydi, chiqish kodi oxirgi buyruqniki bo'lardi.
+      expect(post).toMatch(/install --companion-dir \/opt\/netschool\/companion \|\| rc=\$\?/);
+      expect(post.indexOf('exit $rc')).toBeGreaterThan(post.indexOf('chmod 4755'));
     }
     const postinst = text(byKind('deb'), 'DEBIAN/postinst');
     expect(postinst.startsWith('#!/bin/sh\nset -e\n')).toBe(true);
