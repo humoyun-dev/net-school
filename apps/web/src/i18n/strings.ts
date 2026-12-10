@@ -201,7 +201,7 @@ export const uz = {
   'policy.devTools': "Dasturchi asboblarini o'chirish",
   'policy.os': 'OS cheklovlari',
   'policy.osHint':
-    "Cheklovlar faqat Windows'da qo'llanadi. Dastur o'rnatish taqiqi yoqilsa, standart foydalanuvchi faqat Windows va Program Files papkalaridagi dasturlarni ishga tushira oladi: boshqa joydagi dasturlar, installerlar va skriptlar bloklanadi. Administrator sifatida ishga tushirilgan dasturlar cheklanmaydi. Yoqishdan oldin nechta kompyuterga ta'sir qilishi ko'rsatilib, tasdiq so'raladi.",
+    "Cheklovlar faqat Windows'da qo'llanadi. Dastur o'rnatish taqiqi yoqilsa, standart foydalanuvchi faqat Windows va Program Files papkalaridagi dasturlarni ishga tushira oladi: boshqa joydagi dasturlar, installerlar va skriptlar bloklanadi. Administratorlar ham bloklanadi (administrator sifatida ishga tushirilgan installer ham): dastur faqat panel orqali o'rnatiladi. Yoqishdan oldin nechta kompyuterga ta'sir qilishi ko'rsatilib, tasdiq so'raladi.",
   'policy.os.standardUser': 'Talaba standart foydalanuvchi',
   'policy.os.blockAppInstall': "Dastur o'rnatish va o'chirishni taqiqlash",
   'policy.os.lockWallpaper': 'Oboi va desktopni qulflash',
@@ -883,7 +883,7 @@ const ru: Strings = {
   'policy.devTools': 'Отключить инструменты разработчика',
   'policy.os': 'Ограничения ОС',
   'policy.osHint':
-    'Ограничения применяются только на Windows. При запрете установки программ обычный пользователь может запускать программы только из папок Windows и Program Files: программы из других мест, установщики и скрипты блокируются. Программы, запущенные от имени администратора, не ограничиваются. Перед включением показывается число затронутых компьютеров и запрашивается подтверждение.',
+    'Ограничения применяются только на Windows. При запрете установки программ обычный пользователь может запускать программы только из папок Windows и Program Files: программы из других мест, установщики и скрипты блокируются. Администраторы тоже блокируются (даже установщик, запущенный от имени администратора): программы устанавливаются только через панель. Перед включением показывается число затронутых компьютеров и запрашивается подтверждение.',
   'policy.os.standardUser': 'Студент — обычный пользователь',
   'policy.os.blockAppInstall': 'Запретить установку и удаление программ',
   'policy.os.lockWallpaper': 'Заблокировать обои и рабочий стол',
@@ -1562,7 +1562,7 @@ const en: Strings = {
   'policy.devTools': 'Disable developer tools',
   'policy.os': 'OS restrictions',
   'policy.osHint':
-    'These restrictions apply on Windows only. With app install blocking on, standard users can run programs only from the Windows and Program Files folders: programs elsewhere, installers and scripts are blocked. Programs run as administrator are not restricted. Before it is turned on, the number of affected computers is shown and you are asked to confirm.',
+    'These restrictions apply on Windows only. With app install blocking on, standard users can run programs only from the Windows and Program Files folders: programs elsewhere, installers and scripts are blocked. Administrators are blocked too (even an installer run as administrator): apps are installed only through the panel. Before it is turned on, the number of affected computers is shown and you are asked to confirm.',
   'policy.os.standardUser': 'Students are standard users',
   'policy.os.blockAppInstall': 'Block installing and removing apps',
   'policy.os.lockWallpaper': 'Lock wallpaper and desktop',

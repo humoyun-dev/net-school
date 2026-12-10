@@ -47,6 +47,11 @@ uchun har kompyuterda:
 
 - **Paneldan** (bosh administrator): [compose README](../../infra/compose/README.md#netschoolni-markazdan-yangilash). Darsdagi kompyuter dars tugagach yangilanadi; yangi Helper 3 daqiqada hub'ga yetmasa eskisi o'zi qaytadi.
 - Yangi paketni yoyib `install.cmd` (administrator). Qayta ro'yxatdan o'tkazish shart emas.
+- **Dastur taqiqi (`os.blockAppInstall`) amalda bo'lgan kompyuterda administrator ham bloklanadi** (2026-12-10):
+  `Downloads`dagi paketning `.cmd` va `.exe` fayllari ishlamaydi. Paketni `%ProgramFiles%` ostidagi papkaga yoying
+  (masalan `C:\Program Files\NetSchool-paket`) yoki avval faqat shu kompyuter uchun taqiqni vaqtincha olib turing
+  (§4 dagi 2–3-qadamlar). Bu §4 dagi `uninstall.cmd` va MeshAgent `agent.exe` ga ham tegishli. Boshqa dasturlarni
+  o'rnatish — faqat panel orqali yoki shu kompyuter uchun vaqtincha olib turib.
 - O'rnatish yarmida yiqilsa helper eski nusxaga **o'zi qaytadi** va eski xizmatni qayta ishga tushiradi.
 - Muvaffaqiyatli o'rnatilgan versiyadan qaytish: oldingi paketning `install.cmd` ini ishga tushiring (oldingi
   paket zip'ini saqlab qo'ying).
@@ -59,7 +64,7 @@ uchun har kompyuterda:
 
 ## 4. O'chirish (faqat IT)
 
-`uninstall.cmd` (paket papkasidan, administrator): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
+`uninstall.cmd` (paket papkasidan, administrator; taqiq amalda bo'lsa paket `%ProgramFiles%` ostida bo'lsin, §3): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
 `agent.exe` → Uninstall. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
 Dastur taqiqi (`os.blockAppInstall`) yoqilgan bo'lsa, `uninstall.cmd` AppLocker qoidalarini SYSTEM huquqida bir

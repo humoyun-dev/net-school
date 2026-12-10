@@ -56,10 +56,10 @@ try {
         [void]$rule.AppendChild($conditions)
         [void]$appx.AppendChild($rule)
     }
-    # Himoya tekshiruvi: har kolleksiyada administratorlar uchun ruxsat qoidasi bo'lishi shart.
+    # Himoya tekshiruvi: har kolleksiyada SYSTEM (S-1-5-18) uchun ruxsat qoidasi bo'lishi shart.
     foreach ($collection in $rules.SelectNodes("//RuleCollection")) {
-        if (-not $collection.SelectSingleNode("*[@UserOrGroupSid='S-1-5-32-544' and @Action='Allow']")) {
-            throw "rules.xml: $($collection.Type) kolleksiyasida administrator qoidasi yo'q. Hech narsa o'zgartirilmadi."
+        if (-not $collection.SelectSingleNode("*[@UserOrGroupSid='S-1-5-18' and @Action='Allow']")) {
+            throw "rules.xml: $($collection.Type) kolleksiyasida SYSTEM qoidasi yo'q. Hech narsa o'zgartirilmadi."
         }
     }
     $rules.Save($appliedPath)

@@ -3,6 +3,10 @@
   NetSchool AppLocker qoidalari (P2h, spike). Dll kolleksiyasi ataylab sozlanmagan.
   DIQQAT: bu faylni o'zicha qo'llamang. Appx kolleksiyasida Everyone uchun qoidalar yo'q: ularni apply.ps1
   o'rnatilgan paketlardan yasaydi. Ularsiz standart foydalanuvchida Start menyu va boshqa ilovalar ochilmaydi.
+  Hammasiga ruxsat faqat LocalSystem (S-1-5-18): NetSchool helper (P2g markaziy o'rnatish, o'z-o'zini yangilash),
+  MeshAgent, Windows Update/TrustedInstaller, antivirus. Administratorlar uchun alohida qoida yo'q (egasi qarori,
+  2026-12-10): ular ham Everyone ro'yxatida — Windows va Program Files, MSI faqat %WINDIR%\Installer, paketli
+  ilovalar faqat o'rnatilganlari snapshot'i.
 -->
 <AppLockerPolicy Version="1">
   <RuleCollection Type="Exe" EnforcementMode="Enabled">
@@ -30,7 +34,7 @@
         <FilePathCondition Path="%PROGRAMFILES%\*" />
       </Conditions>
     </FilePathRule>
-    <FilePathRule Id="8803b77d-7f65-4ab8-a10f-b12d2ea3ca47" Name="NetSchool: administratorlar" Description="" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+    <FilePathRule Id="8803b77d-7f65-4ab8-a10f-b12d2ea3ca47" Name="NetSchool: SYSTEM" Description="" UserOrGroupSid="S-1-5-18" Action="Allow">
       <Conditions>
         <FilePathCondition Path="*" />
       </Conditions>
@@ -61,7 +65,7 @@
         <FilePathCondition Path="%PROGRAMFILES%\*" />
       </Conditions>
     </FilePathRule>
-    <FilePathRule Id="22ba3cca-0115-4ac2-b352-89a11b33e70b" Name="NetSchool: administratorlar" Description="" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+    <FilePathRule Id="22ba3cca-0115-4ac2-b352-89a11b33e70b" Name="NetSchool: SYSTEM" Description="" UserOrGroupSid="S-1-5-18" Action="Allow">
       <Conditions>
         <FilePathCondition Path="*" />
       </Conditions>
@@ -73,14 +77,14 @@
         <FilePathCondition Path="%WINDIR%\Installer\*" />
       </Conditions>
     </FilePathRule>
-    <FilePathRule Id="1c194f62-3c83-4044-a76c-7e7f95956262" Name="NetSchool: administratorlar" Description="" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+    <FilePathRule Id="1c194f62-3c83-4044-a76c-7e7f95956262" Name="NetSchool: SYSTEM" Description="" UserOrGroupSid="S-1-5-18" Action="Allow">
       <Conditions>
         <FilePathCondition Path="*" />
       </Conditions>
     </FilePathRule>
   </RuleCollection>
   <RuleCollection Type="Appx" EnforcementMode="Enabled">
-    <FilePublisherRule Id="26a8607d-ed9e-4a56-bf57-d2f4c8d75aa1" Name="NetSchool: administratorlar" Description="" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+    <FilePublisherRule Id="26a8607d-ed9e-4a56-bf57-d2f4c8d75aa1" Name="NetSchool: SYSTEM" Description="" UserOrGroupSid="S-1-5-18" Action="Allow">
       <Conditions>
         <FilePublisherCondition PublisherName="*" ProductName="*" BinaryName="*">
           <BinaryVersionRange LowSection="*" HighSection="*" />

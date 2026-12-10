@@ -38,7 +38,7 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 |---|---|---|---|---|
 | B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` va `os.lockWallpaper` — `failed/user_is_admin`; `os.blockAppInstall` ham `user_is_admin` (qoidalar mashina darajasida yoziladi); `applied` yo'q | pending | pending |
 | B2 | Admin hisobining registry'siga oboi qulfi yozilmagan (`HKCU\...\Policies`) | yozilmagan | pending | pending |
-| B3 | Admin: "Yuklanmalar"dagi `.exe` — ko'tarilgan ("Запуск от имени администратора") va ko'tarilmagan | ko'tarilgan ishlaydi; ko'tarilmagan bloklanishi mumkin (spike: admin `AppData` tray dasturi bloklandi), natijani yozing | pending | pending |
+| B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | pending | pending |
 | B4 | Bir mashinada admin keyin standart hisob (qayta kirish) | standartda qulf o'z hive'ida, admin hive'i toza | pending | pending |
 
 ## C. Hisoblarni standartga o'tkazish (demote / restore)
@@ -74,12 +74,12 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | E1 | Bizniki bo'lmagan lokal AppLocker siyosati bor mashina | `failed/existing_policy`, siyosatga tegilmaydi | pending | pending |
 | E2 | Domen kompyuteri, GPO AppLocker qoidasi | `domain_policy_conflict` | not_tested | not_tested |
 | E3 | Qoida o'chirildi (panel) | bizning yozuvlar olib tashlanadi, `System32\AppLocker\MDM`da fayl qolmaydi; `AppIDSvc` start turi qaytmasligi mumkin (best effort), siyosatsiz bloklamaydi | pending | pending |
-| E4 | **Uninstall o'quvchilar tizimdan chiqqan paytda** (`uninstall.cmd`, admin) | one-shot SYSTEM vazifasi `applocker-restore` qoidalarni olib tashlaydi; reboot'siz Downloads'dagi `.exe` ochiladi | pending | pending |
+| E4 | **Uninstall o'quvchilar tizimdan chiqqan paytda** (`uninstall.cmd`, admin; taqiq amalda, shuning uchun paket papkasi `%ProgramFiles%` ostida — `Downloads`dan admin ham bloklanadi) | one-shot SYSTEM vazifasi `applocker-restore` qoidalarni olib tashlaydi; reboot'siz Downloads'dagi `.exe` ochiladi | pending | pending |
 | E5 | **Uninstall zaxira yo'li** ([o'rnatish §4](../../install/windows.md#4-ochirish-faqat-it)): faqat shu kompyuter uchun vaqtincha olib turish (90 daqiqa), 5 daqiqa kuting, plitka hali "vaqtincha olib turilgan" (receipt `failed/suspended`, `apply_failed` emas), olib turish tugamasdan uninstall | qoidalarni xizmat olib tashlagan; uninstall chiqishida "SYSTEM vazifasi orqali" qatori yo'q, uninstall toza, `System32\AppLocker\MDM` da fayl yo'q | pending | pending |
 | E6 | Uninstall'dan keyin hisoblar | demote qilinganlar o'zi qaytmaydi; ro'yxat chiqadi, jurnal qoladi | pending | pending |
 | E7 | Uninstall'dan keyin oboi qulfi | har yuklangan va yuklanmagan hive'da qaytariladi | pending | pending |
 | E8 | Helper jarayoni o'ldirilsa | PowerShell bolalari ham o'ladi (Job), yetim qoidalar keyingi startda jurnalsiz ham o'zlashtiriladi | pending | pending |
-| E9 | **Jurnalsiz qoidalar** (eski helper'ga qaytish taqlidi): qoidalar amalda, `sc stop NetSchoolHelper`, `%ProgramData%\NetSchool\helper\applocker-journal.json` ni o'chiring, keyin `uninstall.cmd` | uninstall MDM fayllarini ko'rib SYSTEM vazifasini ishga tushiradi, qoidalar olib tashlanadi, Downloads'dagi `.exe` ochiladi | pending | pending |
+| E9 | **Jurnalsiz qoidalar** (eski helper'ga qaytish taqlidi): qoidalar amalda, `sc stop NetSchoolHelper`, `%ProgramData%\NetSchool\helper\applocker-journal.json` ni o'chiring, keyin `uninstall.cmd` (paket papkasi `%ProgramFiles%` ostida, E4 kabi) | uninstall MDM fayllarini ko'rib SYSTEM vazifasini ishga tushiradi, qoidalar olib tashlanadi, Downloads'dagi `.exe` ochiladi | pending | pending |
 | E10 | [Favqulodda olib tashlash](#favqulodda-olib-tashlash) buyrug'i: SYSTEM sifatida, keyin administrator sifatida (`netschool-helper.exe applocker-restore` to'g'ridan-to'g'ri) | SYSTEM: natija fayli bo'sh, qoidalar yo'q. Administrator: xato ("tasdiqlanmadi" yoki kirish rad etildi), soxta muvaffaqiyat yo'q | pending | pending |
 
 ## F. Domen va profil holatlari
@@ -116,7 +116,8 @@ Program Files'dan tashqaridagi dasturlar bloklangan): `netschool-helper.exe appl
 ParentID (`./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/NetSchool`) ostidagi yozuvlarni olib tashlaydi,
 begona AppLocker siyosatiga tegmaydi.
 
-- Eng oddiy yo'l: joriy paketning `install.cmd`, keyin `uninstall.cmd`. Uninstall jurnal bo'lmasa ham
+- Eng oddiy yo'l: joriy paketning `install.cmd`, keyin `uninstall.cmd` (qoidalar amalda: paket papkasi `%ProgramFiles%`
+  ostida bo'lsin, `Downloads`dan administrator ham bloklanadi). Uninstall jurnal bo'lmasa ham
   `System32\AppLocker\MDM` da fayl ko'rsa SYSTEM vazifasini o'zi ishga tushiradi.
 - Qo'lda (uninstall'siz): joriy (2026-12-09 yoki yangi) helper o'rnatilgan bo'lsin — buyruq
   `%ProgramData%\NetSchool\helper` katalogidan foydalanadi, eski helper'da bu buyruq yo'q. Xizmat to'xtatilgan
