@@ -5,7 +5,8 @@ const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
 
-export function readZip(buf) {
+// `withModes`: Unix rejimi (central directory external attributes) ham qaytariladi; Windows yo'li uni so'ramaydi.
+export function readZip(buf, { withModes = false } = {}) {
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== END) end -= 1;
   if (end < 0) throw new Error('not a zip file');
@@ -20,6 +21,7 @@ export function readZip(buf) {
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
     const local = buf.readUInt32LE(p + 42);
+    const mode = buf.readUInt16LE(p + 4) >> 8 === 3 ? buf.readUInt32LE(p + 38) >>> 16 : undefined;
     const name = buf.subarray(p + 46, p + 46 + nameLen).toString('utf8');
     p += 46 + nameLen + extraLen + commentLen;
     if (name.endsWith('/')) continue;
@@ -27,7 +29,8 @@ export function readZip(buf) {
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + compressed);
     if (method !== 0 && method !== 8) throw new Error(`unsupported zip method ${method} for ${name}`);
-    entries.push({ name, data: method === 8 ? inflateRawSync(raw) : Buffer.from(raw) });
+    const data = method === 8 ? inflateRawSync(raw) : Buffer.from(raw);
+    entries.push(withModes ? { name, data, mode } : { name, data });
   }
   return entries;
 }
@@ -36,7 +39,7 @@ export function writeZip(entries) {
   const locals = [];
   const centrals = [];
   let offset = 0;
-  for (const { name, data } of entries) {
+  for (const { name, data, mode } of entries) {
     const nameBuf = Buffer.from(name, 'utf8');
     const packed = deflateRawSync(data);
     const crc = crc32(data);
@@ -52,7 +55,8 @@ export function writeZip(entries) {
     locals.push(head, nameBuf, packed);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(CENTRAL, 0);
-    central.writeUInt16LE(20, 4);
+    // `mode` bo'lsa Unix fayli (version made by = 3, rejim yuqori 16 bitda); bo'lmasa baytlar avvalgidek.
+    central.writeUInt16LE(mode === undefined ? 20 : (3 << 8) | 20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
     central.writeUInt16LE(8, 10);
@@ -60,6 +64,7 @@ export function writeZip(entries) {
     central.writeUInt32LE(packed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(nameBuf.length, 28);
+    if (mode !== undefined) central.writeUInt32LE(((0o100000 | mode) << 16) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
     centrals.push(central, nameBuf);
     offset += 30 + nameBuf.length + packed.length;
