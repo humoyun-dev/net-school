@@ -9,5 +9,6 @@
   "action": { "default_title": "NetSchool", "default_popup": "popup.html" },
   "permissions": ["storage", "alarms", "declarativeNetRequest", "tabs", "enterprise.deviceAttributes"],
   "host_permissions": ["https://*/*", "http://*/*"],
+  "web_accessible_resources": [{ "resources": ["lock.html"], "matches": ["https://*/*", "http://*/*"] }],
   "storage": { "managed_schema": "managed_schema.json" }
 }

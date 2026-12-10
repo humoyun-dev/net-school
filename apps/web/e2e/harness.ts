@@ -35,7 +35,7 @@ export interface World {
 }
 
 // Chromium faqat test sertifikatining public key'iga ishonadi (TLS tekshiruvi o'chirilmaydi).
-function spki(certPem: string): string {
+export function spki(certPem: string): string {
   const der = createPublicKey(certPem).export({ type: 'spki', format: 'der' });
   return createHash('sha256').update(der).digest('base64');
 }

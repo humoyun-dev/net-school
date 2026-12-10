@@ -7,6 +7,7 @@ o'tish, imzolangan hub mijozi, heartbeat, halol capability hisoboti, yumshoq dar
 ```bash
 pnpm build:extension:chromeos                     # dist/ — unpacked, do'konga yuklash uchun
 pnpm vitest run --project unit extensions/chromeos
+pnpm test:e2e:chromeos                            # test build + haqiqiy Chromium (yangi headless) + haqiqiy hub
 ```
 
 ## Sozlama (faqat Google Admin)
@@ -51,7 +52,10 @@ Oddiy build'da bu yo'l bundle'da yo'q.
   miniatura `unsupported` (sababi bilan).
 - Blok holati heartbeat'dan, o'qituvchi matni `overlay.lock` buyrug'idan (`/device/commands?wait=0`, receipt bilan).
   Blokda har oynada `lock.html` oldinda va DNR session qoidasi barcha `main_frame` navigatsiyani unga yo'naltiradi;
-  o'quvchi tablari yopilmaydi, blok olinganda oldingi faol tab qaytadi. Lease (`until`) `chrome.storage.local`da:
+  o'quvchi tablari yopilmaydi, blok olinganda oldingi faol tab qaytadi. `lock.html` `web_accessible_resources`da:
+  usiz sahifaning o'zi boshlagan navigatsiya (havola, `location`) blok sahifasi o'rniga Chrome xato sahifasiga tushadi
+  (manzil satri va `tabs.create` ishlaydi). `use_dynamic_url` ishlatilmaydi — `runtime.getURL` dinamik id beradi,
+  tab esa statik id bilan ochiladi, blok tabi tanilmay qoladi. Lease (`until`) `chrome.storage.local`da:
   hub yo'qolsa lease tugagach blok o'zi ochiladi, SW qayta tug'ilsa qayta qo'llanadi.
 - Kalitni shu Chromebook'dagi boshqa profil almashtirsa (401), kengaytma o'z kaliti bilan qayta claim qiladi; kutish
   30 s dan ikki baravar, 10 daqiqagacha.
