@@ -111,6 +111,22 @@ describe('policies page', () => {
     expect(await screen.findByText("Boshqa admin siyosatni o'zgartirdi. Sahifani qayta yuklang.")).toBeTruthy();
   });
 
+  test('saving keeps the allowed apps already in the document', async () => {
+    const telegram = { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' };
+    const { sent } = setup({
+      current: version(1, { schemaVersion: 1, os: { blockAppInstall: true, allowedApps: [telegram] } }),
+    });
+    const box = (await screen.findByLabelText('Bloklangan saytlar')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'game.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));
+    const body = sent.find((s) => s.method === 'PUT')?.body as { os: unknown };
+    expect(body.os).toMatchObject({
+      blockAppInstall: true,
+      allowedApps: [telegram],
+    });
+  });
+
   test('allowed apps: rows are added, validated client-side and saved', async () => {
     const { sent } = setup();
     await screen.findByLabelText('Bloklangan saytlar');

@@ -72,7 +72,13 @@ describe('web policy', () => {
       devicePolicy({
         blocked: BLOCKED,
         browser: { incognito: 'disabled', devTools: 'disabled' },
-        os: { standardUser: true, blockAppInstall: true },
+        os: {
+          standardUser: true,
+          blockAppInstall: true,
+          allowedApps: [
+            { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, L=DUBAI, C=AE', product: 'TELEGRAM DESKTOP' },
+          ],
+        },
       }),
     );
     await wake();

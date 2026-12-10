@@ -421,7 +421,12 @@ export function devicePolicy(
     revision?: { org: number; site: number };
     hash?: string;
     browser?: Partial<{ managed: boolean; incognito: 'allowed' | 'disabled'; devTools: 'allowed' | 'disabled' }>;
-    os?: Partial<{ standardUser: boolean; blockAppInstall: boolean; lockWallpaper: boolean }>;
+    os?: Partial<{
+      standardUser: boolean;
+      blockAppInstall: boolean;
+      lockWallpaper: boolean;
+      allowedApps: { name: string; publisher: string; product: string }[];
+    }>;
     lesson?: { mode: 'off' | 'allowlist' | 'blocklist'; patterns: string[]; version?: number; hash?: string } | null;
   } = {},
 ): DevicePolicy {
@@ -432,7 +437,7 @@ export function devicePolicy(
       document: {
         web: { blocked: opts.blocked ?? [] },
         browser: { managed: false, incognito: 'allowed', devTools: 'allowed', ...opts.browser },
-        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, ...opts.os },
+        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [], ...opts.os },
       },
     },
     lesson: opts.lesson
