@@ -39,6 +39,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build:extension
+      - run: pnpm build:extension:chromeos
       # Capability matrix: dalilsiz `passed` yo'q (spec §7).
       - run: node scripts/poc/matrix.mjs
 

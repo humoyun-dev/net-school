@@ -235,6 +235,16 @@ importers:
         specifier: ^0.28.2
         version: 0.28.2
 
+  extensions/chromeos:
+    dependencies:
+      '@netschool/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+    devDependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+
   packages/contracts:
     dependencies:
       '@netschool/domain':

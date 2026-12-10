@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "NetSchool ChromeOS",
+  "description": "NetSchool classroom (managed by your school).",
+  "version": "0.1.0",
+  "minimum_chrome_version": "137",
+  "incognito": "not_allowed",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["storage", "alarms", "declarativeNetRequest", "tabs", "enterprise.deviceAttributes"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "storage": { "managed_schema": "managed_schema.json" }
+}

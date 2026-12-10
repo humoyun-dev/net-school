@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "hubOrigin": {
+      "title": "NetSchool hub",
+      "description": "Hub manzili, faqat https origin: https://hub.maktab.uz",
+      "type": "string"
+    },
+    "enrollmentToken": {
+      "title": "ChromeOS enrollment token",
+      "description": "Panelda IT admin yaratgan ko'p martalik token (nsc_...)",
+      "type": "string"
+    }
+  }
+}
