@@ -56,6 +56,13 @@ Oddiy build'da bu yo'l bundle'da yo'q.
 - Miniatura: heartbeat direktivasi (`intervalMs`, `maxWidth`) bo'lsa `chrome.tabs.captureVisibleTab` → `OffscreenCanvas`
   bilan kichraytirilgan JPEG, imzolangan `POST /api/v1/device/thumbnails` (brauzer WS sarlavhalarini qo'ya olmaydi).
   Kadr ≤ 256 KiB, interval ≥ 500 ms; `chrome://` kabi sahifa o'tkazib yuboriladi; direktiva yo'qolsa darhol to'xtaydi.
+- Web siyosati: heartbeat'dagi `policy` ishorasi (revision) o'zgarsa `GET /api/v1/device/policy`; effective web P2c
+  `toDnrRules` bilan DNR **dynamic** qoidalarga (id diapazoni 100001..110000, ustuvorlik ≤ 3; blok redirect — session
+  qoida, id 1000, ustuvorlik 100, to'qnashmaydi). Faqat o'z diapazonimiz almashtiriladi; SW qayta tug'ilsa qoidalar
+  qoladi va bir xil revision uchun qayta yozilmaydi. Receipt (`PUT /device/policy/receipt`): `web.*` faqat qoidalar
+  yozilib qayta o'qilgandan keyin `applied`; DNR rad etsa `failed` (`dnr_rejected`), qoida joyida yo'q bo'lsa
+  `not_applied`; `browser.*` va `os.*` — `unsupported` (`chromeos`, Google Admin boshqaradi). Dars qatlami lease'i
+  (120 s) hub yo'qolsa tugaydi va qoidalar bazaviyga qaytadi. Bloklangan sahifa — `blocked.html` (uz/ru/en).
 - Blok holati heartbeat'dan, o'qituvchi matni `overlay.lock` buyrug'idan (`/device/commands?wait=0`, receipt bilan).
   Blokda har oynada `lock.html` oldinda va DNR session qoidasi barcha `main_frame` navigatsiyani unga yo'naltiradi;
   o'quvchi tablari yopilmaydi, blok olinganda oldingi faol tab qaytadi. `lock.html` `web_accessible_resources`da:

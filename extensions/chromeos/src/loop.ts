@@ -3,12 +3,14 @@ import {
   type HeartbeatLesson,
   heartbeatResponseSchema,
   helpRequestSchema,
+  type PolicyHint,
 } from '@netschool/contracts';
 import { REPORT } from './capabilities.ts';
 import { ensureEnrolled } from './enroll.ts';
 import { Hub, HubError } from './hub.ts';
 import { DeviceIdentity } from './identity.ts';
 import { applyCommand, applyHeartbeat, reconcile } from './lock.ts';
+import { syncPolicy } from './policy.ts';
 import { clearState, readState, type State, writeState } from './state.ts';
 import { stopThumbnails, syncThumbnails } from './thumbnails.ts';
 
@@ -71,8 +73,9 @@ async function beat(): Promise<boolean> {
   const device = await deviceHub();
   if (!device) return false;
   let lesson: HeartbeatLesson | null;
+  let policy: PolicyHint | undefined;
   try {
-    ({ lesson } = heartbeatResponseSchema.parse(await device.hub.json('POST', '/api/v1/device/heartbeat', {})));
+    ({ lesson, policy } = heartbeatResponseSchema.parse(await device.hub.json('POST', '/api/v1/device/heartbeat', {})));
   } catch (err) {
     // Hub bir marta soatni moslab qayta imzolagan; yana 401 — kalitimiz endi qurilmaniki emas.
     if (err instanceof HubError && err.status === 401) {
@@ -80,10 +83,13 @@ async function beat(): Promise<boolean> {
       return false;
     }
     await writeState({ status: { online: false, help: false } });
+    // Hub yo'q: dars cheklovi lease'i tugagan bo'lsa qoidalar bazaviyga qaytadi.
+    await syncPolicy(null, undefined);
     return true;
   }
   await applyHeartbeat(lesson);
   syncThumbnails(device.hub, lesson?.thumbnails ?? null);
+  await syncPolicy(device.hub, policy);
   // Blok matni va natijasi buyruq orqali: tarmoq xatosida buyruq keyingi heartbeat'da qayta yetkaziladi.
   if (lesson) await pullCommands(device.hub).catch(() => undefined);
   await sendCapabilities(device.hub, device.deviceId).catch(() => undefined);

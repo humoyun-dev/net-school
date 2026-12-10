@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { toDnrRules } from '../../browser/src/rules.ts';
+import { CONFIG, devicePolicy, fakeHub, install, lesson, must, settle, until } from './fakes.ts';
+
+const T = 1_800_000_000_000;
+const BLOCKED = ['bad.example', '*.evil.example', 'games.example/play'];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: T });
+});
+
+afterEach(async () => {
+  await until(() => vi.getTimerCount() > 0, 'drain', 300).catch(() => undefined);
+  await settle();
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+const wake = () => import('../src/background.ts');
+
+function setup(policy: ReturnType<typeof devicePolicy> | null = devicePolicy({ blocked: BLOCKED })) {
+  const hub = fakeHub();
+  hub.policy = policy;
+  const fx = install({ managed: CONFIG, hub: hub.handle });
+  const beats = () => hub.accepted.filter((r) => r === 'POST /api/v1/device/heartbeat').length;
+  return { hub, fx, beats, dnr: fx.chrome.declarativeNetRequest };
+}
+
+const receipts = (hub: ReturnType<typeof fakeHub>, n = 1) =>
+  until(() => hub.policyReceipts.length >= n, `${n} policy receipts`);
+
+// Qoida id'lari (kengaytma o'zi surgan diapazonda), P2c `toDnrRules` bilan bir xil sonda.
+const ids = (rules: { id: number }[]) => rules.map((r) => r.id);
+
+describe('web policy', () => {
+  test('applies hub web rules as dynamic DNR rules and reports applied after reading them back', async () => {
+    const { hub, dnr } = setup();
+    await wake();
+    await receipts(hub);
+
+    const expected = toDnrRules({ block: [...BLOCKED].sort(), allowOnly: null });
+    expect(dnr.dynamic.rules).toHaveLength(expected.length);
+    expect(dnr.dynamic.rules.filter((r) => r.action.type === 'redirect')).not.toHaveLength(0);
+    for (const r of dnr.dynamic.rules.filter((r) => r.action.type === 'redirect')) {
+      expect(r.action.redirect?.extensionPath).toBe('/blocked.html');
+    }
+    expect(hub.policyFetches).toBe(1);
+    expect(hub.policyReceipts[0]).toEqual({
+      layer: 'baseline',
+      revision: { org: 1, site: 0 },
+      hash: 'a'.repeat(64),
+      rules: { 'web.blocked': { state: 'applied' } },
+    });
+  });
+
+  test('does not report applied when the rules are not there after writing', async () => {
+    const { hub, dnr } = setup();
+    dnr.dynamic.silentDrop = true;
+    await wake();
+    await receipts(hub);
+
+    expect(hub.policyReceipts[0]?.rules).toEqual({ 'web.blocked': { state: 'failed', code: 'not_applied' } });
+  });
+
+  test('browser and os items are reported unsupported', async () => {
+    const { hub } = setup(
+      devicePolicy({
+        blocked: BLOCKED,
+        browser: { incognito: 'disabled', devTools: 'disabled' },
+        os: { standardUser: true, blockAppInstall: true },
+      }),
+    );
+    await wake();
+    await receipts(hub);
+
+    const unsupported = { state: 'unsupported', code: 'chromeos' };
+    expect(must(hub.policyReceipts[0], 'receipt').rules).toEqual({
+      'web.blocked': { state: 'applied' },
+      'browser.incognito': unsupported,
+      'browser.devTools': unsupported,
+      'os.standardUser': unsupported,
+      'os.blockAppInstall': unsupported,
+    });
+  });
+
+  test('rule ids never collide with the lock redirect', async () => {
+    const { hub, dnr, beats } = setup();
+    hub.lesson = lesson({ locked: true, sequence: '1' });
+    await wake();
+    await receipts(hub);
+    await until(() => dnr.session.length === 1, 'lock rule');
+
+    const lockIds = ids(dnr.session);
+    expect(dnr.dynamic.rules.length).toBeGreaterThan(0);
+    expect(ids(dnr.dynamic.rules).filter((id) => lockIds.includes(id))).toEqual([]);
+    const lockPriority = must(dnr.session[0]?.priority, 'lock priority');
+    expect(Math.max(...dnr.dynamic.rules.map((r) => r.priority ?? 0))).toBeLessThan(lockPriority);
+
+    // Siyosat blok faol paytida o'zgaradi: faqat o'z diapazonimiz almashadi, blok qoidasi tegilmaydi.
+    const before = beats();
+    hub.policy = devicePolicy({ blocked: ['other.example'], revision: { org: 2, site: 0 }, hash: 'c' });
+    vi.advanceTimersByTime(10_000);
+    await receipts(hub, 2);
+    expect(beats()).toBeGreaterThan(before);
+    expect(ids(dnr.session)).toEqual(lockIds);
+    expect(dnr.dynamic.rules).toHaveLength(toDnrRules({ block: ['other.example'], allowOnly: null }).length);
+  });
+
+  test('a worker restart keeps the rules and does not rewrite them for the same revision', async () => {
+    const { hub, fx, beats, dnr } = setup();
+    await wake();
+    await receipts(hub);
+    const rules = structuredClone(dnr.dynamic.rules);
+    expect(dnr.dynamic.updates).toBe(1);
+
+    fx.restartWorker();
+    await wake();
+    await until(() => beats() === 2, 'heartbeat after restart');
+    await settle();
+
+    expect(dnr.dynamic.updates).toBe(1);
+    expect(dnr.dynamic.rules).toEqual(rules);
+    expect(hub.policyFetches).toBe(1);
+  });
+
+  test('rewrites the rules when the browser lost them', async () => {
+    const { hub, fx, beats, dnr } = setup();
+    await wake();
+    await receipts(hub);
+
+    dnr.dynamic.rules = [];
+    fx.restartWorker();
+    await wake();
+    await until(() => beats() === 2, 'heartbeat after restart');
+    await until(() => dnr.dynamic.rules.length > 0, 'rules restored');
+    expect(dnr.dynamic.updates).toBe(2);
+  });
+
+  test('too many patterns is a failed receipt, not a crash', async () => {
+    const many = Array.from({ length: 200 }, (_, i) => `site${i}.example`);
+    const { hub, dnr, beats } = setup(devicePolicy({ blocked: many }));
+    dnr.dynamic.limit = 10;
+    await wake();
+    await receipts(hub);
+
+    expect(hub.policyReceipts[0]?.rules).toEqual({ 'web.blocked': { state: 'failed', code: 'dnr_rejected' } });
+    expect(dnr.dynamic.rules).toEqual([]);
+    // Sikl davom etadi.
+    vi.advanceTimersByTime(10_000);
+    await until(() => beats() === 2, 'next heartbeat');
+  });
+
+  test('a lesson allowlist is enforced and removed when the hub stops sending it', async () => {
+    const { hub, dnr } = setup(
+      devicePolicy({ blocked: ['bad.example'], lesson: { mode: 'allowlist', patterns: ['ok.example'] } }),
+    );
+    await wake();
+    await receipts(hub, 2);
+
+    expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(true);
+    const lessonReceipt = must(
+      hub.policyReceipts.find((r) => r.layer === 'lesson'),
+      'lesson receipt',
+    );
+    expect(lessonReceipt.rules).toEqual({ 'web.lesson': { state: 'applied' } });
+
+    hub.policy = devicePolicy({ blocked: ['bad.example'] });
+    vi.advanceTimersByTime(10_000);
+    await until(() => !dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http'), 'allowlist removed');
+    expect(dnr.dynamic.rules).toHaveLength(toDnrRules({ block: ['bad.example'], allowOnly: null }).length);
+  });
+
+  test('an expired lesson lease falls back to the baseline while the hub is unreachable', async () => {
+    const { hub, dnr } = setup(
+      devicePolicy({ blocked: ['bad.example'], lesson: { mode: 'allowlist', patterns: ['ok.example'] } }),
+    );
+    await wake();
+    await receipts(hub, 2);
+    expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(true);
+
+    hub.down = true;
+    vi.setSystemTime(T + 121_000);
+    vi.advanceTimersByTime(10_000);
+    await until(() => !dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http'), 'lease expiry');
+  });
+});

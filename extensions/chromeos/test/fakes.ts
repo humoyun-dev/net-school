@@ -1,4 +1,4 @@
-import type { DeviceCommand, HeartbeatLesson } from '@netschool/contracts';
+import type { DeviceCommand, DevicePolicy, HeartbeatLesson } from '@netschool/contracts';
 import { vi } from 'vitest';
 import {
   deviceSigningInput,
@@ -117,8 +117,9 @@ export interface FakeTab {
 
 interface Rule {
   id: number;
+  priority?: number;
   action: { type: string; redirect?: { extensionPath: string } };
-  condition: { resourceTypes?: string[] };
+  condition: { resourceTypes?: string[]; urlFilter?: string };
 }
 
 // Brauzer: ikki oddiy oyna (1: a, b; 2: c), tablar, DNR session qoidalari, alarms va runtime xabarlari.
@@ -145,8 +146,26 @@ function fakeBrowser() {
     fire: (name: string) => alarms.onAlarm.emit({ name }),
   };
   const session: Rule[] = [];
+  // Dinamik qoidalar (brauzer qayta ishga tushsa ham qoladi): `limit` oshsa butun chaqiruv rad etiladi (atomik, Chrome kabi).
+  const dynamic = { rules: [] as Rule[], updates: 0, limit: 30_000, silentDrop: false };
   const declarativeNetRequest = {
     session,
+    dynamic,
+    getDynamicRules: async () => structuredClone(dynamic.rules),
+    updateDynamicRules: async ({
+      removeRuleIds = [],
+      addRules = [],
+    }: {
+      removeRuleIds?: number[];
+      addRules?: Rule[];
+    }) => {
+      dynamic.updates++;
+      const kept = dynamic.rules.filter((r) => !removeRuleIds.includes(r.id));
+      if (addRules.some((r) => kept.some((k) => k.id === r.id))) throw new Error('duplicate rule id');
+      if (kept.length + addRules.length > dynamic.limit) throw new Error('Rule count exceeded');
+      // `silentDrop`: chaqiruv xatosiz tugaydi, lekin qoidalar yozilmaydi (read-back shuni ushlashi kerak).
+      dynamic.rules = [...kept, ...(dynamic.silentDrop ? [] : structuredClone(addRules))];
+    },
     updateSessionRules: async ({
       removeRuleIds = [],
       addRules = [],
@@ -374,6 +393,41 @@ export function lesson(
   };
 }
 
+const HASH = (c: string) => c.repeat(64);
+
+// Hub'ning `GET /device/policy` javobi: bazaviy qatlam (effective) va ixtiyoriy dars qatlami.
+export function devicePolicy(
+  opts: {
+    blocked?: string[];
+    revision?: { org: number; site: number };
+    hash?: string;
+    browser?: Partial<{ managed: boolean; incognito: 'allowed' | 'disabled'; devTools: 'allowed' | 'disabled' }>;
+    os?: Partial<{ standardUser: boolean; blockAppInstall: boolean; lockWallpaper: boolean }>;
+    lesson?: { mode: 'off' | 'allowlist' | 'blocklist'; patterns: string[]; version?: number; hash?: string } | null;
+  } = {},
+): DevicePolicy {
+  return {
+    baseline: {
+      revision: opts.revision ?? { org: 1, site: 0 },
+      hash: HASH(opts.hash ?? 'a'),
+      document: {
+        web: { blocked: opts.blocked ?? [] },
+        browser: { managed: false, incognito: 'allowed', devTools: 'allowed', ...opts.browser },
+        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, ...opts.os },
+      },
+    },
+    lesson: opts.lesson
+      ? {
+          lessonId: LESSON_ID,
+          version: opts.lesson.version ?? 1,
+          hash: HASH(opts.lesson.hash ?? 'b'),
+          document: { schemaVersion: 1, web: { mode: opts.lesson.mode, patterns: opts.lesson.patterns } },
+          leaseSeconds: 120,
+        }
+      : null,
+  };
+}
+
 export function overlayCommand(
   type: 'overlay.lock' | 'overlay.unlock',
   sequence: string,
@@ -409,6 +463,10 @@ export function fakeHub() {
     // Qabul qilingan miniaturalar; `thumbnailStatus` — hub shu kod bilan rad etadi.
     frames: [] as { bytes: Uint8Array; contentType: string | undefined }[],
     thumbnailStatus: 204,
+    // Siyosat: heartbeat ishorasi shundan olinadi; `null` — eski hub (ishora yo'q).
+    policy: null as DevicePolicy | null,
+    policyFetches: 0,
+    policyReceipts: [] as Record<string, unknown>[],
     // Imzosi qabul qilingan so'rovlar: `METHOD /path`.
     accepted: [] as string[],
     handle: (req: HubRequest): Response => {
@@ -432,7 +490,24 @@ export function fakeHub() {
       }
       switch (route) {
         case 'POST /api/v1/device/heartbeat':
-          return json(200, { heartbeatIntervalSeconds: 10, lesson: hub.lesson });
+          return json(200, {
+            heartbeatIntervalSeconds: 10,
+            lesson: hub.lesson,
+            policy: hub.policy
+              ? {
+                  baseline: hub.policy.baseline.revision,
+                  lesson: hub.policy.lesson
+                    ? { lessonId: hub.policy.lesson.lessonId, version: hub.policy.lesson.version }
+                    : null,
+                }
+              : undefined,
+          });
+        case 'GET /api/v1/device/policy':
+          hub.policyFetches++;
+          return json(200, hub.policy);
+        case 'PUT /api/v1/device/policy/receipt':
+          hub.policyReceipts.push(bodyOf(req));
+          return noContent();
         case 'GET /api/v1/device/commands': {
           // Natijasi (succeeded/failed) kelmagan buyruqlar qayta yetkaziladi.
           const done = new Set(hub.receipts.filter((r) => r.status !== 'acknowledged').map((r) => r.commandId));

@@ -55,6 +55,8 @@ declare namespace chrome {
   }
   namespace declarativeNetRequest {
     function updateSessionRules(options: { removeRuleIds?: number[]; addRules?: unknown[] }): Promise<void>;
+    function updateDynamicRules(options: { removeRuleIds?: number[]; addRules?: unknown[] }): Promise<void>;
+    function getDynamicRules(): Promise<{ id: number }[]>;
   }
   namespace i18n {
     function getUILanguage(): string;

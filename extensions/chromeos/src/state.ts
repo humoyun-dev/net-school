@@ -1,3 +1,5 @@
+import type { DevicePolicy } from '@netschool/contracts';
+
 // Kengaytmaning doimiy holati `chrome.storage.local`da: service worker o'ldirilib qayta tug'ilsa ham qoladi.
 export interface State {
   enrollment: { deviceId: string; siteId: string; hubOrigin: string };
@@ -21,6 +23,17 @@ export interface State {
   status: { online: boolean; help: boolean };
   // Qayta claim oldidan kutish (heartbeat 401 yoki rad etilgan claim): ketma-ket soni, oxirgisi vaqti va kutish chegarasi.
   rekey: { count: number; at: number; maxMs?: number };
+  // Hub'dan olingan siyosat (revision bo'yicha qayta olinadi); dars qatlamining lease'i `until` (devor soati) — hub
+  // yo'qolsa dars cheklovi o'zi tugaydi, `leaseMs` soat orqaga surilishidan himoya (lock bilan bir xil).
+  policy: {
+    baseline: DevicePolicy['baseline'];
+    lesson: (NonNullable<DevicePolicy['lesson']> & { until: number; leaseMs: number }) | null;
+  };
+  // DNR'ga yozilgan web qoidalari: `key` — effective web, `count` — yozilgan qoidalar soni. SW qayta tug'ilsa shu
+  // bo'yicha qayta yozilmaydi.
+  policyApplied: { key: string; count: number; result: { state: 'applied' | 'failed'; code?: string } };
+  // Qatlam bo'yicha oxirgi yuborilgan receipt (`key` — mazmuni, `at` — vaqti): o'zgarmasa 60 s da bir yangilanadi.
+  policySent: Partial<Record<'baseline' | 'lesson', { key: string; at: number }>>;
   // Hub'ga yuborilgan capability hisoboti (`deviceId JSON`): faqat o'zgarganda qayta yuboriladi.
   capabilitiesSent: string;
 }

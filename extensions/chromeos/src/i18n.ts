@@ -10,6 +10,8 @@ const uz = {
   online: 'Maktab tizimiga ulangan',
   offline: "Maktab tizimi bilan aloqa yo'q",
   notEnrolled: "Kompyuter ro'yxatdan o'tmagan",
+  blockedTitle: 'Sayt cheklangan',
+  blockedBody: "O'qituvchi yoki IT admin bu saytni cheklagan.",
 };
 
 export type Text = Record<keyof typeof uz, string>;
@@ -27,6 +29,8 @@ const TEXT: Record<'uz' | 'ru' | 'en', Text> = {
     online: 'Подключено к школьной системе',
     offline: 'Нет связи со школьной системой',
     notEnrolled: 'Компьютер не зарегистрирован',
+    blockedTitle: 'Сайт ограничен',
+    blockedBody: 'Учитель или IT-администратор ограничил этот сайт.',
   },
   en: {
     lockTitle: 'Lesson locked',
@@ -39,6 +43,8 @@ const TEXT: Record<'uz' | 'ru' | 'en', Text> = {
     online: 'Connected to the school system',
     offline: 'No connection to the school system',
     notEnrolled: 'This computer is not enrolled',
+    blockedTitle: 'Site restricted',
+    blockedBody: 'Your teacher or IT admin has restricted this site.',
   },
 };
 

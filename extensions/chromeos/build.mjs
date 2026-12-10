@@ -19,6 +19,7 @@ await build({
     background: join(root, 'src/background.ts'),
     popup: join(root, 'src/popup.ts'),
     'lock-page': join(root, 'src/lock-page.ts'),
+    'blocked-page': join(root, 'src/blocked-page.ts'),
   },
   outdir: dist,
   bundle: true,
@@ -30,5 +31,5 @@ await build({
   legalComments: 'none',
 });
 for (const file of ['manifest.json', 'managed_schema.json']) copyFileSync(join(root, file), join(dist, file));
-for (const page of ['popup.html', 'lock.html']) copyFileSync(join(root, 'src', page), join(dist, page));
+for (const page of ['popup.html', 'lock.html', 'blocked.html']) copyFileSync(join(root, 'src', page), join(dist, page));
 console.log(`extension: ${dist}`);
