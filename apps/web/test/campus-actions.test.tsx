@@ -321,6 +321,10 @@ describe('campus actions', () => {
       [sw(15, 'rejected', 'confirmation_required'), 'kampusdagi kompyuterlar soni tasdiqlangan sondan farq qiladi'],
       [sw(16, 'rejected', 'capability_unavailable'), "kampus hub'ida dastur katalogi sozlanmagan (PACKAGES_DIR)"],
       [sw(17, 'failed', 'conflict'), "kampusda bu ko'lamda kompyuter yo'q"],
+      [
+        action(19, { status: 'failed', result: { code: 'capability_unavailable', summary: {} } }),
+        "kampus hub'ida bu binoda MeshCentral sozlanmagan",
+      ],
       // Bazaviy siyosatda conflict — versiya o'zgargan: umumiy matn qoladi.
       [
         action(18, {

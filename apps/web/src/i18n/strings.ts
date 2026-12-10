@@ -656,6 +656,7 @@ export const uz = {
   'campuses.actions.code.software.capability_unavailable': "kampus hub'ida dastur katalogi sozlanmagan (PACKAGES_DIR)",
   'campuses.actions.code.software.conflict': "kampusda bu ko'lamda kompyuter yo'q",
   'campuses.actions.code.power.conflict': "kampusda bu ko'lamda kompyuter yo'q",
+  'campuses.actions.code.power.capability_unavailable': "kampus hub'ida bu binoda MeshCentral sozlanmagan",
   'campuses.actions.cancel': 'Bekor qilish: {action}',
 };
 
@@ -1320,6 +1321,7 @@ const ru: Strings = {
     'на хабе кампуса не настроен каталог программ (PACKAGES_DIR)',
   'campuses.actions.code.software.conflict': 'на кампусе нет компьютеров в этой области',
   'campuses.actions.code.power.conflict': 'на кампусе нет компьютеров в этой области',
+  'campuses.actions.code.power.capability_unavailable': 'на хабе кампуса для этого здания не настроен MeshCentral',
   'campuses.actions.cancel': 'Отменить: {action}',
 };
 
@@ -1979,6 +1981,7 @@ const en: Strings = {
     'the software catalog is not set up on the campus hub (PACKAGES_DIR)',
   'campuses.actions.code.software.conflict': 'the campus has no computers in this scope',
   'campuses.actions.code.power.conflict': 'the campus has no computers in this scope',
+  'campuses.actions.code.power.capability_unavailable': 'MeshCentral is not set up for this site on the campus hub',
   'campuses.actions.cancel': 'Cancel: {action}',
 };
 
