@@ -315,8 +315,8 @@ func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResul
 		}
 		rules["browser.managed"] = managed
 		only := hub.RuleResult{State: hub.RuleApplied}
-		if unsupported {
-			only = result()
+		if unsupported || a.d.Unmanaged == nil {
+			only = hub.RuleResult{State: hub.RuleUnsupported, Code: "unsupported_os"}
 		} else if hasSession {
 			names, err := a.d.Unmanaged(s.ID)
 			switch {

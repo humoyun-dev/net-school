@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
+	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/lock"
@@ -25,7 +26,7 @@ type unixEnv struct {
 	GOOS  string
 	Paths layout.Paths
 	Run   Runner
-	// ProcRoot Linux'da `/proc`; ConsoleOwner macOS'da `/dev/console` egasi; FSRoot `/etc` ildizi ("" — haqiqiy).
+	// ProcRoot Linux'da `/proc`; ConsoleOwner macOS'da `/dev/console` egasi; FSRoot fayl tizimi ildizi: `/etc`, brauzer siyosati fayllari ("" — haqiqiy).
 	ProcRoot     string
 	ConsoleOwner func() (uint32, error)
 	FSRoot       string
@@ -75,7 +76,7 @@ func runLoop(ctx context.Context, s *Service) {
 }
 
 // newUnixService orkestrni Unix portlari bilan yig'adi. Majburlash portlari (hook, process guard, CAD, reyestr
-// siyosati, dastur o'rnatish, hisob amallari) yo'q: holatda `off`, receipt'da `unsupported`.
+// siyosati, dastur o'rnatish, hisob amallari) yo'q: holatda `off`, `os.*` receipt'da `unsupported`.
 func newUnixService(e unixEnv) *Service {
 	gate := NewDirGate(e.VerifyDir, e.Clock)
 	gate.Verified()
@@ -87,7 +88,7 @@ func newUnixService(e unixEnv) *Service {
 	}
 	return New(Deps{
 		Hub:       hubClient,
-		Baseline:  newUnixBaseline(e.Paths, hubClient.(PolicyHub), e.Log),
+		Baseline:  newUnixBaseline(e, hubClient.(PolicyHub)),
 		Lock:      lock.New(e.Clock, GatedStore(gate, lock.NewFileStore(e.Paths.Lock))),
 		Policy:    noopPolicy{},
 		Guard:     noopGuard{},
@@ -108,9 +109,13 @@ func newUnixService(e unixEnv) *Service {
 	})
 }
 
-// newUnixBaseline bazaviy siyosat agenti: siyosatni hub'dan oladi va keshlaydi, lekin brauzer siyosati (keyingi
-// bo'lak) va `os.*` qoidalari hali qo'llanmaydi: receipt'da hammasi `unsupported`.
-func newUnixBaseline(p layout.Paths, h PolicyHub, warn Logger) *PolicyAgent {
+// newUnixBaseline bazaviy siyosat agenti: siyosatni hub'dan oladi va keshlaydi, brauzer siyosatini managed
+// JSON/plist fayllari bilan qo'llaydi (`applied` faqat fayl yozilib qaytib o'qilgach); `os.*` qoidalari hali
+// qo'llanmaydi: receipt'da `unsupported`. Chrome/Edge o'rnatilmagan bo'lsa ham fayllar yoziladi (o'rnatilganda
+// o'qiladi); Chrome siyosatni haqiqatan qo'llagani runbook'da tekshiriladi. Boshqarilmaydigan brauzer aniqlash
+// yo'q (Unmanaged nil): `browser.onlyManaged` `unsupported`.
+func newUnixBaseline(e unixEnv, h PolicyHub) *PolicyAgent {
+	p := e.Paths
 	return NewPolicyAgent(PolicyDeps{
 		Fetch: func(ctx context.Context) ([]byte, error) {
 			_, raw, err := h.BaselinePolicyRaw(ctx)
@@ -119,9 +124,15 @@ func newUnixBaseline(p layout.Paths, h PolicyHub, warn Logger) *PolicyAgent {
 		Report:    h.ReportPolicyReceipt,
 		LoadCache: func() ([]byte, error) { return readOptional(p.BaselineCache) },
 		SaveCache: func(raw []byte) error { return writeReplace(p.BaselineCache, raw) },
-		Apply:     func(hub.BaselinePolicy) ([]string, error) { return nil, ErrUnsupported },
-		OS:        unsupportedOS,
-		Log:       warn,
+		Apply: func(pol hub.BaselinePolicy) ([]string, error) {
+			files, err := browser.UnixFiles(e.GOOS, pol, p.HelperExe)
+			if err != nil {
+				return nil, err
+			}
+			return browser.ApplyUnix(e.FSRoot, files)
+		},
+		OS:  unsupportedOS,
+		Log: e.Log,
 	})
 }
 

@@ -20,7 +20,7 @@ import { dismissArgSchema, isTrustedSender } from './ipc.ts';
 import { currentSessionId, platformFacts } from './platform.ts';
 import { hardenSession } from './security.ts';
 import { createTray } from './tray.ts';
-import { startWebPipe, webPipeName } from './web-pipe.ts';
+import { startWebPipe, webPipeName, webSocketPath } from './web-pipe.ts';
 import { keyboardHookAvailable, WindowsKeyboardHook } from './win-keyboard-hook.ts';
 import { Windows } from './windows.ts';
 import { WindowsRegistry } from './windows-registry.ts';
@@ -191,11 +191,13 @@ async function main(): Promise<void> {
     restoreTimer?.unref();
     await agent.start();
     // Web pipe: ochilmasa (koffi yo'q, nom band) extension ulanmaydi va panelda `extension_missing` ko'rinadi.
-    const sessionId = currentSessionId();
+    const sessionId = process.platform === 'win32' ? currentSessionId() : null;
+    const webPath =
+      process.platform === 'win32' ? (sessionId === null ? null : webPipeName(sessionId)) : webSocketPath();
     const webPipe =
-      sessionId === null
+      webPath === null
         ? null
-        : await startWebPipe(webPipeName(sessionId), policy, (fn) => {
+        : await startWebPipe(webPath, policy, (fn) => {
             webListeners.add(fn);
             return () => webListeners.delete(fn);
           }).catch((err: unknown) => {

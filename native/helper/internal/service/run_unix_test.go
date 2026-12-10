@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,13 +44,14 @@ type unixWorld struct {
 	run   *fakeRun
 	logs  *logRecorder
 	proc  string
+	fs    string
 	svc   *Service
 }
 
 func newUnixWorld(t *testing.T) *unixWorld {
 	t.Helper()
 	dir, proc, fs := t.TempDir(), t.TempDir(), t.TempDir()
-	w := &unixWorld{t: t, clock: &fakeClock{t: time.Hour}, hub: &unixHub{raw: rawPolicy(1, true, "")}, logs: &logRecorder{}, proc: proc}
+	w := &unixWorld{t: t, clock: &fakeClock{t: time.Hour}, hub: &unixHub{raw: rawPolicy(1, true, "")}, logs: &logRecorder{}, proc: proc, fs: fs}
 	w.hub.state = hub.LockState{LeaseSeconds: 120}
 	writeFS(t, fs, "etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n")
 	writeFS(t, fs, "etc/group", "sudo:x:27:alice\n")
@@ -114,23 +116,52 @@ func TestUnixStatusReportsOnlyWhatIsEnforced(t *testing.T) {
 	}
 }
 
-func TestUnixReceiptsAreUnsupportedNotApplied(t *testing.T) {
-	w := newUnixWorld(t)
-	w.steps(5)
+func (w *unixWorld) lastReceipt() hub.Receipt {
+	w.t.Helper()
 	if len(w.hub.receipts) == 0 {
-		t.Fatal("receipt yuborilmagan")
+		w.t.Fatal("receipt yuborilmagan")
 	}
-	r := w.hub.receipts[len(w.hub.receipts)-1]
-	for _, key := range []string{"browser.managed", "browser.onlyManaged", "browser.incognito", "os.standardUser"} {
-		got, ok := r.Rules[key]
-		if !ok || got.State != hub.RuleUnsupported {
+	return w.hub.receipts[len(w.hub.receipts)-1]
+}
+
+// Chrome/Edge o'rnatilmagan (katalog yo'q) Linux: fayl yoziladi va receipt `applied`; hech narsa o'rnatilmagan
+// OS qoidasi esa `applied` bo'lmaydi.
+func TestUnixBrowserPolicyAppliedOnlyAfterFileIsWritten(t *testing.T) {
+	w := newUnixWorld(t)
+	w.hub.raw = rawPolicy(1, true, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	w.steps(5)
+	r := w.lastReceipt()
+	for _, key := range []string{"browser.managed", "browser.incognito"} {
+		if got := r.Rules[key]; got.State != hub.RuleApplied {
 			t.Fatalf("%s = %+v (hamma qoida %+v)", key, got, r.Rules)
 		}
 	}
+	b, err := os.ReadFile(filepath.Join(w.fs, "etc/opt/chrome/policies/managed/netschool.json"))
+	if err != nil || !strings.Contains(string(b), "ExtensionInstallForcelist") {
+		t.Fatalf("siyosat fayli: %q %v", b, err)
+	}
+	for key, want := range map[string]string{"browser.onlyManaged": hub.RuleUnsupported, "os.standardUser": hub.RuleUnsupported} {
+		if got := r.Rules[key]; got.State != want {
+			t.Fatalf("%s = %+v", key, got)
+		}
+	}
 	for key, got := range r.Rules {
-		if got.State == hub.RuleApplied {
+		if strings.HasPrefix(key, "os.") && got.State == hub.RuleApplied {
 			t.Fatalf("%s `applied` deb xabar qilindi", key)
 		}
+	}
+}
+
+func TestUnixBrowserWriteFailureIsFailedReceipt(t *testing.T) {
+	w := newUnixWorld(t)
+	w.hub.raw = rawPolicy(1, true, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if err := os.WriteFile(filepath.Join(w.fs, "etc/opt"), nil, 0o644); err != nil { // /etc/opt fayl: katalog yaratib bo'lmaydi
+		t.Fatal(err)
+	}
+	w.steps(5)
+	r := w.lastReceipt()
+	if got := r.Rules["browser.managed"]; got.State != hub.RuleFailed || got.Code != "apply_failed" {
+		t.Fatalf("browser.managed = %+v", got)
 	}
 }
 
