@@ -8,7 +8,7 @@ Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helpe
 
 ## 1. Tayyorgarlik
 
-- Binary: `pnpm build:helper` → `native/helper/dist/netschool-helper-darwin-arm64` (Apple Silicon) yoki `-darwin-amd64` (Intel). **Paketdan oldin har safar qayta yig'ing:** paketlovchi faqat Mach-O belgisini tekshiradi, eskirgan `native/helper/dist` jim paketlanadi. Qo'lda ko'chirilgan binary imzolanmagan: Gatekeeper to'xtatsa `xattr -d com.apple.quarantine <fayl>`.
+- Binary: `pnpm build:helper` → `native/helper/dist/netschool-helper-darwin-arm64` (Apple Silicon) yoki `-darwin-amd64` (Intel). `pack:mac` helper'ni o'zi qayta yig'adi (faqat shu arch uchun), Mach-O belgisini baribir tekshiradi. Qo'lda ko'chirilgan binary imzolanmagan: Gatekeeper to'xtatsa `xattr -d com.apple.quarantine <fayl>`.
 - Companion daraxti (qo'lda o'rnatish uchun): ichida `NetSchool Companion.app/Contents/MacOS/NetSchool Companion` bo'lgan papka; `install` shu papkani `--companion-dir` bilan kutadi va `.app` bo'lmasa xato beradi. `.pkg` buni o'zi beradi.
 - Screen Recording ruxsati: Companion miniaturasi uchun System Settings → Privacy & Security → Screen Recording'da NetSchool'ga ruxsat kerak (MDM PPPC profili bilan oldindan berish mumkin).
 
@@ -19,7 +19,6 @@ Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helpe
 Yig'ish (Mac'da, `pkgbuild` shu yerda ishlaydi; paket o'rnatilmaydi va ishga tushirilmaydi):
 
 ```bash
-pnpm build:helper                                            # BIRINCHI: helper binary'sini yangilaydi
 pnpm --filter @netschool/companion pack:mac --arch arm64     # yoki x64
 # → apps/companion/out/netschool-<ver>-<x64|arm64>.pkg
 ```
@@ -92,6 +91,7 @@ sudo /Library/NetSchool/helper/netschool-helper uninstall
 
 ```bash
 sudo pkgutil --forget uz.netschool.pkg
+sudo rm -rf /Library/NetSchool   # `uninstall` helper va Companion papkalarini oladi, `enroll` va papkaning o'zi qoladi
 ```
 
 Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari, shuningdek NetSchool yozgan brauzer siyosati (`/Library/Managed Preferences/com.google.Chrome.plist`, `com.microsoft.Edge.plist`; faqat NetSchool belgisi bor bo'lsa, MDM plist'i tegilmaydi) va native host manifestlari olib tashlanadi. Daemon yuklanib qolsa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/Library/Application Support/NetSchool/companion`) o'chirilmaydi, xabar chiqadi. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
