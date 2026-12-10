@@ -88,7 +88,7 @@ birga tekshiriladi.
 | `os.blockAppInstall` | AppLocker qoidalari | qoidalar amaldagi (effective) siyosatda tekshirildi, xizmati ishlayapti va konsol foydalanuvchisi admin emas |
 | `os.lockWallpaper` | admin bo'lmagan foydalanuvchining registry siyosati: oboi, tema va fon sozlamalarini o'zgartirish taqiqi | qiymatlar yozilgan va tekshirilgan, konsol foydalanuvchisi admin emas |
 
-- Konsol foydalanuvchisi admin bo'lsa: receipt `failed/user_is_admin`. AppLocker qoidalari (mashina darajasida,
+- Konsol foydalanuvchisi admin bo'lsa: receipt `failed/user_is_admin` (`os.blockAppInstall` bundan mustasno 2026-12-10 dan: egasi taqiqni administratorga ham yoydi, qoidalar tasdiqlangan bo'lsa `applied`). AppLocker qoidalari (mashina darajasida,
   admin istisno) baribir yoziladi; admin hisobining registry'siga oboi qulfi **yozilmaydi**. IT admin texnik
   xizmat uchun kirganda ham receipt shunday ko'rinadi (rost holat).
 - Oboi qulfi (**mening qarorim**) faqat konsolga kirgan admin bo'lmagan foydalanuvchilarning hive'iga yoziladi,

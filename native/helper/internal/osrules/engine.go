@@ -142,7 +142,8 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 				repaired = append(repaired, keyBlockAppInstall)
 			}
 			e.lifted = false
-			result = user
+			// Taqiq mashina darajasida va administratorlarga ham amal qiladi (faqat SYSTEM ozod, egasi 2026-12-10):
+			// konsol foydalanuvchisi kimligi natijani o'zgartirmaydi.
 		}
 		rules[keyBlockAppInstall] = result
 	}
