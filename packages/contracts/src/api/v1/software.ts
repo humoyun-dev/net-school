@@ -97,7 +97,9 @@ export type HelperSoftwareAction = z.infer<typeof helperSoftwareActionSchema>;
 
 export const helperSoftwareResultSchema = z.strictObject({
   outcome: z.enum(['done', 'failed']),
-  // 'unsigned', 'publisher_not_allowed', 'checksum_mismatch', 'download_failed', 'timeout', 'msi_<exit>', 'not_installed'.
+  // Windows: 'unsigned', 'publisher_not_allowed', 'checksum_mismatch', 'download_failed', 'timeout', 'msi_<exit>', 'not_installed'.
+  // Unix: 'format_unsupported', 'package_unreadable', 'signature_check_failed', 'untrusted_publisher', 'not_supported',
+  // 'install_failed', 'uninstall_failed', 'unsupported_os'. Panel matni: apps/web `software.code.*`.
   code: z
     .string()
     .regex(/^[a-z0-9_]{1,40}$/)

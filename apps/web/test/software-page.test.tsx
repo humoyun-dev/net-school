@@ -156,4 +156,32 @@ describe('software page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tasdiqlash' }));
     await waitFor(() => expect(sent[1]?.path).toBe(`/api/v1/software/actions/${ACTION}/cancel`));
   });
+
+  test('every Unix result code reads as text, not as a raw code', async () => {
+    const codes = [
+      'format_unsupported',
+      'package_unreadable',
+      'signature_check_failed',
+      'untrusted_publisher',
+      'not_supported',
+      'uninstall_failed',
+      'unsupported_os',
+      'install_failed',
+    ];
+    const targets = codes.map((code, i) => ({
+      deviceId: id(100 + i),
+      hostname: `PC-${i}`,
+      siteId: id(2),
+      status: 'failed' as const,
+      code,
+      rebootRequired: false,
+      finishedAt: AT,
+    }));
+    const get = (p: string) => (p === `/api/v1/software/actions/${ACTION}` ? action({ targets }) : fake.get(p));
+    renderPage(<SoftwarePage />, orgAdmin, { ...fake, get });
+    fireEvent.click(await screen.findByRole('button', { name: /7-Zip 24\.9.*To'xtatilgan/ }));
+    await screen.findByText('PC-0');
+    for (const code of codes) expect(screen.queryByText(code), code).toBeNull();
+    expect(screen.getByText("O'rnatish bajarilmadi")).toBeTruthy();
+  });
 });
