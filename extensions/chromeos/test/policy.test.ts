@@ -28,8 +28,11 @@ function setup(policy: ReturnType<typeof devicePolicy> | null = devicePolicy({ b
   return { hub, fx, beats, dnr: fx.chrome.declarativeNetRequest };
 }
 
-const receipts = (hub: ReturnType<typeof fakeHub>, n = 1) =>
-  until(() => hub.policyReceipts.length >= n, `${n} policy receipts`);
+// Receipt'lar heartbeat tugamasdan keladi: settle bo'lmasa test taymerni siklning keyingi taymeri qo'yilmasdan suradi.
+const receipts = async (hub: ReturnType<typeof fakeHub>, n = 1) => {
+  await until(() => hub.policyReceipts.length >= n, `${n} policy receipts`);
+  await settle();
+};
 
 // Qoida id'lari (kengaytma o'zi surgan diapazonda), P2c `toDnrRules` bilan bir xil sonda.
 const ids = (rules: { id: number }[]) => rules.map((r) => r.id);
@@ -224,7 +227,8 @@ describe('web policy', () => {
     hub.key = 'other-key';
     const before = beats();
     vi.advanceTimersByTime(10_000);
-    await until(() => 'rekey' in fx.local, 'rekey backoff');
+    // `backoff()` rekey'ni `clearState('enrollment')`dan oldin yozadi: sikl to'liq tugagach tekshiramiz.
+    await until(() => 'rekey' in fx.local && !('enrollment' in fx.local), 'rekey backoff');
     await settle();
     expect(beats()).toBe(before);
     expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(true);

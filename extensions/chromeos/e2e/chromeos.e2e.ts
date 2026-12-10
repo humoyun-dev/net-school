@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type BrowserContext, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { startTestApp, type TestApp } from '../../../apps/api/test/support/app.ts';
-import { issueCommand, startLesson } from '../../../apps/api/test/support/lesson.ts';
+import { endLesson, issueCommand, startLesson } from '../../../apps/api/test/support/lesson.ts';
 import { loginAs } from '../../../apps/api/test/support/login.ts';
 import { seedOrg, seedRoom, seedUser } from '../../../apps/api/test/support/seed.ts';
 import { spki } from '../../../apps/web/e2e/harness.ts';
@@ -25,6 +25,7 @@ let context: BrowserContext;
 let roomId: string;
 let teacher: string;
 let extensionId: string;
+let firstLessonId: string;
 
 beforeAll(async () => {
   app = await startTestApp({ workers: true });
@@ -106,6 +107,7 @@ describe('ChromeOS managed extension in Chromium against a real hub', () => {
     const lesson = await startLesson(app, teacher, roomId);
     expect(lesson.status).toBe(201);
     const lessonId = lesson.json.id as string;
+    firstLessonId = lessonId;
     expect(
       (await issueCommand(app, teacher, lessonId, { type: 'overlay.lock', payload: { message: TEACHER_TEXT } })).status,
     ).toBe(202);
@@ -146,5 +148,59 @@ describe('ChromeOS managed extension in Chromium against a real hub', () => {
     expect(events.json.snapshot.helpRequests).toEqual([
       expect.objectContaining({ lessonId, deviceId: device.id, clearedAt: null }),
     ]);
+  });
+
+  test('during a lesson sends a thumbnail, redirects a blocked site to the blocked page and shows a teacher message', async () => {
+    const [device] = await roomDevices();
+    if (!device) throw new Error('no device');
+    // Oldingi testning darsi tugatiladi: yangi dars bazaviy siyosat bilan boshlanadi.
+    expect((await endLesson(app, teacher, firstLessonId)).status).toBe(200);
+
+    // Bazaviy web siyosati: IT admin saytni bloklaydi; kengaytma uni DNR bilan qo'llaydi.
+    const admin = await loginAs(app, 'admin1');
+    const put = await app.request('PUT', '/api/v1/policies/baseline', {
+      body: { schemaVersion: 1, web: { blocked: ['blocked-site.example'] } },
+      cookie: admin,
+      headers: { 'if-match': '0' },
+    });
+    expect(put.status, JSON.stringify(put.json)).toBe(201);
+
+    const page = await context.newPage();
+    await page.goto(`${app.origin}/api/v1/healthz`);
+    await page.bringToFront();
+    const lesson = await startLesson(app, teacher, roomId);
+    expect(lesson.status).toBe(201);
+    const lessonId = lesson.json.id as string;
+
+    // Miniatura: faol tab kadri imzolangan POST bilan hub'ga yetadi, o'qituvchi uni JPEG sifatida oladi.
+    const frame = () =>
+      app.request('GET', `/api/v1/lessons/${lessonId}/devices/${device.id}/thumbnail`, { cookie: teacher });
+    await expect.poll(async () => (await frame()).status, SLOW).toBe(200);
+
+    // Bloklangan sayt: DNR qoidasi qo'llangach navigatsiya kengaytmaning blocked.html'iga tushadi (tarmoqqa chiqmaydi).
+    const blockedUrl = `chrome-extension://${extensionId}/blocked.html`;
+    await expect
+      .poll(async () => {
+        await page.goto('http://blocked-site.example/').catch(() => {});
+        return page.url();
+      }, SLOW)
+      .toBe(blockedUrl);
+    await expect
+      .poll(() => page.locator('h1').textContent(), SLOW)
+      .toBe(text(await page.evaluate(() => chrome.i18n.getUILanguage())).blockedTitle);
+
+    // O'qituvchi xabari: buyruq receipt'i `succeeded` bo'ladi.
+    const sent = await issueCommand(app, teacher, lessonId, {
+      type: 'message.show',
+      payload: { text: 'Daftarlarni oching' },
+    });
+    expect(sent.status).toBe(202);
+    await expect
+      .poll(
+        async () =>
+          (await app.request('GET', `/api/v1/commands/${sent.json.id}`, { cookie: teacher })).json.summary.succeeded,
+        SLOW,
+      )
+      .toBe(1);
   });
 });

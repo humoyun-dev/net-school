@@ -8,7 +8,7 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_title": "NetSchool", "default_popup": "popup.html" },
   "permissions": ["storage", "alarms", "notifications", "declarativeNetRequest", "tabs", "enterprise.deviceAttributes"],
-  "host_permissions": ["https://*/*", "http://*/*"],
+  "host_permissions": ["<all_urls>"],
   "web_accessible_resources": [
     { "resources": ["lock.html", "blocked.html"], "matches": ["https://*/*", "http://*/*"] }
   ],
