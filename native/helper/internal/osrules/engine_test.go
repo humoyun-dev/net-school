@@ -75,6 +75,14 @@ func every(r hub.RuleResult) map[string]hub.RuleResult {
 	return map[string]hub.RuleResult{"os.standardUser": r, "os.blockAppInstall": r, "os.lockWallpaper": r}
 }
 
+// blocked foydalanuvchiga bog'liq qoidalar r bilan; dastur taqiqi mashina darajasida va administratorga ham amal
+// qiladi (egasi 2026-12-10), shuning uchun AppLocker tasdiqlangan bo'lsa u konsol foydalanuvchisidan qat'i nazar applied.
+func blocked(r hub.RuleResult) map[string]hub.RuleResult {
+	m := every(r)
+	m["os.blockAppInstall"] = applied
+	return m
+}
+
 func want(t *testing.T, got, expected map[string]hub.RuleResult) {
 	t.Helper()
 	if !reflect.DeepEqual(got, expected) {
@@ -95,7 +103,7 @@ func TestStandardUserFailsForAdmin(t *testing.T) {
 func TestNoUserYet(t *testing.T) {
 	w := newWorld()
 	rules, repaired := w.engine().Apply(all, nil, false)
-	want(t, rules, every(notYet))
+	want(t, rules, blocked(notYet))
 	// AppLocker mashina darajasida: hech kim kirmagan bo'lsa ham qo'llanadi; oboi hive'iga tegilmaydi.
 	if !reflect.DeepEqual(w.apps.calls, []string{"apply"}) || w.wall.calls != nil || repaired != nil {
 		t.Fatalf("apps=%v wall=%v repaired=%v", w.apps.calls, w.wall.calls, repaired)
@@ -111,7 +119,7 @@ func TestLoggedOffKeepsLastResult(t *testing.T) {
 
 	w.engine().Apply(all, itAdmin, false)
 	rules, _ = w.engine().Apply(all, nil, false)
-	want(t, rules, every(isAdmin))
+	want(t, rules, blocked(isAdmin))
 }
 
 func TestLoggedOffKeepsWallpaperFailure(t *testing.T) {
@@ -185,9 +193,9 @@ func TestAppBlockResultPriority(t *testing.T) {
 		calls      []string
 	}{
 		"applied":           {student, applied, false, nil, applied, []string{"apply"}},
-		"admin":             {itAdmin, applied, false, nil, isAdmin, []string{"apply"}},
+		"admin blocked too": {itAdmin, applied, false, nil, applied, []string{"apply"}},
 		"port failure wins": {itAdmin, conflict, false, nil, conflict, []string{"apply"}},
-		"no user":           {nil, applied, false, nil, notYet, []string{"apply"}},
+		"no user":           {nil, applied, false, nil, applied, []string{"apply"}},
 		"suspended wins":    {itAdmin, conflict, true, nil, suspended, []string{"suspend"}},
 		"suspend fails":     {student, applied, true, errors.New("x"), noApply, []string{"suspend"}},
 	} {
@@ -237,7 +245,7 @@ func TestDetectFailed(t *testing.T) {
 	w.engine().Apply(all, student, false)
 	w.apps.calls, w.wall.calls = nil, nil
 	rules, _ := w.engine().DetectFailed(student.SID, all, false)
-	want(t, rules, every(noDetect))
+	want(t, rules, blocked(noDetect))
 	if !reflect.DeepEqual(w.apps.calls, []string{"apply"}) || w.wall.calls != nil {
 		t.Fatalf("apps=%v wall=%v", w.apps.calls, w.wall.calls)
 	}
@@ -250,9 +258,9 @@ func TestDetectFailureForAnotherUserDropsLastResult(t *testing.T) {
 	e := w.engine()
 	e.DetectFailed(itAdmin.SID, all, false)
 	rules, _ := e.Apply(all, nil, false)
-	want(t, rules, every(noDetect))
+	want(t, rules, blocked(noDetect))
 	rules, _ = w.engine().Apply(all, nil, false)
-	want(t, rules, every(noDetect))
+	want(t, rules, blocked(noDetect))
 	// Keyingi muvaffaqiyatli tekshiruv belgini olib tashlaydi.
 	w.engine().Apply(all, student, false)
 	rules, _ = w.engine().Apply(all, nil, false)

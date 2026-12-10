@@ -36,7 +36,7 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` va `os.lockWallpaper` — `failed/user_is_admin`; `os.blockAppInstall` ham `user_is_admin` (qoidalar mashina darajasida yoziladi); `applied` yo'q | pending | pending |
+| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` va `os.lockWallpaper` — `failed/user_is_admin`; `os.blockAppInstall` — `applied` (2026-12-10 dan taqiq adminga ham amal qiladi) | pending | pending |
 | B2 | Admin hisobining registry'siga oboi qulfi yozilmagan (`HKCU\...\Policies`) | yozilmagan | pending | pending |
 | B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | pending | pending |
 | B4 | Bir mashinada admin keyin standart hisob (qayta kirish) | standartda qulf o'z hive'ida, admin hive'i toza | pending | pending |
