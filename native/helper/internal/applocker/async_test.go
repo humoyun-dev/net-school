@@ -3,6 +3,7 @@ package applocker
 import (
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -54,12 +55,12 @@ func TestAsyncApplyReturnsWhileWorkInFlight(t *testing.T) {
 	g := gated(w)
 	a := newAsync(t, w, g)
 	// Birinchi qo'llash hali tekshirilmagan: applied emas.
-	if got, changed := a.Apply(); got != unavailable || changed {
+	if got, changed := a.Apply(nil); got != unavailable || changed {
 		t.Fatalf("%+v %v", got, changed)
 	}
 	<-g.entered
 	for range 3 {
-		if got, _ := a.Apply(); got != unavailable {
+		if got, _ := a.Apply(nil); got != unavailable {
 			t.Fatalf("ish yo'lda: %+v", got)
 		}
 	}
@@ -68,7 +69,7 @@ func TestAsyncApplyReturnsWhileWorkInFlight(t *testing.T) {
 	}
 	close(g.gate)
 	waitIdle(t, a)
-	if got, changed := a.Apply(); got != applied || changed {
+	if got, changed := a.Apply(nil); got != applied || changed {
 		t.Fatalf("%+v %v", got, changed)
 	}
 }
@@ -76,24 +77,24 @@ func TestAsyncApplyReturnsWhileWorkInFlight(t *testing.T) {
 func TestAsyncResultAndDriftAppearOnLaterCall(t *testing.T) {
 	w := newWorld(t)
 	a := newAsync(t, w, w.sys)
-	a.Apply()
+	a.Apply(nil)
 	waitIdle(t, a)
-	if got, changed := a.Apply(); got != applied || changed {
+	if got, changed := a.Apply(nil); got != applied || changed {
 		t.Fatalf("%+v %v", got, changed)
 	}
 	waitIdle(t, a)
 	w.sys.inst = slices.DeleteFunc(w.sys.inst, func(in Instance) bool { return in.InstanceID == "EXE" })
 	w.now = w.now.Add(6 * time.Minute)
 	// Drift tuzatilishi fonda: hozircha oxirgi tekshirilgan holat.
-	if got, changed := a.Apply(); got != applied || changed {
+	if got, changed := a.Apply(nil); got != applied || changed {
 		t.Fatalf("%+v %v", got, changed)
 	}
 	waitIdle(t, a)
-	if got, changed := a.Apply(); got != applied || !changed {
+	if got, changed := a.Apply(nil); got != applied || !changed {
 		t.Fatalf("drift keyingi chaqiruvda ko'rinmadi: %+v %v", got, changed)
 	}
 	waitIdle(t, a)
-	if got, changed := a.Apply(); got != applied || changed {
+	if got, changed := a.Apply(nil); got != applied || changed {
 		t.Fatalf("drift ikki marta berildi: %+v %v", got, changed)
 	}
 }
@@ -102,7 +103,7 @@ func TestAsyncSuspendRestoreDuringApplyDoNotRace(t *testing.T) {
 	w := newWorld(t)
 	g := gated(w)
 	a := newAsync(t, w, g)
-	a.Apply()
+	a.Apply(nil)
 	<-g.entered
 	if err := a.Suspend(); err != nil || w.sys.calls != nil {
 		t.Fatalf("%v %v", err, w.sys.calls)
@@ -113,18 +114,18 @@ func TestAsyncSuspendRestoreDuringApplyDoNotRace(t *testing.T) {
 	if _, ok := w.sys.ours("EXE"); ok || !slices.Contains(w.sys.calls, "remove") {
 		t.Fatalf("Suspend bajarilmadi: %v", w.sys.calls)
 	}
-	if got, _ := a.Apply(); got != unavailable {
+	if got, _ := a.Apply(nil); got != unavailable {
 		t.Fatalf("olib turishdan keyin eski natija: %+v", got)
 	}
 	waitIdle(t, a)
-	if got, changed := a.Apply(); got != applied || changed {
+	if got, changed := a.Apply(nil); got != applied || changed {
 		t.Fatalf("%+v %v", got, changed)
 	}
 
 	w = newWorld(t)
 	g = gated(w)
 	a = newAsync(t, w, g)
-	a.Apply()
+	a.Apply(nil)
 	<-g.entered
 	if err := a.Restore(); err != nil || w.sys.calls != nil {
 		t.Fatalf("%v %v", err, w.sys.calls)
@@ -139,7 +140,7 @@ func TestAsyncSuspendRestoreDuringApplyDoNotRace(t *testing.T) {
 func TestAsyncSuspendErrorSurfacesLater(t *testing.T) {
 	w := newWorld(t)
 	a := newAsync(t, w, w.sys)
-	a.Apply()
+	a.Apply(nil)
 	waitIdle(t, a)
 	w.sys.removeErr = errors.New("kirish rad etildi")
 	if err := a.Suspend(); err != nil {
@@ -155,9 +156,9 @@ func TestAsyncSuspendErrorSurfacesLater(t *testing.T) {
 func TestAsyncNoStaleAppliedAfterSuspend(t *testing.T) {
 	w := newWorld(t)
 	a := newAsync(t, w, w.sys)
-	a.Apply()
+	a.Apply(nil)
 	waitIdle(t, a)
-	if got, _ := a.Apply(); got != applied {
+	if got, _ := a.Apply(nil); got != applied {
 		t.Fatalf("%+v", got)
 	}
 	waitIdle(t, a)
@@ -165,7 +166,29 @@ func TestAsyncNoStaleAppliedAfterSuspend(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, a)
-	if got, _ := a.Apply(); got != unavailable {
+	if got, _ := a.Apply(nil); got != unavailable {
 		t.Fatalf("olib turishdan oldingi natija berildi: %+v", got)
+	}
+}
+
+// Ro'yxat o'zgargach eski `applied` ushlab turilmaydi: yangisi tekshirilguncha unavailable, keyin applied.
+func TestAsyncAllowListChangeInvalidatesResult(t *testing.T) {
+	w := newWorld(t)
+	a := newAsync(t, w, w.sys)
+	a.Apply(nil)
+	waitIdle(t, a)
+	if got, _ := a.Apply(nil); got != applied {
+		t.Fatalf("%+v", got)
+	}
+	waitIdle(t, a)
+	if got, changed := a.Apply(telegram); got != unavailable || changed {
+		t.Fatalf("eski natija qoldi: %+v %v", got, changed)
+	}
+	waitIdle(t, a)
+	if got, changed := a.Apply(telegram); got != applied || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+	if exe, _ := w.sys.ours("EXE"); !strings.Contains(exe.Policy, "TELEGRAM") {
+		t.Fatalf("EXE: %s", exe.Policy)
 	}
 }

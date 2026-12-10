@@ -1,6 +1,7 @@
 package applocker
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
@@ -17,8 +18,9 @@ type Async struct {
 
 	mu      sync.Mutex
 	want    op
-	running bool // fon goroutine'i Block ustida ishlayapti (bir vaqtda bitta)
-	again   bool // ish paytida yana so'raldi
+	allowed []hub.AllowedApp // so'nggi so'ralgan ruxsat ro'yxati
+	running bool             // fon goroutine'i Block ustida ishlayapti (bir vaqtda bitta)
+	again   bool             // ish paytida yana so'raldi
 	// result va changed — want opApply bo'lgandan beri tugagan so'nggi Apply natijasi (changed bir marta beriladi);
 	// err — want o'rnatilgandan beri tugagan so'nggi Suspend yoki Restore xatosi.
 	result  *hub.RuleResult
@@ -36,9 +38,13 @@ const (
 
 func NewAsync(b *Block) *Async { return &Async{b: b} }
 
-func (a *Async) Apply() (hub.RuleResult, bool) {
+func (a *Async) Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// Ro'yxat o'zgargach eski natija rost emas: yangisi tekshirilguncha `applied` berilmaydi.
+	if !slices.Equal(a.allowed, allowed) {
+		a.allowed, a.result, a.changed = slices.Clone(allowed), nil, false
+	}
 	a.request(opApply)
 	if a.result == nil {
 		return failed(codeUnavailable), false
@@ -77,7 +83,7 @@ func (a *Async) request(o op) {
 func (a *Async) run() {
 	a.mu.Lock()
 	for {
-		o := a.want
+		o, allowed := a.want, a.allowed
 		a.again = false
 		a.mu.Unlock()
 		var res hub.RuleResult
@@ -85,7 +91,7 @@ func (a *Async) run() {
 		var err error
 		switch o {
 		case opApply:
-			res, changed = a.b.Apply()
+			res, changed = a.b.Apply(allowed)
 		case opSuspend:
 			err = a.b.Suspend()
 		case opRestore:
@@ -93,7 +99,7 @@ func (a *Async) run() {
 		}
 		a.mu.Lock()
 		// Ish paytida boshqa amal so'ralgan bo'lsa bu natija eskirgan.
-		if a.want == o {
+		if a.want == o && slices.Equal(allowed, a.allowed) {
 			if o == opApply {
 				a.result, a.changed = &res, a.changed || changed
 			} else {

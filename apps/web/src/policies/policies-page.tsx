@@ -18,6 +18,7 @@ import { useConfirmedFlow } from '../power/use-confirmed-request.tsx';
 import { Button } from '../ui/button.tsx';
 import { Field, inputClass, Select } from '../ui/input.tsx';
 import { Section } from '../ui/section.tsx';
+import { type AllowedAppRow, AllowedAppsEditor, parseAllowedApps } from './allowed-apps.tsx';
 import { parsePatterns } from './patterns.ts';
 import { SuspensionsSection } from './suspensions.tsx';
 
@@ -41,6 +42,7 @@ interface Form {
   standardUser: boolean;
   blockAppInstall: boolean;
   lockWallpaper: boolean;
+  allowedApps: AllowedAppRow[];
 }
 
 // Hujjat (faqat shu ko'lamning o'zi) → forma; meros qolgan qiymatlar alohida "amaldagi" ro'yxatda ko'rinadi.
@@ -48,7 +50,7 @@ function formOf(doc: unknown): Form {
   const d = (doc ?? {}) as {
     web?: { blocked?: string[] };
     browser?: { managed?: boolean; incognito?: string; devTools?: string };
-    os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean };
+    os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean; allowedApps?: AllowedAppRow[] };
   };
   return {
     blocked: (d.web?.blocked ?? []).join('\n'),
@@ -58,6 +60,7 @@ function formOf(doc: unknown): Form {
     standardUser: d.os?.standardUser === true,
     blockAppInstall: d.os?.blockAppInstall === true,
     lockWallpaper: d.os?.lockWallpaper === true,
+    allowedApps: d.os?.allowedApps ?? [],
   };
 }
 
@@ -83,6 +86,7 @@ function PoliciesPanel() {
   const [form, setForm] = useState<Form>(formOf(null));
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [pending, setPending] = useState(false);
+  const [appsInvalid, setAppsInvalid] = useState(false);
   const query = siteId ? `?siteId=${siteId}` : '';
 
   useEffect(() => {
@@ -166,6 +170,12 @@ function PoliciesPanel() {
       setMessage({ tone: 'error', text: t('policy.invalidPattern', { p: parsed.invalid }) });
       return;
     }
+    const allowed = parseAllowedApps(form.allowedApps);
+    if (allowed.invalid) {
+      setAppsInvalid(true);
+      return;
+    }
+    setAppsInvalid(false);
     const body = {
       schemaVersion: 1,
       web: { blocked: parsed.patterns },
@@ -174,7 +184,12 @@ function PoliciesPanel() {
         incognito: form.incognito ? 'disabled' : 'allowed',
         devTools: form.devTools ? 'disabled' : 'allowed',
       },
-      os: { standardUser: form.standardUser, blockAppInstall: form.blockAppInstall, lockWallpaper: form.lockWallpaper },
+      os: {
+        standardUser: form.standardUser,
+        blockAppInstall: form.blockAppInstall,
+        lockWallpaper: form.lockWallpaper,
+        allowedApps: allowed.apps,
+      },
     };
     await run({ method: 'PUT', path: `/api/v1/policies/baseline${query}`, body }, body);
   };
@@ -242,6 +257,11 @@ function PoliciesPanel() {
             <div className="flex flex-col gap-2">
               {check('standardUser', t('policy.os.standardUser'))}
               {check('blockAppInstall', t('policy.os.blockAppInstall'))}
+              <AllowedAppsEditor
+                rows={form.allowedApps}
+                invalid={appsInvalid}
+                onChange={(allowedApps) => setForm((f) => ({ ...f, allowedApps }))}
+              />
               {check('lockWallpaper', t('policy.os.lockWallpaper'))}
             </div>
           </Section>

@@ -99,7 +99,7 @@ describe('state cache', () => {
       document: {
         web: { blocked: ['bad.com'] },
         browser: { managed: true, incognito: 'disabled' as const, devTools: 'allowed' as const },
-        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
       },
     };
     cache.saveBaseline(baseline);

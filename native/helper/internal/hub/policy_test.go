@@ -138,3 +138,22 @@ func TestReportPolicyReceipt(t *testing.T) {
 		t.Fatalf("body = %s", canon)
 	}
 }
+
+func TestParseAllowedApps(t *testing.T) {
+	withApps := func(apps string) []byte {
+		return []byte(strings.Replace(policyJSON, `"lockWallpaper": false`, `"lockWallpaper": false, "allowedApps": `+apps, 1))
+	}
+	p, err := ParseBaselinePolicy(withApps(`[{"name":"Telegram","publisher":"O=TELEGRAM FZ-LLC","product":"TELEGRAM DESKTOP"}]`))
+	if err != nil || len(p.OS.AllowedApps) != 1 || p.OS.AllowedApps[0].Product != "TELEGRAM DESKTOP" {
+		t.Fatalf("%+v %v", p.OS, err)
+	}
+	if p, err = ParseBaselinePolicy([]byte(policyJSON)); err != nil || p.OS.AllowedApps != nil {
+		t.Fatalf("eski hub: %+v %v", p.OS, err)
+	}
+	// "*" butun nashriyotga ruxsat bo'lardi.
+	for _, bad := range []string{`[{"name":"x","publisher":"O=X","product":"*"}]`, `[{"name":"x","publisher":"","product":"P"}]`} {
+		if _, err := ParseBaselinePolicy(withApps(bad)); err == nil {
+			t.Fatalf("%s qabul qilindi", bad)
+		}
+	}
+}

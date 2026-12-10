@@ -28,11 +28,22 @@ type BrowserRules struct {
 	DevTools  string `json:"devTools"`
 }
 
-// OSRules — `os` bo'limi (P2h: `osrules.Engine` qo'llaydi).
+// AllowedApp dastur taqiqidan istisno: imzo (publisher) + mahsulot bo'yicha AppLocker qoidasi. Name faqat panel uchun.
+type AllowedApp struct {
+	Name      string `json:"name"`
+	Publisher string `json:"publisher"`
+	Product   string `json:"product"`
+}
+
+// maxAllowedApps contracts MAX_ALLOWED_APPS bilan bir xil.
+const maxAllowedApps = 50
+
+// OSRules — `os` bo'limi (P2h: `osrules.Engine` qo'llaydi). AllowedApps faqat BlockAppInstall yoqilganda ta'sir qiladi.
 type OSRules struct {
-	StandardUser    bool `json:"standardUser"`
-	BlockAppInstall bool `json:"blockAppInstall"`
-	LockWallpaper   bool `json:"lockWallpaper"`
+	StandardUser    bool         `json:"standardUser"`
+	BlockAppInstall bool         `json:"blockAppInstall"`
+	LockWallpaper   bool         `json:"lockWallpaper"`
+	AllowedApps     []AllowedApp `json:"allowedApps"`
 }
 
 // ExtensionIDs do'kon ID'lari; bo'sh satr — hali chiqarilmagan.
@@ -129,6 +140,16 @@ func ParseBaselinePolicy(raw []byte) (BaselinePolicy, error) {
 			return BaselinePolicy{}, errors.New("siyosat javobida extension ID yaroqsiz")
 		}
 		*item.out = *item.in
+	}
+	// Istisno publisher+product'siz yoki product "*" bo'lsa butun nashriyotga ruxsat bo'lib qoladi: rad etiladi.
+	apps := b.Document.OS.AllowedApps
+	if len(apps) > maxAllowedApps {
+		return BaselinePolicy{}, errors.New("siyosat javobida ruxsat etilgan dasturlar juda ko'p")
+	}
+	for _, a := range apps {
+		if a.Publisher == "" || a.Product == "" || a.Product == "*" {
+			return BaselinePolicy{}, errors.New("siyosat javobida ruxsat etilgan dastur yaroqsiz")
+		}
 	}
 	if s := w.Suspension; s != nil && (!actionIDPattern.MatchString(s.ID) ||
 		s.RemainingSeconds < 1 || s.RemainingSeconds > maxSuspensionSeconds) {

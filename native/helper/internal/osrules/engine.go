@@ -35,7 +35,8 @@ type Wallpaper interface {
 
 // AppBlock dastur o'rnatish taqiqi: mashina darajasida.
 type AppBlock interface {
-	Apply() (hub.RuleResult, bool)
+	// Apply allowed — taqiqdan istisno dasturlar (imzo bo'yicha ruxsat); ro'yxat o'zgarishi drift emas.
+	Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool)
 	Suspend() error
 	Restore() error
 }
@@ -136,7 +137,7 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 			rules[keyBlockAppInstall] = failed(codeApplyFailed)
 		}
 	default:
-		result, changed := e.d.AppBlock.Apply()
+		result, changed := e.d.AppBlock.Apply(r.AllowedApps)
 		if result.State == hub.RuleApplied {
 			if changed && !e.lifted {
 				repaired = append(repaired, keyBlockAppInstall)

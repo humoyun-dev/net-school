@@ -19,6 +19,25 @@ const patternListSchema = z
   .max(MAX_POLICY_PATTERNS)
   .transform((list) => [...new Set(list)]);
 
+// Dastur taqiqidan istisno (P2h): AppLocker publisher+product qoidasi. `product` "*" bo'lmaydi: butun nashriyotga ruxsat yo'q.
+export const MAX_ALLOWED_APPS = 50;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: boshqaruv belgilarini aynan rad etamiz
+const controlChars = /[\u0000-\u001f\u007f]/;
+export const allowedAppSchema = z.strictObject({
+  name: z.string().min(1).max(80),
+  publisher: z
+    .string()
+    .min(3)
+    .max(400)
+    .startsWith('O=')
+    .refine((v) => !controlChars.test(v), 'control characters'),
+  product: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((v) => v !== '*' && !controlChars.test(v), 'invalid product'),
+});
+
 const allowedDisabled = z.enum(['allowed', 'disabled']);
 
 export const baselineDocumentSchema = z.strictObject({
@@ -36,6 +55,7 @@ export const baselineDocumentSchema = z.strictObject({
       standardUser: z.boolean().optional(),
       blockAppInstall: z.boolean().optional(),
       lockWallpaper: z.boolean().optional(),
+      allowedApps: z.array(allowedAppSchema).max(MAX_ALLOWED_APPS).optional(),
     })
     .optional(),
 });
@@ -48,7 +68,12 @@ export const lessonDocumentSchema = z.strictObject({
 export const effectiveBaselineSchema = z.object({
   web: z.object({ blocked: z.array(z.string()) }),
   browser: z.object({ managed: z.boolean(), incognito: allowedDisabled, devTools: allowedDisabled }),
-  os: z.object({ standardUser: z.boolean(), blockAppInstall: z.boolean(), lockWallpaper: z.boolean() }),
+  os: z.object({
+    standardUser: z.boolean(),
+    blockAppInstall: z.boolean(),
+    lockWallpaper: z.boolean(),
+    allowedApps: z.array(allowedAppSchema),
+  }),
 });
 
 export const policyVersionSchema = z.object({

@@ -380,7 +380,7 @@ type changingApps struct {
 	calls   []string
 }
 
-func (a *changingApps) Apply() (hub.RuleResult, bool) {
+func (a *changingApps) Apply(_ []hub.AllowedApp) (hub.RuleResult, bool) {
 	a.calls = append(a.calls, "apply")
 	return hub.RuleResult{State: hub.RuleApplied}, a.changed
 }
