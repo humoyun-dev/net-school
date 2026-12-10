@@ -46,8 +46,10 @@ type Manifest struct {
 	Version  string `json:"version"`
 	Sequence int64  `json:"sequence"`
 	Arch     string `json:"arch"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
+	// OS windows|linux|darwin; yo'q bo'lsa windows (eski paketlar).
+	OS     string `json:"os,omitempty"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // Refused paket qabul qilinmadi; Code hub'ga natija kodi.
@@ -85,8 +87,9 @@ func Own() (key ed25519.PublicKey, sequence int64, ok bool) {
 	return key, sequence, err == nil && sequence > 0
 }
 
-// Verify imzo, maqsad, arxitektura, tartib raqami va zip'ning butunligini tekshiradi; offset — zip boshlanishi.
-func Verify(path string, key ed25519.PublicKey, own int64, arch string) (Manifest, int64, error) {
+// Verify imzo, maqsad, arxitektura, OS (goos — runtime.GOOS), tartib raqami va zip'ning butunligini tekshiradi;
+// offset — zip boshlanishi.
+func Verify(path string, key ed25519.PublicKey, own int64, arch, goos string) (Manifest, int64, error) {
 	var m Manifest
 	f, err := os.Open(path)
 	if err != nil {
@@ -114,6 +117,13 @@ func Verify(path string, key ed25519.PublicKey, own int64, arch string) (Manifes
 	}
 	if m.Arch != arch {
 		return m, 0, &Refused{"wrong_arch"}
+	}
+	packageOS := m.OS
+	if packageOS == "" {
+		packageOS = "windows"
+	}
+	if packageOS != goos || (goos != "windows" && goos != "linux" && goos != "darwin") {
+		return m, 0, &Refused{"wrong_os"}
 	}
 	// Eski (zaifligi bo'lgan) imzoli paketni qayta tarqatib bo'lmaydi.
 	if m.Sequence <= own {
@@ -232,6 +242,7 @@ type Deps struct {
 	Key  ed25519.PublicKey
 	Own  int64
 	Arch string
+	OS   string // runtime.GOOS
 	// Dir paket ochiladigan katalog, Pending yozuvi fayli (ikkalasi helper ma'lumot katalogida).
 	Dir, Pending string
 	// StillWanted o'rnatishdan bevosita oldin hub'dan qayta so'raydi (yuklash davomida dars boshlangan bo'lishi mumkin).
@@ -243,7 +254,7 @@ type Deps struct {
 
 // Apply yuklangan paketni o'rnatadi. Muvaffaqiyatda bu jarayon to'xtatiladi va natija qaytmaydi (ctx bekor).
 func Apply(ctx context.Context, id, path string, d Deps) (Result, error) {
-	m, offset, err := Verify(path, d.Key, d.Own, d.Arch)
+	m, offset, err := Verify(path, d.Key, d.Own, d.Arch, d.OS)
 	var refused *Refused
 	if errors.As(err, &refused) {
 		return failed(refused.Code), nil

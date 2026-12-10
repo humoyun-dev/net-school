@@ -6,13 +6,14 @@ import { createHash, createPublicKey, sign } from 'node:crypto';
 export const MAGIC = 'NSUPDATE1';
 export const PURPOSE = 'netschool-companion-update';
 
-export function makeBundle({ zip, privateKey, version, sequence, arch }) {
+export function makeBundle({ zip, privateKey, version, sequence, arch, os = 'windows' }) {
   const manifest = Buffer.from(
     JSON.stringify({
       purpose: PURPOSE,
       version,
       sequence,
       arch,
+      os,
       size: zip.length,
       sha256: createHash('sha256').update(zip).digest('hex'),
     }),

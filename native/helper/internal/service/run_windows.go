@@ -428,7 +428,7 @@ func runUpdate(ctx context.Context, p paths, h SoftwareHub, a hub.SoftwareAction
 		return *refused, nil
 	}
 	r, err := update.Apply(ctx, a.ID, file, update.Deps{
-		Key: key, Own: own, Arch: runtime.GOARCH, Dir: p.updateDir, Pending: p.updatePending,
+		Key: key, Own: own, Arch: runtime.GOARCH, OS: runtime.GOOS, Dir: p.updateDir, Pending: p.updatePending,
 		StillWanted: func(ctx context.Context) (bool, error) {
 			now, err := h.SoftwareAction(ctx)
 			return err == nil && now != nil && now.ID == a.ID, err

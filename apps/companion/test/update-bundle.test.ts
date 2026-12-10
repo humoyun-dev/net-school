@@ -15,6 +15,7 @@ describe('signed update bundle', () => {
       version: 'abc1234',
       sequence: 1800000000,
       arch: 'amd64',
+      os: 'windows',
       size: zip.length,
       sha256: createHash('sha256').update(zip).digest('hex'),
     });
@@ -22,6 +23,18 @@ describe('signed update bundle', () => {
       verify(null, Buffer.from(manifestLine as string), publicKey, Buffer.from(signatureLine as string, 'base64')),
     ).toBe(true);
     expect(bundle.subarray(bundle.length - zip.length).equals(zip)).toBe(true);
+  });
+
+  test('the manifest carries the target os, windows by default', () => {
+    const os = (input: object) =>
+      JSON.parse(
+        makeBundle({ zip, privateKey, version: 'v', sequence: 1, arch: 'arm64', ...input })
+          .subarray(0, 600)
+          .toString('latin1')
+          .split('\n')[1] as string,
+      ).os;
+    expect(os({})).toBe('windows');
+    expect(os({ os: 'darwin' })).toBe('darwin');
   });
 
   test('the public key is the raw 32 bytes the helper is built with', () => {

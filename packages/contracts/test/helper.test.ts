@@ -122,6 +122,20 @@ describe('helper contracts', () => {
     });
   });
 
+  test('inventory accepts uid admins', () => {
+    const admin = { sid: 'uid:1000', name: 'student', kind: 'local', enabled: true, builtin: false };
+    const inventory = { admins: [admin], consoleUser: null, domainJoined: false, edition: 'Linux', build: 0 };
+    expect(helperStatusSchema.parse({ ...status, inventory }).inventory).toEqual(inventory);
+    // Yaroqsiz uid hamon tashlanadi.
+    for (const sid of ['uid:', 'uid:-1', 'uid:12345678901', 'uid:1x']) {
+      const parsed = helperStatusSchema.safeParse({
+        ...status,
+        inventory: { ...inventory, admins: [{ ...admin, sid }] },
+      });
+      expect(parsed.data).toEqual(status);
+    }
+  });
+
   test('an invalid inventory is dropped and the rest of the status is kept', () => {
     const admin = { sid: 'S-1-5-21-1-2-3-1001', name: 'student', kind: 'local', enabled: true, builtin: false };
     const inventory = { admins: [admin], consoleUser: null, domainJoined: false, edition: 'Pro', build: 19045 };

@@ -22,7 +22,14 @@ import { Idempotency } from '../../common/idempotency.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { devices, lessonDevices, softwareActions, softwareActionTargets, softwarePackages } from '../../db/schema.ts';
+import {
+  deviceCapabilities,
+  devices,
+  lessonDevices,
+  softwareActions,
+  softwareActionTargets,
+  softwarePackages,
+} from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import type { AuthenticatedDevice } from '../devices/device-auth.guard.ts';
 import { HELPER_STATUS_FRESH_MS } from '../devices/enforcement.ts';
@@ -45,6 +52,13 @@ type Summary = Record<SoftwareTargetStatus, number>;
 const outdated = (helperStatus: unknown, type: string): boolean => {
   const parsed = helperStatusSchema.safeParse(helperStatus);
   return parsed.success && !parsed.data.features?.includes(type === 'update' ? 'update' : 'software');
+};
+
+// Companion hisobotidagi OS -> paket OS'i. Hisobot yo'q yoki noma'lum OS: aniqlanmagan (helper o'zi ham tekshiradi).
+const PACKAGE_OS: Record<string, string> = { windows: 'windows', macos: 'darwin', linux: 'linux' };
+const osDiffers = (reportOs: string | null, packageOs: string): boolean => {
+  const device = reportOs === null ? undefined : PACKAGE_OS[reportOs];
+  return device !== undefined && device !== packageOs;
 };
 
 const emptySummary = () => Object.fromEntries(softwareTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
@@ -121,7 +135,7 @@ export class RolloutService {
     const at = new Date(this.now());
     // Hozir yoqiq kompyuterlar oldin: birinchi partiya haqiqiy sinov bo'lsin.
     const keyed = rows
-      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type))
+      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type) && !osDiffers(r.os, pkg.os))
       .sort((a, b) => Number(this.#online(b.helperStatusAt)) - Number(this.#online(a.helperStatusAt)));
     // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
     const unable = [
@@ -129,6 +143,9 @@ export class RolloutService {
       ...rows
         .filter((r) => r.helperPublicKey && outdated(r.helperStatus, input.type))
         .map((d) => ({ ...d, code: 'outdated' })),
+      ...rows
+        .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type) && osDiffers(r.os, pkg.os))
+        .map((d) => ({ ...d, code: 'os_mismatch' })),
     ];
 
     return this.idempotency.run(ctx, route, key, input, 202, async (tx) => {
@@ -582,6 +599,7 @@ export class RolloutService {
     const found = await resolveScope(this.db, organizationId, scope);
     return this.db
       .select({
+        os: sql<string | null>`${deviceCapabilities.report} ->> 'os'`,
         id: devices.id,
         siteId: devices.siteId,
         helperPublicKey: devices.helperPublicKey,
@@ -589,6 +607,7 @@ export class RolloutService {
         helperStatus: devices.helperStatus,
       })
       .from(devices)
+      .leftJoin(deviceCapabilities, eq(deviceCapabilities.deviceId, devices.id))
       .where(
         inArray(
           devices.id,

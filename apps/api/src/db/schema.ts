@@ -1048,6 +1048,8 @@ export const softwarePackages = pgTable(
     fileName: text('file_name').notNull(),
     size: integer('size').notNull(),
     sha256: text('sha256').notNull(),
+    // Paket mo'ljallangan OS (windows|linux|darwin); MSI doim windows.
+    os: text('os').notNull().default('windows'),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     retiredAt: timestamp('retired_at', { withTimezone: true }),

@@ -550,6 +550,28 @@ describe('helper enforcement level', () => {
     });
   });
 
+  test('sas_block is not computed for a linux or macOS helper', async () => {
+    for (const os of ['linux', 'macos']) {
+      await setCapabilities(app.db.db, orgId, deviceId, { 'classroom.overlay': { state: 'available' } }, os);
+      await reportHelper({ ...status, hook: 'off', policy: 'off', cad: 'off', features: [] });
+      expect((await capabilities())['classroom.sas_block']).toBeUndefined();
+    }
+  });
+
+  test('a fresh helper on linux keeps the overlay soft with hard_lock_unsupported', async () => {
+    await reportHelper({ ...status, hook: 'off', policy: 'off', processGuard: 'off', cad: 'off', features: [] });
+    const soft = { state: 'available', enforcement: 'soft', reason: 'hard_lock_unsupported' };
+    for (const os of ['linux', 'macos']) {
+      await setCapabilities(app.db.db, orgId, deviceId, { 'classroom.overlay': { state: 'available' } }, os);
+      expect((await capabilities())['classroom.overlay']).toEqual(soft);
+    }
+    await lockDevice();
+    for (const os of ['linux', 'macos']) {
+      await setCapabilities(app.db.db, orgId, deviceId, { 'classroom.overlay': { state: 'available' } }, os);
+      expect((await capabilities())['classroom.overlay']).toEqual(soft);
+    }
+  });
+
   test('sas_block reports the edition limit', async () => {
     expect(
       (await asCompanion('PUT', CAPABILITIES, windowsReport({ state: 'available', enforcement: 'soft' }))).status,

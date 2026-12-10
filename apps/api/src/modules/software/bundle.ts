@@ -12,6 +12,8 @@ const manifestSchema = z.object({
   version: z.string().min(1).max(50),
   sequence: z.int().positive(),
   arch: z.enum(['amd64', 'arm64']),
+  // os maydonsiz eski paket Windows hisoblanadi.
+  os: z.enum(['windows', 'linux', 'darwin']).default('windows'),
   size: z.int().positive(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });

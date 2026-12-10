@@ -8,5 +8,6 @@ export function makeBundle(input: {
   version: string;
   sequence: number;
   arch: string;
+  os?: string;
 }): Buffer;
 export function rawPublicKey(key: KeyObject): string;

@@ -78,7 +78,7 @@ export class CatalogService {
     try {
       const { size, sha256, head, tooLarge } = await receiveFile(body, temp, maxBytes, OLE_MAGIC.length);
       if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
-      const stored = { ...meta };
+      const stored = { ...meta, os: 'windows' };
       if (packageKind(meta.fileName) === 'netschool') {
         const key = this.#store().updateKey;
         const manifest = key ? await readBundle(temp, key) : null;
@@ -86,6 +86,7 @@ export class CatalogService {
         // Nom va versiya imzolangan manifestdan: admin qo'lda yozgani bilan adashtirilmaydi.
         stored.name = 'NetSchool';
         stored.version = manifest.version;
+        stored.os = manifest.os;
       } else if (!head.equals(OLE_MAGIC)) {
         throw new ApiError('validation_failed', 'File is not a Windows Installer package');
       }
