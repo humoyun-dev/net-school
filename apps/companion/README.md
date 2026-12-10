@@ -53,6 +53,22 @@ o'rnatiladi; systemd'li tizimda helper yiqilsa skript xato bilan tugaydi (dpkg p
 `dpkg --configure -a` qayta uriniladi). `uninstall` faqat to'liq o'chirishda (`prerm remove`, `%preun $1 == 0`)
 chaqiriladi: yangilashda `helper.key` va `device.json` saqlanadi.
 
+## macOS paketi (P2e: .pkg)
+
+```bash
+pnpm build:helper                                            # native/helper/dist/netschool-helper-darwin-*
+pnpm --filter @netschool/companion pack:mac --arch arm64     # yoki x64 (faqat macOS'da)
+# → apps/companion/out/netschool-<ver>-<x64|arm64>.pkg
+```
+
+`pkgbuild` shu Mac'da ishlaydi; paket o'rnatilmaydi va ishga tushirilmaydi. Tarkib `/Library/NetSchool/{companion,helper}`
+va `/Library/NetSchool/enroll`; Electron ilovasi `NetSchool Companion.app` (yordamchi ilovalari ham qayta nomlangan,
+fuse'lar Windows bilan bir xil, lekin `Electron Framework` ichida). `postinstall` helper'ning `install`ini ishga
+tushiradi, so'ng `sudo /Library/NetSchool/enroll --hub https://<hub> --ca <hub-ca.pem>`.
+`.app` va helper **ad-hoc imzolangan** (`codesign -s -`, Apple Silicon talabi); `.pkg` o'zi **imzosiz**: Developer ID
+sertifikatlari yo'q (kelgach `productsign` + notarizatsiya). Imzosiz paketni Finder'da ochishda Gatekeeper to'sadi:
+admin `sudo installer -pkg ... -target /` yoki MDM bilan o'rnatadi.
+
 ## Ro'yxatdan o'tkazish (IT admin, har kompyuterda bir marta)
 
 1. Panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari** (site admin yoki IT). To'liq tartib: [docs/install/windows.md](../../docs/install/windows.md).

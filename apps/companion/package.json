@@ -9,7 +9,8 @@
     "enroll": "node dist/enroll.mjs",
     "start": "electron .",
     "pack:win": "node scripts/pack-win.mjs",
-    "pack:linux": "node scripts/pack-linux.mjs"
+    "pack:linux": "node scripts/pack-linux.mjs",
+    "pack:mac": "node scripts/pack-mac.mjs"
   },
   "dependencies": {
     "@netschool/contracts": "workspace:*",
