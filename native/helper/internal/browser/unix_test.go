@@ -212,3 +212,18 @@ func mustFiles(t *testing.T, goos string, p hub.BaselinePolicy) []UnixFile {
 	}
 	return f
 }
+
+// Yozish yiqilsa `.new` temp fayl qolmasligi kerak (dconf locks/ ichidagi hamma faylni o'qiydi).
+func TestApplyUnixFailedWriteLeavesNoTempFile(t *testing.T) {
+	root := t.TempDir()
+	tmp := filepath.Join(root, "etc/x/rule.new")
+	if err := os.MkdirAll(tmp, 0o755); err != nil { // fayl o'rniga katalog: WriteFile yiqiladi
+		t.Fatal(err)
+	}
+	if _, err := ApplyUnix(root, []UnixFile{{Path: "etc/x/rule", Data: []byte("a"), Rules: []string{"r"}}}); err == nil {
+		t.Fatal("xato kutilgan edi")
+	}
+	if _, err := os.Lstat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("temp qoldi: %v", err)
+	}
+}

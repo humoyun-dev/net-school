@@ -186,6 +186,11 @@ func (l linuxInstaller) Refuse(p Package) *Result {
 	return nil
 }
 
+// aptInstallArgs: dpkg qulfini kutadi (unattended-upgrades bilan to'qnashmasin), hech narsani o'chirmaydi,
+// konfig so'rovlarida eskisini saqlaydi (interaktiv so'rov bo'lmaydi).
+var aptInstallArgs = []string{"install", "-y", "--no-remove", "-o", "DPkg::Lock::Timeout=300",
+	"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+
 func (l linuxInstaller) Run(ctx context.Context, p Package, path string) (Result, error) {
 	if p.Type == "uninstall" {
 		return l.uninstall(ctx, p.Format, path)
@@ -194,7 +199,7 @@ func (l linuxInstaller) Run(ctx context.Context, p Package, path string) (Result
 	var err error
 	switch m := l.rpmManager(); {
 	case p.Format == "deb":
-		_, exit, err = l.do(ctx, noninteractive, "apt-get", "install", "-y", path)
+		_, exit, err = l.do(ctx, noninteractive, "apt-get", append(aptInstallArgs, path)...)
 	case m == "dnf":
 		_, exit, err = l.do(ctx, nil, "dnf", "install", "-y", path)
 	case m == "zypper":

@@ -42,13 +42,15 @@ const pkgPath = "/var/lib/netschool/helper/packages/x.pkg"
 
 func linux(f *fakeRunner) UnixInstaller { return NewLinuxInstaller(f.run, f.lookup, nil) }
 
+const aptInstall = "apt-get install -y --no-remove -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold /p/a.deb"
+
 func TestDebInstallsThroughAptNonInteractively(t *testing.T) {
 	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb"}}
 	r, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb")
 	if err != nil || r != (Result{Outcome: Done}) {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if !slices.Equal(f.calls, []string{"apt-get install -y /p/a.deb"}) {
+	if !slices.Equal(f.calls, []string{aptInstall}) {
 		t.Fatalf("calls=%q", f.calls)
 	}
 	if !slices.Contains(f.envs[0], "DEBIAN_FRONTEND=noninteractive") || !slices.Contains(f.envs[0], "PATH=/usr/sbin:/usr/bin:/sbin:/bin") {
@@ -110,8 +112,8 @@ func TestUnsupportedFormatIsRefusedBeforeDownload(t *testing.T) {
 func TestInstallFailureIsAShortCodeNotTheOutput(t *testing.T) {
 	var logged string
 	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb"},
-		out:  map[string]string{"apt-get install -y /p/a.deb": "E: unmet dependencies parol=hunter2"},
-		exit: map[string]int{"apt-get install -y /p/a.deb": 100}}
+		out:  map[string]string{aptInstall: "E: unmet dependencies parol=hunter2"},
+		exit: map[string]int{aptInstall: 100}}
 	ins := NewLinuxInstaller(f.run, f.lookup, func(format string, args ...any) { logged = fmt.Sprintf(format, args...) })
 	r, err := ins.Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb")
 	if err != nil || r != (Result{Outcome: Failed, Code: "install_failed"}) {
@@ -121,7 +123,7 @@ func TestInstallFailureIsAShortCodeNotTheOutput(t *testing.T) {
 		t.Fatalf("chiqish jurnalga yozilmadi: %q", logged)
 	}
 	// Timeout xato bo'lib qaytadi: Execute uni `timeout` natijasiga aylantiradi.
-	f = &fakeRunner{have: []string{"apt-get", "dpkg-deb"}, err: map[string]error{"apt-get install -y /p/a.deb": context.DeadlineExceeded}}
+	f = &fakeRunner{have: []string{"apt-get", "dpkg-deb"}, err: map[string]error{aptInstall: context.DeadlineExceeded}}
 	if _, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err=%v", err)
 	}

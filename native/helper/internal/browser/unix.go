@@ -199,6 +199,7 @@ func applyOne(path string, f UnixFile) (bool, error) {
 	}
 	tmp := path + ".new"
 	if err := os.WriteFile(tmp, f.Data, 0o644); err != nil {
+		os.Remove(tmp) // yarim yozilgan `.new` qolmasin: dconf locks/ ichidagi hamma faylni o'qiydi
 		return false, err
 	}
 	if err := os.Chmod(tmp, 0o644); err != nil { // umask yozishda 0644'ni toraytirgan bo'lishi mumkin
