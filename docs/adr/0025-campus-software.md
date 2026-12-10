@@ -2,6 +2,10 @@
 
 Sana: 2026-12-10 · Holat: qabul qilingan (kod bajarildi; ikki haqiqiy hub bilan qo'lda sinov qilinmagan) · Kontekst: P3c · Dizayn: [p3c-campus-software-design](../superpowers/specs/2026-12-10-p3c-campus-software-design.md) · Reja: [p3c-campus-software](../superpowers/plans/2026-12-10-p3c-campus-software.md) · Kengaytiradi: [ADR 0024](0024-campus-actions.md), [ADR 0023](0023-campus-hubs.md), [ADR 0018](0018-software-distribution.md), [ADR 0007](0007-central-university-management.md) · Bog'liq: [compose README](../../infra/compose/README.md)
 
+## Eslatma (2026-12-10)
+
+Unix paketlari (`kind` `deb|rpm|pkg`, [ADR 0028](0028-unix-software-restrictions.md)) uchun campus hub'i ham yangilangan bo'lishi kerak: eski campus ularni `unsupported_action` bilan rad etadi.
+
 ## Kontekst
 
 ADR 0007: markaziy IT admin butun universitetda dastur o'rnatadi, yangilaydi va o'chiradi. 2-bo'lakdan (ADR 0024) keyin markaz kampusga quvvat va bazaviy siyosat yubora oladi, dastur — yo'q: paket fayli markaz katalogida, kampus kompyuterlari esa faqat o'z hub'idan yuklaydi (ADR 0018). 3-bo'lak yangi amal turi `software` qo'shadi: kampus paketni markazdan o'zi yuklab oladi, o'z qoidalari bilan o'z katalogiga qo'shadi va mavjud rollout xizmati bilan tarqatadi. Egasi dizayn savollarisiz boshlashga ruxsat berdi, qarorlarni builder qabul qildi.

@@ -63,6 +63,12 @@ sudo /Library/NetSchool/helper/netschool-helper uninstall
 
 Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari, shuningdek NetSchool yozgan brauzer siyosati (`/Library/Managed Preferences/com.google.Chrome.plist`, `com.microsoft.Edge.plist`; faqat NetSchool belgisi bor bo'lsa, MDM plist'i tegilmaydi) va native host manifestlari olib tashlanadi. Daemon yuklanib qolsa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/Library/Application Support/NetSchool/companion`) o'chirilmaydi, xabar chiqadi. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
-## 6. Hozircha yo'q
+## 6. Dastur o'rnatish va OS cheklovlari ([ADR 0028](../adr/0028-unix-software-restrictions.md))
 
-Qattiq blok, dastur o'rnatish (`.pkg`, P2g; MDM bilan), `os.*` cheklovlari (P2h: MDM profili kerak), helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).
+**Paket yuborish (IT admin).** Panel > Dasturlar > yuklash: `.pkg` fayl, keyin kompyuter, xona yoki guruhga o'rnatish. Helper `.pkg`ni faqat Apple **Developer ID Installer** imzosi bo'lsa o'rnatadi (`pkgutil --check-signature`, zanjir Apple Root CA bilan tugashi kerak); imzosiz, ad-hoc yoki o'z-o'zidan imzolangan paket `untrusted_publisher` bilan rad etiladi, tekshiruvning o'zi ishlamasa `signature_check_failed`. Muayyan noshir (Team ID) pinlanmaydi: istalgan Developer ID noshirining paketi o'tadi, shuning uchun faqat ishongan paketni yuklang. **O'chirish `.pkg` uchun yo'q** (`unsupported_os`): yangilash uchun yangi `.pkg` yuboring. `.deb`/`.rpm` macOS'ga `format_unsupported` bo'ladi. Eski hub/campus hub'lari `.pkg`ni bilmaydi: avval hub'ni yangilang.
+
+**OS cheklovlari macOS'da yo'q.** Standart foydalanuvchi, dastur o'rnatish taqiqi va oboi qulfi (`os.*`) macOS'da `unsupported` kod `mdm_required` bilan ko'rinadi: ularni faqat MDM konfiguratsiya profili bilan bering; helper hech narsa yozmaydi va `applied` demaydi. O'quvchi `.pkg`ni o'zi o'rnata olishi va oboni o'zgartira olishi MDM'siz saqlanadi.
+
+## 7. Hozircha yo'q
+
+Qattiq blok, helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).

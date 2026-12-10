@@ -34,7 +34,7 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 13 | Screen Recording ruxsati yo'q Companion | Miniatura "tizim ruxsati kerak"; ruxsat berilgach 30 s ichida tiklanadi | pending |
 | 14 | MeshAgent o'rnatilgan, `sudo launchctl bootout system/meshagent` yoki jarayonni o'ldirish | Helper `kickstart -k` bilan qayta ishga tushiradi; label `meshagent` ekani tasdiqlanadi (yoki haqiqiy nomi yoziladi) | pending |
 | 15 | MeshAgent o'rnatilmagan (label yo'q) | Hech narsa ishga tushirilmaydi, sikl yo'q, jurnalda bir marta "o'rnatilmagan" | pending |
-| 16 | MDM'siz Mac: baseline `browser.*` yoqilgach `/Library/Managed Preferences/com.google.Chrome.plist` va `com.microsoft.Edge.plist` (`netschool-managed` belgisi bor) | Fayllar bor; receipt `applied`; `browser.onlyManaged` va `os.*` `unsupported` | pending |
+| 16 | MDM'siz Mac: baseline `browser.*` yoqilgach `/Library/Managed Preferences/com.google.Chrome.plist` va `com.microsoft.Edge.plist` (`netschool-managed` belgisi bor) | Fayllar bor; receipt `applied`; `browser.onlyManaged` `unsupported`; `os.*` `unsupported/mdm_required` (31-qator) | pending |
 | 17 | `chrome://policy` (Reload policies) va `edge://policy` (MDM'siz Mac) | NetSchool siyosatlari ko'rinadi va majburiy; Chrome `/Library/Managed Preferences`ni MDM'siz Mac'da ham o'qishi shu yerda tasdiqlanadi (aks holda dizayn farazi noto'g'ri, ADR 0027 yangilanadi) | pending |
 | 18 | `chrome://extensions` / `edge://extensions` | NetSchool kengaytmasi majburan o'rnatilgan; boshqa kengaytma qo'shib bo'lmaydi | pending |
 | 19 | Inkognito/InPrivate va DevTools | Baseline qiymatiga mos (yopiq yoki ruxsat; qiymat yoziladi); mehmon va yangi profil qo'shish o'chiq | pending |
@@ -46,7 +46,11 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 25 | `sudo netschool-helper uninstall` | `bootout`, plist'lar, `/Library/NetSchool/{helper,companion}` olib tashlanadi; `/Library/Application Support/NetSchool/companion`, begona fayllar va MDM plist'i qoladi; NetSchool brauzer plist'lari va native host manifestlari o'chadi (`chrome://policy`da endi NetSchool yo'q) | pending |
 | 26 | Uninstall, `bootout` ishlamasa | Xato bilan tugaydi, fayllar va holat saqlanadi | pending |
 | 27 | Standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$(id -u)/uz.netschool.companion` | Companion to'xtaydi va keyingi kirishgacha qaytmaydi; helper `restarting`ni ko'rsatadi; baseline helper tomonidan qo'llanishda qoladi. Natija yoziladi (qabul qilinadigan bo'shliq yoki P2e'da yopiladi) | pending |
+| 28 | Developer ID Installer bilan imzolangan `.pkg` (masalan nodejs.org) panel orqali yuborish | `pkgutil --check-signature` o'tadi, receipt `done`, `pkgutil --pkgs` yoki ilova o'rnatilgan; fayl helper papkasida qolmaydi | pending |
+| 29 | Imzosiz va ad-hoc/o'z-o'zidan imzolangan `.pkg` yuborish | Receipt `failed/untrusted_publisher`, hech narsa o'rnatilmagan; Apple Root CA zanjirisiz Developer ID kerak ekani; boshqa noshir (Team ID pinlanmaydi) paketi ham o'tishi qayd etiladi | pending |
+| 30 | O'rnatilgan `.pkg` uchun o'chirish amali | Receipt `failed/unsupported_os` (yuklashdan oldin); `.deb`/`.rpm` yuborilsa `failed/format_unsupported`; yangilash — yangi `.pkg` bilan | pending |
+| 31 | Baseline `os.*` (standartUser, blockAppInstall, lockWallpaper) yoqilgach | Hammasi `unsupported`, kod `mdm_required`, panelda matn ko'rinadi; helper hech narsa yozmaydi (MDM profili kerak) | pending |
 
 ## Natijalar
 
-Hamma qator `pending`. To'ldirilgach [capability matrix](../capability-matrix.md) dalil bilan yangilanadi; shu paytgacha macOS unda `not_tested`. Kutilgandan chetlanish bo'lsa shu yerga va [ADR 0027](../../adr/0027-unix-helper.md)ga yoziladi.
+Hamma qator `pending`. To'ldirilgach [capability matrix](../capability-matrix.md) dalil bilan yangilanadi; shu paytgacha macOS unda `not_tested`. Kutilgandan chetlanish bo'lsa shu yerga va [ADR 0027](../../adr/0027-unix-helper.md) va [ADR 0028](../../adr/0028-unix-software-restrictions.md)ga yoziladi.

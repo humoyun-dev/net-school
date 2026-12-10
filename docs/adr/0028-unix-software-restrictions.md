@@ -1,0 +1,54 @@
+# ADR 0028: macOS va Linux: markaziy dastur o'rnatish va OS cheklovlari (P2d, Unix 2-bo'lak)
+
+Sana: 2026-12-10 · Holat: qabul qilingan (kod bajarildi, Docker'dagi Linux'da va cross-vet bilan sinaldi; haqiqiy Ubuntu/Fedora/macOS kompyuterda sinalmagan) · Kontekst: P2g, P2h, P2d · Dizayn: [p2d-unix-software-restrictions](../superpowers/specs/2026-12-10-p2d-unix-software-restrictions-design.md) · Reja: [p2d-unix-software-restrictions](../superpowers/plans/2026-12-10-p2d-unix-software-restrictions.md) · Kengaytiradi: [ADR 0027](0027-unix-helper.md), [ADR 0018](0018-software-distribution.md), [ADR 0022](0022-os-restrictions.md) · O'rnatish: [Linux](../install/linux.md), [macOS](../install/macos.md) · Runbook'lar: [Linux](../poc/results/linux-helper-manual.md), [macOS](../poc/results/macos-helper-manual.md)
+
+## Kontekst
+
+ADR 0007: markaziy dastur o'rnatish va OS cheklovlari har qo'llab-quvvatlanadigan OS'da majburiy. 1-bo'lakdan (ADR 0027) keyin Unix helper'i hub bilan gaplashardi, lekin `features` bo'sh, `os.*` `unsupported` edi. Bu bo'lak Linux'ga `.deb`/`.rpm`, macOS'ga `.pkg` o'rnatishni, Linux'ga polkit/dconf cheklovlarini beradi; macOS `os.*` halol `unsupported/mdm_required` bo'lib qoladi. Egasi savollarsiz davom etishni so'ragan, qarorlar builder'niki. Haqiqiy kompyuterda sinalmaguncha [capability matrix](../poc/capability-matrix.md) o'zgarmaydi.
+
+## Qarorlar
+
+### Katalog
+
+1. **`kind` kengaytirildi: `msi|deb|rpm|pkg|netschool`.** Alohida `format` maydoni paketga qo'shilmadi (`kind` bilan takrorlanardi, campus payload'ining qat'iy sxemasi ham `kind`dan foydalanadi). DB'da `software_packages.format` (`msi|nsu|deb|rpm|pkg`; `nsu` → `kind` `netschool`): migratsiya 0035 (drizzle-kit, default `msi`) va 0036 (qo'lda yozilgan backfill: `.nsu` qatorlari nomidan `nsu`ga o'tadi; mavjud `nsu` qatorlarida sinalmagan).
+2. **Yuklashda sarlavha tekshiruvi.** deb `!<arch>\n`, rpm `ed ab ee db`, pkg `xar!`, MSI OLE. Nomuvofiqlik yoki noma'lum kengaytma `400 validation_failed`. Paket `os`i formatga mos (deb/rpm `linux`, pkg `darwin`); qurilma hisobotidagi OS mos kelmasa nishon `failed/os_mismatch` (1-bo'lak mexanizmi).
+3. **Fayllar** `<sha>.<ext>` (deb/rpm/pkg), msi va nsu avvalgidek `<sha>.msi` (mavjud fayllar ko'chirilmaydi). Rollout va campus yuklash `packageFile(dir, sha, format)` orqali.
+4. `publishers` (Authenticode ro'yxati) faqat msi/nsu; deb/rpm/pkg uchun `[]`, `publishers_not_configured` faqat MSI o'rnatishga talab qilinadi.
+
+### Ishonch modeli
+
+5. **Linux: sha256 + IT admin yuklashi + imzolangan hub kanali. GPG yo'q.** Har amal sha256 va o'lcham bilan; paket hub'ga `software.publish` huquqli admin yuklagani va helper kanali (imzolangan) orqali kelgani ishonch manbai. Repo/paket GPG kalitlari boshqarilmaydi. **Ochiq band:** hub serveri yoki admin hisobi egallansa, Linux'da ikkinchi to'siq yo'q (Windows'dagi noshir ro'yxatiga o'xshash narsa kerak bo'lsa, GPG kalit ro'yxati keyingi bo'lak).
+6. **macOS: Developer ID Installer zanjiri.** O'rnatishdan oldin `pkgutil --check-signature` tahlili qat'iy: birinchi bo'sh bo'lmagan qator `Package "...":`, ikkinchisi aynan "Status: signed by a developer certificate issued by Apple for distribution", bitta `Certificate Chain:`, raqamlangan yozuvlar 1..n tartibida, birinchisi `Developer ID Installer:`, oxirgisi aynan `Apple Root CA`. Qolgan hamma holat (imzosiz, ad-hoc, o'z-o'zidan imzolangan, tahlil buzilgan) `failed/untrusted_publisher`; `pkgutil` ishga tushmasa yoki vaqt tugasa `failed/signature_check_failed`. Tahlil macOS 15.8 da haqiqiy nodejs.org `.pkg` bilan tekshirilgan (test fixture'i haqiqiy chiqishdan olingan); imzosiz holat ham haqiqiy `Status: no signature`. Eski macOS'da status matni boshqacha bo'lsa fail-closed. **Ochiq band:** Team ID pinlanmaydi: istalgan Apple Developer ID Installer sertifikatli noshirning paketi o'tadi (ichki ro'yxat kerak bo'lsa `SOFTWARE_PUBLISHERS`ga o'xshash server sozlamasi).
+
+### O'rnatuvchilar
+
+7. **Linux.** `.deb`: `apt-get install -y <abs yo'l>` (`DEBIAN_FRONTEND=noninteractive`). `.rpm`: `dnf`, yo'q bo'lsa `zypper --non-interactive`, yo'q bo'lsa `rpm -U`. **Host oilasi qo'riqchisi:** `.deb` uchun `apt-get` va `dpkg-deb` bo'lishi kerak, `rpm -U` faqat `apt-get`, `dpkg`, `dpkg-deb` yo'q bo'lganda (Debian'da rpm binary bo'lsa ham `.rpm` rad etiladi); mos menejer yo'q — yuklashdan oldin `failed/format_unsupported`. O'chirish paket nomi bo'yicha, nom fayldan o'qiladi (`dpkg-deb -f Package`, `rpm -qp --nosignature --nodigest --qf %{NAME}`) **faqat stdout'dan** (rpm NOKEY ogohlantirishi stderr'ga tushadi va nomni buzmaydi); nom regex bilan tekshiriladi, o'qib bo'lmasa `failed/package_unreadable`. O'rnatilmagan paket `done/not_installed`. Boshqa kodlar: `install_failed`, `uninstall_failed`, `timeout`.
+8. **Buyruqlar xavfsizligi.** Shell yo'q, toza muhit (`PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LANG=C`), chiqish 64 KB bilan cheklangan va faqat logga (2 KB), receipt'ga faqat qisqa kod. Har buyruq o'z jarayon guruhida: kontekst tugasa guruhga SIGTERM, 30 s dan keyin `kill(-pgid, SIGKILL)` (menejerning bolalari ham to'xtaydi).
+9. **macOS.** `installer -pkg <fayl> -target /` imzo tekshiruvidan keyin. `uninstall` — `.pkg`da standart usul yo'q: `failed/unsupported_os` yuklashdan oldin. Yangilash — yangi `.pkg` o'rnatish; `update` amal turi (self-update) Unix'da `failed/not_supported`, `update` xususiyati faqat Windows'da e'lon qilinadi. Helper `features = ["software"]`.
+10. **Windows helper** deb/rpm/pkg/noma'lum formatni yuklamasdan `format_unsupported` bilan rad etadi (formatsiz yoki `msi`/`nsu` o'tadi: eski hub format yubormaydi).
+11. **Campus.** Bu hub versiyasi `kind: deb|rpm|pkg` paketlarini campus'ga tarqatadi; eski campus hub'i ularni `unsupported_action` bilan rad etadi, shuning uchun campus hub'lari Unix paketini qabul qilishdan oldin yangilanishi kerak ([ADR 0025](0025-campus-software.md)).
+
+### Linux OS qoidalari
+
+12. **`os.blockAppInstall` — polkit.** `/etc/polkit-1/rules.d/49-netschool.rules`: `subject.user === "root"` bo'lsa `NOT_HANDLED`, aks holda `org.freedesktop.packagekit.*`, `org.freedesktop.Flatpak.*`, `io.snapcraft.*` amallari `NO`, qolgani `NOT_HANDLED`. **Root istisno**: helper (root) markaziy o'rnatishni apt/dnf bilan bevosita bajaradi, polkit'dan o'tmaydi, shuning uchun taqiq paytida ham markaziy o'rnatish ishlaydi (servis testi shuni tekshiradi; polkit mantig'i node mock bilan tekshirilgan: packagekit/Flatpak/snapcraft talaba uchun `NO`, root/login1/NetworkManager `NOT_HANDLED`). polkit yo'q (`pkaction` ham, `polkitd` ham topilmasa) — `failed/polkit_missing`, fayl yozilmaydi. Vaqtincha olib turish va qoida o'chirilishi faylni olib tashlaydi, muddat tugagach engine qayta yozadi; fayl o'chirilsa drift qayta yozadi (`repaired`).
+13. **`os.lockWallpaper` — dconf, mashina darajasida.** `/etc/dconf/profile/user`: yo'q bo'lsa yaratiladi; `user-db:user` bor bo'lsa mavjud qatorlar saqlanib `system-db:local` qo'shiladi; `user-db:user` yo'q profil — `failed/dconf_profile_conflict`, tegilmaydi. Qulf `/etc/dconf/db/local.d/locks/netschool` (`picture-uri`, `picture-uri-dark`, `picture-options`), keyin `dconf update`. Faqat qulf fayllaridan iborat `local` baza kompilyatsiyasi `ubuntu:24.04`da tekshirilgan (`dconf update` exit 0, baza 339 B; qulf olingach 104 B). `dconf update` yiqilsa qulf fayli qaytariladi, shu sabab keyingi engine tiki qayta urinadi (helper qayta ishga tushsa ham). `dconf` yo'q yoki GNOME sxemasi yo'q (KDE va boshqalar) — `unsupported`; bu bir marta helper ishga tushganda aniqlanadi (keyin o'rnatilsa helper'ni qayta ishga tushirish kerak). Foydalanuvchi bo'yicha emas, shu sabab admin konsolda `Unlock` hech narsa qilmaydi: qulf turadi, receipt'da engine `user_is_admin`ni beradi.
+14. **`os.standardUser`.** Konsol foydalanuvchisi `sudo`/`wheel`/`admin` guruhida bo'lsa `failed/user_is_admin`, aks holda `applied`; hisob o'zgartirilmaydi. **sudoers polkit'dan o'tmaydi** (`sudo apt`), shu sabab o'quvchilar standart foydalanuvchi bo'lishi shart; bu cheklov kodda `shortcut:` izohi bilan.
+15. `uninstall` Linux'da polkit qoidasi va dconf qulfini olib tashlaydi va `dconf update` qiladi; `dconf` yo'q bo'lsa qulf fayli shunchaki o'chadi (xato emas).
+16. **macOS `os.*`** — `unsupported`, kod `mdm_required`: OS cheklovlari faqat MDM profili bilan (egasi/IT qarori); helper hech narsa yozmaydi va `applied` demaydi. Paneldagi matnlar (`polkit_missing`, `dconf_profile_conflict`, `mdm_required`) uz/ru/en.
+
+## Oqibatlar
+
+- IT admin `.deb`/`.rpm`/`.pkg`ni panel orqali yuklaydi va tarqatadi; natija har qurilma bo'yicha halol (`done`, `failed` kodlari bilan); noto'g'ri OS yoki oila paketi o'rnatishga urinilmaydi.
+- Linux'da standart o'quvchi GUI (GNOME Software/PackageKit), Flatpak va Snap orqali o'rnata olmaydi; oboni o'zgartira olmaydi (GNOME). Windows kodi va semantikasi o'zgarmagan.
+- Unix'da `update` (helper self-update) hamon yo'q: P2e.
+
+## Qoldiq risklar va ochiq qolganlar
+
+- **Hech narsa haqiqiy kompyuterda ishga tushirilmagan:** `apt-get`, `dnf`, `zypper`, `rpm`, `installer`, polkit, dconf argv va tahlili soxta runner bilan sinalgan (faqat `pkgutil` imzosiz va nodejs.org chiqishi va dconf kompilyatsiyasi haqiqiy). Aniq nomuvofiqliklar: `zypper --non-interactive install <imzosiz rpm>` imzo bo'yicha rad etishi mumkin (`--no-gpg-checks` qo'shilmagan); `apt` root'dagi 0700 papkadagi fayl uchun `_apt` sandbox ogohlantirishini chiqarishi mumkin; ishlayotgan dpkg qulfi (unattended-upgrades) `install_failed` beradi (`DPkg::Lock::Timeout` yo'q); xizmat dpkg o'rtasida to'xtatilsa `dpkg --configure -a` kerak bo'lishi mumkin (amal keyingi startda qayta ishlanadi).
+- **Eski polkit (<0.106, `.pkla`)** JS qoidalarini e'tiborsiz qoldiradi: bunday tizimda taqiq amal qilmasligi mumkin, helper versiyani tekshirmaydi (ochiq band; kerak bo'lsa `.pkla` fayli qo'shiladi).
+- **Portativ ilovalar va AppImage uy papkasida bloklanmaydi:** polkit faqat paket menejerlarini to'sadi; foydalanuvchi uyida bajariladigan fayl ishga tushaveradi (Windows AppLocker kabi yo'l qoidasi yo'q). Ochiq band.
+- **`allowedApps` Linux'da ta'sirsiz:** ruxsat ro'yxati faqat Windows AppLocker uchun; polkit qoidasi ro'yxatni hisobga olmaydi.
+- **Admin sudo bilan** polkit'ni chetlab o'tadi (14-band); LDAP/SSSD adminlari ko'rinmaydi (ADR 0027).
+- **GNOME-ness sxema fayli bilan aniqlanadi** (proksi); qo'lda o'chirilgan kompilyatsiyalangan dconf bazasi drift hisoblanmaydi (qulf fayli turadi). Oboi qulfi KDE'da yo'q (`unsupported`).
+- Team ID pinlanmaydi, GPG yo'q (5–6-bandlar); uninstall macOS'da yo'q; campus eski hub'i (11-band); migratsiya 0036 mavjud `nsu` qatorlarida sinalmagan.
+- **Runbook'lar** (hamma yangi qator `pending`): Linux [26–36](../poc/results/linux-helper-manual.md), macOS [28–31](../poc/results/macos-helper-manual.md). Ubuntu GNOME, Fedora, openSUSE va macOS'da haqiqiy tekshiruvgacha capability matrix o'zgarmaydi.

@@ -66,6 +66,20 @@ Brauzer siyosati fayllari (`/etc/opt/{chrome,edge}/policies/managed/netschool.js
 
 Daemon to'xtatiladi, unit, avtostart, helper va Companion papkalari olib tashlanadi. Daemon to'xtamasa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/var/lib/netschool/companion`) o'chirilmaydi, xabar chiqadi. MeshAgent alohida olib tashlanadi, keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
-## 6. Hozircha yo'q
+## 6. Dastur o'rnatish va OS cheklovlari ([ADR 0028](../adr/0028-unix-software-restrictions.md))
 
-Qattiq blok va Ctrl+Alt+Del analogi, dastur o'rnatish (deb/rpm, P2g), `os.*` cheklovlari (P2h: polkit, dconf), helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi. Panelda bular `unsupported` yoki `soft` ko'rinadi.
+**Paket yuborish (IT admin).** Panel > Dasturlar > yuklash: `.deb` (Debian/Ubuntu) yoki `.rpm` (Fedora/RHEL/openSUSE), keyin kompyuter, xona yoki guruhga o'rnatish/o'chirish. Paket nomi va versiyasini o'zingiz kiritasiz; o'chirish paket nomini fayldan o'qiydi. Format kompyuter oilasiga mos bo'lishi kerak: `.rpm` Ubuntu'ga yoki `.deb` Fedora'ga `format_unsupported` bilan rad etiladi. Ishonch: paket sha256 bilan tekshiriladi va hub'ga IT admin yuklaganligi hamda imzolangan helper kanali orqali kelgani asos; GPG imzosi tekshirilmaydi, shuning uchun faqat o'zingiz ishongan paketni yuklang. Dpkg band bo'lsa (`unattended-upgrades`) amal `install_failed` bo'ladi, keyinroq qayta yuboring. Eski hub/campus hub'lari Unix paketini bilmaydi: avval hub'ni yangilang.
+
+**Baseline cheklovlari** (`os.*`, panel > Siyosat):
+
+| Band | Nima qiladi | Eslatma |
+|---|---|---|
+| `os.blockAppInstall` | `/etc/polkit-1/rules.d/49-netschool.rules`: standart foydalanuvchi GNOME Software/PackageKit, Flatpak va Snap orqali o'rnata olmaydi | helper (root) markaziy o'rnatishni baribir bajaradi; `polkit` yo'q bo'lsa `polkit_missing`; polkit <0.106 JS qoidani e'tiborsiz qoldiradi |
+| `os.lockWallpaper` | dconf qulfi (`/etc/dconf/db/local.d/locks/netschool`): GNOME'da oboni o'zgartirib bo'lmaydi | mashina darajasida (admin konsolda ham qulf turadi); `/etc/dconf/profile/user`da `user-db:user` bo'lmasa `dconf_profile_conflict`; KDE va dconf yo'q mashinada `unsupported` |
+| `os.standardUser` | konsol foydalanuvchisi `sudo`/`wheel`/`admin`da bo'lsa `user_is_admin` | hisobni o'zgartirmaydi: o'quvchilarni standart foydalanuvchi qiling |
+
+**O'quvchi nima qila olmaydi / qila oladi.** Standart o'quvchi GUI orqali dastur o'rnata, Flatpak/Snap qo'sha va oboni o'zgartira olmaydi. U baribir uy papkasidagi portativ ilova yoki AppImage'ni ishga tushira oladi (bloklanmaydi), `allowedApps` ro'yxati Linux'da ta'sir qilmaydi, `sudo` huquqli foydalanuvchi esa `sudo apt` bilan polkit'ni chetlab o'tadi: o'quvchiga `sudo` bermang. Taqiq vaqtincha olib turilganda (panel) qoida fayli o'chadi va muddat tugagach qaytadi; qo'lda o'chirilsa helper qayta yozadi.
+
+## 7. Hozircha yo'q
+
+Qattiq blok va Ctrl+Alt+Del analogi, helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi. Panelda bular `unsupported` yoki `soft` ko'rinadi. Haqiqiy Ubuntu/Fedora'da dastur va OS cheklovlari sinalmagan ([runbook](../poc/results/linux-helper-manual.md), 26–36).

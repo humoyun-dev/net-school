@@ -32,18 +32,29 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 12 | Companion aniqlanishi: kirishda avtostart ishga tushiradi; Companion'ni yopish | Holatda `companion` ishlayapti; yopilgach `restarting` (helper o'zi ishga tushirmaydi: ochiq masala) | pending |
 | 13 | MeshAgent o'rnatilgan, `sudo systemctl stop meshagent` | Helper uni qayta ishga tushiradi, panelda MeshAgent onlayn; unit nomi `meshagent.service` ekani tasdiqlanadi (yoki haqiqiy nomi yoziladi) | pending |
 | 14 | MeshAgent o'rnatilmagan (unit yo'q) | Hech narsa ishga tushirilmaydi, qayta ishga tushirish sikli yo'q, jurnalda bir marta "o'rnatilmagan" | pending |
-| 15 | Baseline `browser.*` yoqilgach: `/etc/opt/chrome/policies/managed/netschool.json` va `/etc/opt/edge/...` yozilgan (`0644 root`) | Fayllar bor; receipt `applied`; `browser.onlyManaged` `unsupported`; `os.*` `unsupported` | pending |
+| 15 | Baseline `browser.*` yoqilgach: `/etc/opt/chrome/policies/managed/netschool.json` va `/etc/opt/edge/...` yozilgan (`0644 root`) | Fayllar bor; receipt `applied`; `browser.onlyManaged` `unsupported` (`os.*` endi alohida: 30-36) | pending |
 | 16 | `chrome://policy` (Reload policies) va `edge://policy` | NetSchool siyosatlari ko'rinadi, manba platform, holat OK; Chrome va Edge ikkalasida | pending |
 | 17 | `chrome://extensions` / `edge://extensions` | NetSchool kengaytmasi majburan o'rnatilgan (o'chirib bo'lmaydi); boshqa kengaytma qo'shib bo'lmaydi (`ExtensionInstallBlocklist *`) | pending |
 | 18 | Inkognito/InPrivate va DevTools (`F12`, `chrome://inspect`) | Baseline'da nima belgilangan bo'lsa shunday: yopiq yoki ruxsat (baseline qiymati yoziladi); mehmon va yangi profil qo'shish o'chiq | pending |
 | 19 | Native messaging: brauzer kengaytmasi Companion'ga ulanadi (`$XDG_RUNTIME_DIR/netschool/web.sock` papka `700`) | Kengaytma Companion siyosatini oladi; papkani boshqa foydalanuvchi egallagan bo'lsa Companion rad etadi | pending |
 | 20 | Wayland sessiyasi (GNOME) va X11'da Companion miniaturasi | Har ikkisi uchun natija yoziladi (Wayland uchun portal ruxsati kerak bo'lishi mumkin: P0c) | pending |
 | 21 | Windows `.nsu` paketini Linux kompyuterga yangilash amali sifatida yuborish | Hub nishonni `failed/os_mismatch` bilan yaratadi; Unix'da `.nsu`ni yetkazadigan yo'l yo'q (`wrong_os` faqat unit testda tekshirilgan orqa himoya); fayllar o'zgarmaydi | pending |
-| 22 | Linux `.nsu` (os: linux) yuborish | Unix'da self-update yo'q: helper `features` bo'sh, amal `outdated` beradi (P2e); xatti-harakat yoziladi | pending |
+| 22 | Linux `.nsu` (os: linux) yuborish | Unix'da self-update yo'q: helper `features = [software]` (`update` yo'q), `update` amali `failed/not_supported` beradi (P2e); xatti-harakat yoziladi | pending |
 | 23 | Qayta yuklash | Daemon o'zi ko'tariladi (`enable`), holat va siyosat saqlanadi; kirishdan keyin Companion ishga tushadi | pending |
 | 24 | `sudo netschool-helper uninstall` | Daemon to'xtaydi, unit, avtostart, `/opt/netschool/{helper,companion}` olib tashlanadi; `/var/lib/netschool/companion` va begona fayllar qoladi; `/etc/opt/{chrome,edge}/policies/managed/netschool.json` va native host manifestlari o'chadi; qayta ishga tushishda daemon qaytmaydi | pending |
 | 25 | Uninstall, daemon to'xtamasa (masalan `systemctl` ishlamasa) | Xato bilan tugaydi, fayllar va holat saqlanadi | pending |
+| 26 | Ubuntu/Debian: panelda `.deb` yuklash (masalan `htop`), kompyuterga o'rnatish | Receipt `done`; `dpkg -l htop` o'rnatilgan; `/var/lib/netschool/helper/packages`da fayl qolmaydi; helper `apt-get` sandbox ogohlantirishi (`_apt`) bersa yoziladi; ishlayotgan dpkg qulfi (unattended-upgrades) bilan `install_failed` ekani qayd etiladi | pending |
+| 27 | Xuddi shu `.deb`ni o'chirish; o'rnatilmagan paketni o'chirish | O'chiriladi (`done`); o'rnatilmagani `done/not_installed` | pending |
+| 28 | Fedora: `.rpm` o'rnatish va o'chirish (`dnf`); openSUSE'da imzosiz `.rpm` (`zypper`) | Fedora'da `done`, `rpm -q`; openSUSE'da zypper imzosiz rpm'ni rad etishi mumkin (`install_failed`): natija yoziladi (`--no-gpg-checks` qo'shilmagan) | pending |
+| 29 | `.rpm`ni Ubuntu'ga va `.deb`ni Fedora'ga yuborish | Receipt `failed/format_unsupported`, fayl yuklanmaydi, hech narsa o'rnatilmaydi (Ubuntu'da `rpm` binary bo'lsa ham) | pending |
+| 30 | Baseline `os.blockAppInstall` yoqilgach, standart o'quvchi: GNOME Software'dan dastur o'rnatish, `flatpak install`, `snap install` | `/etc/polkit-1/rules.d/49-netschool.rules` bor, receipt `applied`; uchala yo'l ham ruxsat so'rab emas, rad bilan tugaydi; eski polkit (<0.106, `pkaction --version`) bo'lsa qoida ta'sirsizligi yoziladi | pending |
+| 31 | Qoida yoqiq paytda panel orqali markaziy `.deb` o'rnatish | Muvaffaqiyatli (helper root, polkit'dan o'tmaydi) | pending |
+| 32 | Vaqtincha olib turish (istisno) va tugashi | Olib turishda qoida fayli yo'q va o'quvchi o'rnata oladi; muddat tugagach fayl qayta yoziladi va yana taqiq | pending |
+| 33 | Qoida faylini qo'lda o'chirish (`sudo rm`) | Keyingi drift tekshiruvida qayta yoziladi, receipt `repaired` | pending |
+| 34 | Baseline `os.lockWallpaper`: o'quvchi GNOME Settings > Background; `dconf update` natijasi, `/etc/dconf/profile/user` mazmuni | Oboi o'zgartirib bo'lmaydi (qulf), receipt `applied`; profilning mavjud qatorlari saqlangan; admin konsolda qulf turadi, receipt `user_is_admin`; `user-db:user`siz profilda `dconf_profile_conflict` va fayl tegilmagan | pending |
+| 35 | KDE (yoki dconf/GNOME sxemasi yo'q mashina) va `polkit`siz mashina | Oboi qulfi `unsupported`; polkit yo'q bo'lsa `os.blockAppInstall` `failed/polkit_missing` va fayl yozilmagan | pending |
+| 36 | Chegaralar: `sudo` huquqli foydalanuvchi `sudo apt install`; o'quvchi uyida AppImage/portativ binary; `os.standardUser` admin hisobda | `sudo apt` ishlaydi (polkit'dan o'tmaydi: o'quvchi standart foydalanuvchi bo'lishi shart); AppImage ishlaydi (bloklanmaydi); admin hisobda `failed/user_is_admin`; natijalar yoziladi | pending |
 
 ## Natijalar
 
-Hamma qator `pending`. To'ldirilgach [capability matrix](../capability-matrix.md) dalil bilan yangilanadi; shu paytgacha Linux unda `not_tested`. Kutilgandan chetlanish bo'lsa shu yerga va [ADR 0027](../../adr/0027-unix-helper.md)ga yoziladi.
+Hamma qator `pending`. To'ldirilgach [capability matrix](../capability-matrix.md) dalil bilan yangilanadi; shu paytgacha Linux unda `not_tested`. Kutilgandan chetlanish bo'lsa shu yerga va [ADR 0027](../../adr/0027-unix-helper.md) va [ADR 0028](../../adr/0028-unix-software-restrictions.md)ga yoziladi.
