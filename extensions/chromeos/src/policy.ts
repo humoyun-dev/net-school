@@ -13,6 +13,7 @@ const ID_BASE = 100_000;
 const ID_SPAN = 10_000;
 const inRange = (id: number) => id > ID_BASE && id <= ID_BASE + ID_SPAN;
 // Receipt o'zgarmasa ham shu oraliqda yangilanadi (hub 15 daqiqadan eskisini tasdiq deb hisoblamaydi; Companion 60 s).
+const LEASE_ALARM = 'netschool-policy-lease';
 const RECEIPT_REFRESH_MS = 60_000;
 
 type Cache = State['policy'];
@@ -36,6 +37,8 @@ export async function syncPolicy(hub: Hub | null, hint: PolicyHint | undefined):
       cache = { ...cache, lesson: null };
       await writeState({ policy: cache });
     }
+    // Hub yo'q va tick to'xtagan bo'lsa ham lease aniq tugashida uyg'otadi (lock.ts LEASE_ALARM naqshi).
+    if (cache.lesson) chrome.alarms.create(LEASE_ALARM, { when: cache.lesson.until });
     const web = effectiveWeb(cache.baseline.document, cache.lesson?.document ?? null);
     const result = await enforce(web);
     if (hub) await sendReceipts(hub, cache, result);
@@ -94,6 +97,11 @@ async function write(web: EffectiveWeb, groupSize: number): Promise<number> {
 
 class NotApplied extends Error {}
 
+async function clearOwn(): Promise<void> {
+  const own = (await chrome.declarativeNetRequest.getDynamicRules()).map((r) => r.id).filter(inRange);
+  if (own.length > 0) await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: own });
+}
+
 async function enforce(web: EffectiveWeb): Promise<Result> {
   const key = JSON.stringify(web);
   const applied = await readState('policyApplied');
@@ -115,6 +123,10 @@ async function enforce(web: EffectiveWeb): Promise<Result> {
     }
   } catch (err) {
     result = { state: 'failed', code: err instanceof NotApplied ? 'not_applied' : 'dnr_rejected' };
+    // Rad etilgan yangilash atomik: eski qoidalar qolgan bo'lardi (masalan oldingi dars allowlist'i). Yangi siyosat
+    // qo'llanmadi — o'z diapazonimiz tozalanadi (cheklovsiz, receipt `failed`): eskirgan allowlist darsdan uzoq turmaydi.
+    count = 0;
+    await clearOwn().catch(() => undefined);
   }
   await writeState({ policyApplied: { key, count, result } });
   return result;

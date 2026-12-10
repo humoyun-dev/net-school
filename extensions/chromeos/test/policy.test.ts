@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { toDnrRules } from '../../browser/src/rules.ts';
-import { CONFIG, devicePolicy, fakeHub, install, lesson, must, settle, until } from './fakes.ts';
+import { CONFIG, devicePolicy, fakeHub, install, json, lesson, must, settle, until } from './fakes.ts';
 
 const T = 1_800_000_000_000;
 const BLOCKED = ['bad.example', '*.evil.example', 'games.example/play'];
@@ -184,5 +184,56 @@ describe('web policy', () => {
     vi.setSystemTime(T + 121_000);
     vi.advanceTimersByTime(10_000);
     await until(() => !dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http'), 'lease expiry');
+  });
+
+  test('a rejected update clears the previous rules instead of leaving a stale allowlist', async () => {
+    const { hub, dnr, beats } = setup(
+      devicePolicy({ blocked: ['bad.example'], lesson: { mode: 'allowlist', patterns: ['ok.example'] } }),
+    );
+    await wake();
+    await receipts(hub, 2);
+    expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(true);
+
+    // Yangi dars versiyasi brauzer limitidan oshadi: yangilash rad etiladi, eski allowlist qolmasligi kerak.
+    const many = Array.from({ length: 200 }, (_, i) => `ok${i}.example`);
+    dnr.dynamic.limit = 10;
+    hub.policy = devicePolicy({
+      blocked: ['bad.example'],
+      lesson: { mode: 'allowlist', patterns: many, version: 2, hash: 'd' },
+    });
+    vi.advanceTimersByTime(10_000);
+    await until(() => hub.policyReceipts.some((r) => r.layer === 'lesson' && r.version === 2), 'v2 lesson receipt');
+
+    expect(dnr.dynamic.rules).toEqual([]);
+    const last = must(hub.policyReceipts.filter((r) => r.layer === 'lesson').at(-1), 'lesson receipt');
+    expect(last.rules).toEqual({ 'web.lesson': { state: 'failed', code: 'dnr_rejected' } });
+    const attempts = beats();
+    vi.advanceTimersByTime(10_000);
+    await until(() => beats() > attempts, 'next heartbeat');
+    expect(dnr.dynamic.rules).toEqual([]);
+  });
+
+  test('a lesson lease expires even when the loop is backing off after a 401', async () => {
+    const { hub, fx, dnr, beats } = setup(
+      devicePolicy({ blocked: ['bad.example'], lesson: { mode: 'allowlist', patterns: ['ok.example'] } }),
+    );
+    await wake();
+    await receipts(hub, 2);
+
+    // Hub bu kalitni tanimaydi: heartbeat 401 -> rekey, sikl kutish rejimida (taymer yo'q, alarm uyg'otadi).
+    hub.key = 'other-key';
+    const before = beats();
+    vi.advanceTimersByTime(10_000);
+    await until(() => 'rekey' in fx.local, 'rekey backoff');
+    await settle();
+    expect(beats()).toBe(before);
+    expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(true);
+
+    // Qayta claim ham rad etiladi: sikl heartbeat'siz kutishda qoladi.
+    hub.claimReject = () => json(403, { error: { code: 'forbidden' } });
+    vi.setSystemTime(T + 121_000);
+    fx.chrome.alarms.fire('netschool-policy-lease');
+    await until(() => !dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http'), 'lease expiry');
+    expect(dnr.dynamic.rules).toHaveLength(toDnrRules({ block: ['bad.example'], allowOnly: null }).length);
   });
 });

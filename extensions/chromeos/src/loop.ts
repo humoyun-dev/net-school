@@ -41,6 +41,9 @@ export function start(): void {
 async function tick(): Promise<void> {
   const again = await beat().catch(() => true);
   await reconcile();
+  // Har yo'lda (ro'yxatdan o'tish xatosi, 401/rekey, hub yo'q): dars cheklovi lease'i tugagan bo'lsa qoidalar
+  // bazaviyga qaytadi. Hub'ga so'rov yo'q — faqat muddat va qoidalar tekshiruvi.
+  await syncPolicy(null, undefined);
   if (again) {
     timer = setTimeout(() => {
       timer = undefined;
@@ -83,8 +86,6 @@ async function beat(): Promise<boolean> {
       return false;
     }
     await writeState({ status: { online: false, help: false } });
-    // Hub yo'q: dars cheklovi lease'i tugagan bo'lsa qoidalar bazaviyga qaytadi.
-    await syncPolicy(null, undefined);
     return true;
   }
   await applyHeartbeat(lesson);
