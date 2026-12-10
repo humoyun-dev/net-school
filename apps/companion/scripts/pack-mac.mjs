@@ -2,20 +2,12 @@
 // `NetSchool Companion.app`, resources/app (oddiy build), netschool-helper va `enroll` yordamchisi `/Library/NetSchool`
 // ostiga (ADR 0027 layout). Paket shu Mac'dagi `pkgbuild` bilan yig'iladi; hech narsa o'rnatilmaydi, ishga tushirilmaydi.
 import { execFileSync } from 'node:child_process';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, relative } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ELECTRON_VERSION, filesUnder, flipFuses } from './pack-win.mjs';
+import { appPayloadEntries, assertNotTestBuild, readHelper, runPackCli } from './pack-common.mjs';
+import { ELECTRON_VERSION, flipFuses } from './pack-win.mjs';
 import { readZip } from './zip.mjs';
 
 const ROOT = '/Library/NetSchool';
@@ -115,20 +107,6 @@ fi
 ELECTRON_RUN_AS_NODE=1 exec "${COMPANION_EXE}" "${APP}/Contents/Resources/app/dist/enroll.mjs" "$@"
 `;
 
-function readHelper(helperDistDir, arch) {
-  const file = join(helperDistDir, `netschool-helper-darwin-${ARCH[arch]}`);
-  let data;
-  try {
-    data = readFileSync(file);
-  } catch {
-    throw new Error(`refusing to pack without the helper: ${file} is missing (run pnpm build:helper)`);
-  }
-  // Mach-O 64-bit little-endian (Go amd64/arm64).
-  if (!data.subarray(0, 4).equals(Buffer.from([0xcf, 0xfa, 0xed, 0xfe])))
-    throw new Error(`the helper ${file} is not a macOS executable`);
-  return data;
-}
-
 const sh = (cmd, args, opts) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
 
 // Ad-hoc imzo (identity "-"): Apple Silicon imzosiz arm64 kodni ishga tushirmaydi. Developer ID yo'q: ADR'da.
@@ -198,10 +176,15 @@ export async function packMac({
   tools = defaultTools,
 }) {
   if (!ARCH[arch]) throw new Error('arch must be x64 or arm64');
-  const helper = readHelper(helperDistDir, arch);
-  const main = readFileSync(join(appDistDir, 'main.cjs'), 'utf8');
-  // Yashirin sinov rejimi faqat e2e test build'ida: o'quvchi kompyuteriga hech qachon tushmasin.
-  if (main.includes('NETSCHOOL_COMPANION_TEST_HIDDEN')) throw new Error('refusing to pack a test build');
+  // Mach-O 64-bit little-endian (Go amd64/arm64).
+  const helper = readHelper({
+    helperDistDir,
+    os: 'darwin',
+    goArch: ARCH[arch],
+    magic: Buffer.from([0xcf, 0xfa, 0xed, 0xfe]),
+    kind: 'macOS',
+  });
+  assertNotTestBuild(appDistDir);
 
   // Payload xotirada: yo'l → { data, mode } yoki { link }. group/other yozish biti olib tashlanadi.
   const items = new Map();
@@ -239,19 +222,7 @@ export async function packMac({
   for (const need of ['main', 'exe', 'fuses', ...HELPER_APPS.map((h) => h.name)])
     if (!seen.has(need)) throw new Error(`refusing to pack: the Electron zip has no ${need}`);
 
-  add(
-    `${APP}/Contents/Resources/app/package.json`,
-    Buffer.from(JSON.stringify({ name: 'netschool-companion', version: '0.0.0', main: 'dist/main.cjs' }, null, 2)),
-    0o644,
-  );
-  for (const file of filesUnder(appDistDir)) {
-    if (file.endsWith('.map')) continue;
-    add(
-      `${APP}/Contents/Resources/app/dist/${relative(appDistDir, file).split('\\').join('/')}`,
-      readFileSync(file),
-      0o644,
-    );
-  }
+  for (const e of appPayloadEntries(appDistDir)) add(`${APP}/Contents/Resources/app/${e.path}`, e.data, 0o644);
   add(HELPER, helper, 0o755);
   add(`${ROOT}/enroll`, Buffer.from(ENROLL_SH), 0o755);
 
@@ -290,29 +261,5 @@ export async function packMac({
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const archArg = process.argv[process.argv.indexOf('--arch') + 1];
-  const arch = process.argv.includes('--arch') ? archArg : 'x64';
-  const build = mkdtempSync(join(tmpdir(), 'companion-mac-'));
-  try {
-    const env = { ...process.env, NETSCHOOL_COMPANION_OUT: build };
-    delete env.NETSCHOOL_COMPANION_TEST_BUILD;
-    execFileSync(process.execPath, [join(root, 'scripts/build.mjs')], { env, stdio: 'inherit' });
-    const { downloadArtifact } = await import('@electron/get');
-    console.log(
-      await packMac({
-        arch,
-        appDistDir: build,
-        helperDistDir: join(root, '..', '..', 'native', 'helper', 'dist'),
-        outDir: join(root, 'out'),
-        pkgVersion: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version,
-        // @electron/get SHASUMS256.txt bo'yicha tekshiradi.
-        getElectronZip: async ({ version, arch: a }) =>
-          readFileSync(await downloadArtifact({ version, platform: 'darwin', arch: a, artifactName: 'electron' })),
-      }),
-    );
-  } finally {
-    rmSync(build, { recursive: true, force: true });
-  }
-}
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  console.log(await runPackCli({ platform: 'darwin', tmpPrefix: 'companion-mac-', pack: packMac }));

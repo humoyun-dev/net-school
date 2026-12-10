@@ -2,11 +2,12 @@
 // resources/app (oddiy build), netschool-helper va `enroll` yordamchisi `/opt/netschool` ostiga (ADR 0027 layout).
 // Paketlar Docker'da standart vositalar bilan (dpkg-deb / rpmbuild) yig'iladi. Hech narsa Mac'da o'rnatilmaydi.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ELECTRON_VERSION, filesUnder, flipFuses } from './pack-win.mjs';
+import { appPayloadEntries, assertNotTestBuild, readHelper, runPackCli } from './pack-common.mjs';
+import { ELECTRON_VERSION, flipFuses } from './pack-win.mjs';
 import { readZip } from './zip.mjs';
 
 const ROOT = '/opt/netschool';
@@ -139,19 +140,6 @@ export function rpmSpec({ version, files, dirs }) {
   ].join('\n')}\n`;
 }
 
-function readHelper(helperDistDir, arch) {
-  const file = join(helperDistDir, `netschool-helper-linux-${ARCH[arch][2]}`);
-  let data;
-  try {
-    data = readFileSync(file);
-  } catch {
-    throw new Error(`refusing to pack without the helper: ${file} is missing (run pnpm build:helper)`);
-  }
-  if (data.subarray(0, 4).toString('latin1') !== '\x7fELF')
-    throw new Error(`the helper ${file} is not a Linux executable`);
-  return data;
-}
-
 const fmtMode = (m) => (m & 0o7777).toString(8).padStart(4, '0');
 
 // Docker'da yig'ish: stage faqat o'qiladi, rejimlar `modes` fayldan (bind-mount rejimlariga ishonilmaydi) qo'llanadi.
@@ -203,10 +191,14 @@ export async function packLinux({
 }) {
   if (!ARCH[arch]) throw new Error('arch must be x64 or arm64');
   const [debArch, rpmArch] = ARCH[arch];
-  const helper = readHelper(helperDistDir, arch);
-  const main = readFileSync(join(appDistDir, 'main.cjs'), 'utf8');
-  // Yashirin sinov rejimi faqat e2e test build'ida: o'quvchi kompyuteriga hech qachon tushmasin.
-  if (main.includes('NETSCHOOL_COMPANION_TEST_HIDDEN')) throw new Error('refusing to pack a test build');
+  const helper = readHelper({
+    helperDistDir,
+    os: 'linux',
+    goArch: ARCH[arch][2],
+    magic: Buffer.from('\x7fELF', 'latin1'),
+    kind: 'Linux',
+  });
+  assertNotTestBuild(appDistDir);
   // Rejimlar: group/other yozish biti olib tashlanadi, setuid (chrome-sandbox) saqlanadi.
   const files = [];
   const add = (path, data, mode) => files.push({ path, data, mode: fmtMode(mode & ~0o022) });
@@ -217,19 +209,7 @@ export async function packLinux({
     if (e.name === 'electron') add(COMPANION_EXE, flipFuses(e.data), 0o755);
     else add(`${COMPANION}/${e.name}`, e.data, e.mode ?? 0o644);
   }
-  add(
-    `${COMPANION}/resources/app/package.json`,
-    Buffer.from(JSON.stringify({ name: 'netschool-companion', version: '0.0.0', main: 'dist/main.cjs' }, null, 2)),
-    0o644,
-  );
-  for (const file of filesUnder(appDistDir)) {
-    if (file.endsWith('.map')) continue;
-    add(
-      `${COMPANION}/resources/app/dist/${relative(appDistDir, file).split('\\').join('/')}`,
-      readFileSync(file),
-      0o644,
-    );
-  }
+  for (const e of appPayloadEntries(appDistDir)) add(`${COMPANION}/resources/app/${e.path}`, e.data, 0o644);
   add(HELPER, helper, 0o755);
   add(`${ROOT}/enroll`, Buffer.from(ENROLL_SH), 0o755);
 
@@ -270,28 +250,7 @@ function parents(path) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const archArg = process.argv[process.argv.indexOf('--arch') + 1];
-  const arch = process.argv.includes('--arch') ? archArg : 'x64';
-  const build = mkdtempSync(join(tmpdir(), 'companion-linux-'));
-  try {
-    const env = { ...process.env, NETSCHOOL_COMPANION_OUT: build };
-    delete env.NETSCHOOL_COMPANION_TEST_BUILD;
-    execFileSync(process.execPath, [join(root, 'scripts/build.mjs')], { env, stdio: 'inherit' });
-    const { downloadArtifact } = await import('@electron/get');
-    const out = await packLinux({
-      arch,
-      appDistDir: build,
-      helperDistDir: join(root, '..', '..', 'native', 'helper', 'dist'),
-      outDir: join(root, 'out'),
-      pkgVersion: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version,
-      // @electron/get SHASUMS256.txt bo'yicha tekshiradi.
-      getElectronZip: async ({ version, arch: a }) =>
-        readFileSync(await downloadArtifact({ version, platform: 'linux', arch: a, artifactName: 'electron' })),
-    });
-    console.log(out.deb);
-    console.log(out.rpm);
-  } finally {
-    rmSync(build, { recursive: true, force: true });
-  }
+  const out = await runPackCli({ platform: 'linux', tmpPrefix: 'companion-linux-', pack: packLinux });
+  console.log(out.deb);
+  console.log(out.rpm);
 }
