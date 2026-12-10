@@ -1,5 +1,10 @@
+import type { DeviceCommand, HeartbeatLesson } from '@netschool/contracts';
 import { vi } from 'vitest';
-import { parseDevicePublicKey, verifySignature } from '../../../apps/api/src/modules/devices/device-keys.ts';
+import {
+  deviceSigningInput,
+  parseDevicePublicKey,
+  verifySignature,
+} from '../../../apps/api/src/modules/devices/device-keys.ts';
 
 // Testlar uchun soxta chrome.*, IndexedDB va hub (fetch). Har test `install()` bilan yangi to'plam oladi;
 // "service worker qayta tug'ildi" — `vi.resetModules()` + qayta import, saqlangan ma'lumot shu obyektlarda qoladi.
@@ -9,6 +14,8 @@ export const TOKEN = `nsc_${'t'.repeat(43)}`;
 export const CONFIG = { hubOrigin: ORIGIN, enrollmentToken: TOKEN };
 export const DEVICE_ID = '7d1f2a40-3c55-4b8e-9a61-0f2e8c4d5b6a';
 export const SITE_ID = '0b9a7c1e-2f43-4d6a-8e15-3c7b9d0f1a2e';
+export const LESSON_ID = '5e0c1d2b-8a7f-4c3e-9b6d-1f2a3b4c5d6e';
+export const EXT_ID = 'nsextensionidnsextensionidnsexte';
 export const REPORT = {
   protocolVersion: 1 as const,
   os: 'chromeos' as const,
@@ -91,6 +98,142 @@ export const json = (status: number, body: unknown, headers: Record<string, stri
 
 export const claimed = () => json(201, { deviceId: DEVICE_ID, siteId: SITE_ID, heartbeatIntervalSeconds: 10 });
 
+function event<A extends unknown[]>() {
+  const listeners: ((...args: A) => unknown)[] = [];
+  return {
+    listeners,
+    addListener: (fn: (...args: A) => unknown) => void listeners.push(fn),
+    emit: (...args: A) => listeners.map((fn) => fn(...args)),
+  };
+}
+
+export interface FakeTab {
+  id: number;
+  windowId: number;
+  url: string;
+  active: boolean;
+  history: string[];
+}
+
+interface Rule {
+  id: number;
+  action: { type: string; redirect?: { extensionPath: string } };
+  condition: { resourceTypes?: string[] };
+}
+
+// Brauzer: ikki oddiy oyna (1: a, b; 2: c), tablar, DNR session qoidalari, alarms va runtime xabarlari.
+function fakeBrowser() {
+  const getURL = (path: string) => `chrome-extension://${EXT_ID}/${path.replace(/^\//, '')}`;
+  const onMessage = event<[unknown, { id?: string }, (response: unknown) => void]>();
+  const runtime = {
+    id: EXT_ID,
+    getURL,
+    onStartup: event<[]>(),
+    onInstalled: event<[]>(),
+    onMessage,
+    // Kengaytma sahifasidan (popup) worker'ga; listener `true` qaytarsa javob `respond` orqali keyinroq keladi.
+    sendMessage: (message: unknown) =>
+      new Promise((resolve) => {
+        if (!onMessage.emit(message, { id: EXT_ID }, resolve).includes(true)) resolve(undefined);
+      }),
+  };
+  const alarms = {
+    all: new Map<string, { periodInMinutes?: number; when?: number }>(),
+    create: (name: string, info: { periodInMinutes?: number; when?: number }) => void alarms.all.set(name, info),
+    clear: async (name: string) => alarms.all.delete(name),
+    onAlarm: event<[{ name: string }]>(),
+    fire: (name: string) => alarms.onAlarm.emit({ name }),
+  };
+  const session: Rule[] = [];
+  const declarativeNetRequest = {
+    session,
+    updateSessionRules: async ({
+      removeRuleIds = [],
+      addRules = [],
+    }: {
+      removeRuleIds?: number[];
+      addRules?: Rule[];
+    }) => {
+      const kept = session.filter((r) => !removeRuleIds.includes(r.id));
+      if (addRules.some((r) => kept.some((k) => k.id === r.id))) throw new Error('duplicate rule id');
+      session.splice(0, session.length, ...kept, ...structuredClone(addRules));
+    },
+  };
+  const all: FakeTab[] = [
+    { id: 10, windowId: 1, url: 'https://a.example/', active: true, history: [] },
+    { id: 11, windowId: 1, url: 'https://b.example/', active: false, history: [] },
+    { id: 20, windowId: 2, url: 'https://c.example/', active: true, history: [] },
+  ];
+  const windowIds = [1, 2];
+  let nextTab = 100;
+  const onActivated = event<[{ tabId: number; windowId: number }]>();
+  const find = (id: number) => {
+    const tab = all.find((t) => t.id === id);
+    if (!tab) throw new Error(`No tab with id: ${id}`);
+    return tab;
+  };
+  const activate = (tab: FakeTab) => {
+    if (tab.active) return;
+    for (const t of all) if (t.windowId === tab.windowId) t.active = t === tab;
+    onActivated.emit({ tabId: tab.id, windowId: tab.windowId });
+  };
+  const view = (t: FakeTab) => ({ id: t.id, windowId: t.windowId, url: t.url, active: t.active });
+  const tabs = {
+    all,
+    onActivated,
+    query: async (_query: object) => all.map(view),
+    create: async ({ windowId = 1, url, active = true }: { windowId?: number; url: string; active?: boolean }) => {
+      const tab: FakeTab = { id: nextTab++, windowId, url, active: false, history: [] };
+      all.push(tab);
+      if (active) activate(tab);
+      return view(tab);
+    },
+    update: async (id: number, { active }: { active?: boolean }) => {
+      const tab = find(id);
+      if (active) activate(tab);
+      return view(tab);
+    },
+    remove: async (id: number) => {
+      const tab = find(id);
+      all.splice(all.indexOf(tab), 1);
+      const next = all.find((t) => t.windowId === tab.windowId);
+      if (tab.active && next) activate(next);
+    },
+    goBack: async (id: number) => {
+      const tab = find(id);
+      const back = tab.history.pop();
+      if (!back) throw new Error('Cannot go back');
+      tab.url = back;
+    },
+    // O'quvchi havolani bosdi: filtrsiz main_frame redirect qoidasi bo'lsa navigatsiya kengaytma sahifasiga ketadi.
+    navigate: (id: number, url: string) => {
+      const tab = find(id);
+      const rule = session.find(
+        (r) => r.action.type === 'redirect' && r.condition.resourceTypes?.includes('main_frame'),
+      );
+      tab.history.push(tab.url);
+      tab.url = rule?.action.redirect && /^https?:/.test(url) ? getURL(rule.action.redirect.extensionPath) : url;
+    },
+  };
+  const windows = {
+    getAll: async ({ windowTypes }: { windowTypes: string[] }) =>
+      windowTypes.includes('normal') ? windowIds.map((id) => ({ id })) : [],
+    onCreated: event<[]>(),
+    // Yangi oyna yangi tab sahifasi bilan.
+    open: () => {
+      const id = Math.max(...windowIds) + 1;
+      windowIds.push(id);
+      const tab: FakeTab = { id: nextTab++, windowId: id, url: 'chrome://newtab/', active: false, history: [] };
+      all.push(tab);
+      windows.onCreated.emit();
+      activate(tab);
+      return id;
+    },
+  };
+  const events = [runtime.onStartup, runtime.onInstalled, onMessage, alarms.onAlarm, onActivated, windows.onCreated];
+  return { runtime, alarms, declarativeNetRequest, tabs, windows, i18n: { getUILanguage: () => 'uz' }, events };
+}
+
 export function install(
   opts: {
     managed?: Record<string, unknown>;
@@ -103,8 +246,11 @@ export function install(
   const sync = area({});
   const managed = area(opts.managed ?? {});
   const attributes = opts.attributes === undefined ? { getDirectoryDeviceId: 'dir-device-1' } : opts.attributes;
+  const { events, ...browser } = fakeBrowser();
+  const onChanged = event<[Record<string, unknown>, string]>();
   const chrome = {
-    storage: { managed, local, sync, session: area({}) },
+    ...browser,
+    storage: { managed, local, sync, session: area({}), onChanged },
     enterprise:
       attributes === null
         ? undefined
@@ -130,7 +276,14 @@ export function install(
   vi.stubGlobal('chrome', chrome);
   vi.stubGlobal('indexedDB', idb.indexedDB);
   vi.stubGlobal('fetch', fetch);
-  return { chrome, local: local.data, idb: idb.dbs, requests };
+  // Chrome service worker'ni o'ldirdi: taymerlar, listener'lar va modul xotirasi yo'q; storage, IndexedDB,
+  // DNR session qoidalari, alarms va tablar qoladi. Keyingi `import()` — SW qayta tug'ildi.
+  const restartWorker = () => {
+    for (const e of [...events, onChanged]) e.listeners.length = 0;
+    vi.clearAllTimers();
+    vi.resetModules();
+  };
+  return { chrome, local: local.data, idb: idb.dbs, requests, restartWorker };
 }
 
 export function must<T>(value: T | null | undefined, what: string): T {
@@ -145,4 +298,150 @@ export const bodyOf = (req: HubRequest | undefined) =>
 export function hubVerifies(publicKey: string, input: Buffer, signature: string | undefined): boolean {
   const key = parseDevicePublicKey(publicKey);
   return key !== null && signature !== undefined && verifySignature(key, input, signature);
+}
+
+// Hub'ning DeviceVerifier qoidasi: imzo `deviceSigningInput` ustida, timestamp qat'iy o'sadi.
+export function hubAccepts(req: HubRequest, publicKey: string, last: number): boolean {
+  const url = new URL(req.url);
+  const input = deviceSigningInput(
+    req.method,
+    url.pathname + url.search,
+    req.headers['x-ns-timestamp'] ?? '',
+    Buffer.from(req.body),
+  );
+  return (
+    req.headers['x-ns-device-id'] === DEVICE_ID &&
+    Number(req.headers['x-ns-timestamp']) > last &&
+    hubVerifies(publicKey, input, req.headers['x-ns-signature'])
+  );
+}
+
+export function lesson(overlay: { locked: boolean; sequence: string | null }): HeartbeatLesson {
+  return {
+    id: LESSON_ID,
+    overlay: { ...overlay, leaseExpiresAt: new Date(Date.now() + 120_000).toISOString(), leaseSeconds: 120 },
+    thumbnails: null,
+    helpRequest: null,
+    show: null,
+  };
+}
+
+export function overlayCommand(
+  type: 'overlay.lock' | 'overlay.unlock',
+  sequence: string,
+  payload: Record<string, unknown> = {},
+): DeviceCommand {
+  return {
+    commandId: crypto.randomUUID(),
+    sequence,
+    targetDeviceId: DEVICE_ID,
+    lessonId: LESSON_ID,
+    issuedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    type,
+    payload,
+  };
+}
+
+const noContent = () => new Response(null, { status: 204 });
+
+// Soxta hub: claim kalitni yozadi, qolgan yo'llar faqat shu kalit imzosi va o'suvchi timestamp bilan (aks holda 401).
+// `key`ni boshqasiga almashtirish — shu machineId bilan boshqa profil claim qildi.
+export function fakeHub() {
+  const hub = {
+    key: null as string | null,
+    lastTs: 0,
+    down: false,
+    lesson: null as HeartbeatLesson | null,
+    commands: [] as DeviceCommand[],
+    receipts: [] as { commandId: string; status: string }[],
+    capabilities: [] as unknown[],
+    help: 0,
+    // Imzosi qabul qilingan so'rovlar: `METHOD /path`.
+    accepted: [] as string[],
+    handle: (req: HubRequest): Response => {
+      if (hub.down) throw new TypeError('network');
+      const { pathname } = new URL(req.url);
+      if (pathname === '/api/v1/enrollments/claim') {
+        hub.key = bodyOf(req).publicKey as string;
+        return claimed();
+      }
+      if (hub.key === null || !hubAccepts(req, hub.key, hub.lastTs)) {
+        return json(401, { error: { code: 'unauthenticated' } });
+      }
+      hub.lastTs = Number(req.headers['x-ns-timestamp']);
+      const route = `${req.method} ${pathname}`;
+      hub.accepted.push(route);
+      const receipt = /^\/api\/v1\/device\/commands\/([^/]+)\/receipt$/.exec(pathname);
+      if (receipt) {
+        hub.receipts.push({ commandId: receipt[1] ?? '', status: bodyOf(req).status as string });
+        return noContent();
+      }
+      switch (route) {
+        case 'POST /api/v1/device/heartbeat':
+          return json(200, { heartbeatIntervalSeconds: 10, lesson: hub.lesson });
+        case 'GET /api/v1/device/commands': {
+          // Natijasi (succeeded/failed) kelmagan buyruqlar qayta yetkaziladi.
+          const done = new Set(hub.receipts.filter((r) => r.status !== 'acknowledged').map((r) => r.commandId));
+          return json(200, { commands: hub.commands.filter((c) => !done.has(c.commandId)) });
+        }
+        case 'PUT /api/v1/device/capabilities':
+          hub.capabilities.push(bodyOf(req));
+          return noContent();
+        case 'POST /api/v1/device/help-request':
+          if (!hub.lesson) return json(409, { error: { code: 'conflict' } });
+          hub.help++;
+          return json(200, {
+            id: crypto.randomUUID(),
+            lessonId: hub.lesson.id,
+            deviceId: DEVICE_ID,
+            raisedAt: new Date().toISOString(),
+            clearedAt: null,
+            clearReason: null,
+          });
+        default:
+          return json(404, { error: { code: 'not_found' } });
+      }
+    },
+  };
+  return hub;
+}
+
+export interface FakeElement {
+  textContent: string;
+  disabled: boolean;
+  addEventListener(type: string, fn: () => unknown): void;
+  click(): unknown;
+}
+
+// Popup va blok sahifasi uchun minimal DOM: `getElementById` va `click` (handler natijasi qaytadi).
+export function fakeDocument() {
+  const elements = new Map<string, FakeElement>();
+  const el = (id: string): FakeElement => {
+    const found = elements.get(id);
+    if (found) return found;
+    const listeners = new Map<string, () => unknown>();
+    const created: FakeElement = {
+      textContent: '',
+      disabled: false,
+      addEventListener: (type, fn) => void listeners.set(type, fn),
+      click: () => listeners.get('click')?.(),
+    };
+    elements.set(id, created);
+    return created;
+  };
+  vi.stubGlobal('document', { title: '', getElementById: el });
+  return { el };
+}
+
+// Soxta taymerlar ostida ham haqiqiy vaqt bilan kutish (WebCrypto thread pool'da ishlaydi).
+const realSetTimeout = globalThis.setTimeout;
+export const settle = (ms = 30) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+
+export async function until(check: () => boolean, what = 'condition', ms = 3_000): Promise<void> {
+  const end = performance.now() + ms;
+  while (!check()) {
+    if (performance.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await settle(2);
+  }
 }

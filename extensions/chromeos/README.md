@@ -2,7 +2,7 @@
 
 Boshqariladigan Chromebook uchun MV3 kengaytma: Google Admin orqali majburan o'rnatiladi, hub'da qurilma sifatida
 ro'yxatdan o'tadi ([spec](../../docs/superpowers/specs/2026-12-10-p3b-chromeos-design.md)). 1-bo'lak: ro'yxatdan
-o'tish va imzolangan hub mijozi; heartbeat, yumshoq dars bloki va yordam so'rovi keyingi vazifada.
+o'tish, imzolangan hub mijozi, heartbeat, halol capability hisoboti, yumshoq dars bloki va yordam so'rovi.
 
 ```bash
 pnpm build:extension:chromeos                     # dist/ — unpacked, do'konga yuklash uchun
@@ -43,3 +43,16 @@ NETSCHOOL_TEST_BUILD='{"hubOrigin":"https://127.0.0.1:8443","enrollmentToken":"n
 ```
 
 Oddiy build'da bu yo'l bundle'da yo'q.
+
+## Presence, dars bloki, yordam
+
+- Heartbeat har 10 s; SW o'lsa `netschool-loop` alarm'i (30 s) siklni qayta boshlaydi. Hisobot: `os: chromeos`,
+  `classroom.overlay` yumshoq, `classroom.help` bor; masofaviy ekran, quvvat, dastur, OS cheklovlari, xabar, fayl va
+  miniatura `unsupported` (sababi bilan).
+- Blok holati heartbeat'dan, o'qituvchi matni `overlay.lock` buyrug'idan (`/device/commands?wait=0`, receipt bilan).
+  Blokda har oynada `lock.html` oldinda va DNR session qoidasi barcha `main_frame` navigatsiyani unga yo'naltiradi;
+  o'quvchi tablari yopilmaydi, blok olinganda oldingi faol tab qaytadi. Lease (`until`) `chrome.storage.local`da:
+  hub yo'qolsa lease tugagach blok o'zi ochiladi, SW qayta tug'ilsa qayta qo'llanadi.
+- Kalitni shu Chromebook'dagi boshqa profil almashtirsa (401), kengaytma o'z kaliti bilan qayta claim qiladi; kutish
+  30 s dan ikki baravar, 10 daqiqagacha.
+- Popup "Yordam so'rash" — so'rovni service worker imzolab yuboradi (popup imzolamaydi).

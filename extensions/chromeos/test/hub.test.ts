@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { deviceSigningInput } from '../../../apps/api/src/modules/devices/device-keys.ts';
-import { DEVICE_ID, type HubRequest, hubVerifies, install, json, must, ORIGIN } from './fakes.ts';
+import { DEVICE_ID, hubAccepts, install, json, must, ORIGIN } from './fakes.ts';
 
 const T = 1_800_000_000_000;
 
@@ -16,21 +15,6 @@ async function worker() {
   const { DeviceIdentity } = await import('../src/identity.ts');
   const identity = (await DeviceIdentity.load()) ?? (await DeviceIdentity.create());
   return { hub: new Hub(ORIGIN, { id: DEVICE_ID, identity }), identity };
-}
-
-// Hub'ning DeviceVerifier qoidasi: imzo `deviceSigningInput` ustida, timestamp qat'iy o'sadi.
-function hubAccepts(req: HubRequest, publicKey: string, last: number): boolean {
-  const input = deviceSigningInput(
-    req.method,
-    new URL(req.url).pathname + new URL(req.url).search,
-    req.headers['x-ns-timestamp'] ?? '',
-    Buffer.from(req.body),
-  );
-  return (
-    req.headers['x-ns-device-id'] === DEVICE_ID &&
-    Number(req.headers['x-ns-timestamp']) > last &&
-    hubVerifies(publicKey, input, req.headers['x-ns-signature'])
-  );
 }
 
 describe('signed hub client', () => {

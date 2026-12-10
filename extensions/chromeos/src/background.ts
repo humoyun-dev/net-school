@@ -1,20 +1,25 @@
-import type { CapabilityReport } from '@netschool/contracts';
-import { ensureEnrolled } from './enroll.ts';
+import { reconcile } from './lock.ts';
+import { raiseHelp, start } from './loop.ts';
 
-// ChromeOS managed extension'ning service worker'i. Hozircha faqat ro'yxatdan o'tish; heartbeat, capability
-// hisoboti, dars bloki va yordam so'rovi 3-vazifada ulanadi. Hisobot halol: hali hech qanday imkoniyat yo'q.
-const REPORT: CapabilityReport = {
-  protocolVersion: 1,
-  os: 'chromeos',
-  architecture: 'unknown',
-  desktopSession: null,
-  capabilities: {},
+// ChromeOS managed extension'ning service worker'i: ro'yxatdan o'tish, heartbeat, yumshoq dars bloki va yordam so'rovi.
+// Listener'lar yuqori darajada va sinxron ulanadi: SW'ni uyg'otgan hodisa yo'qolmaydi.
+const wake = () => {
+  start();
+  void reconcile();
 };
 
-const run = () => void ensureEnrolled(REPORT).catch(() => undefined);
-// SW o'lgan bo'lsa ham alarm uni uyg'otadi (managed siyosat keyinroq kelishi ham shu yo'l bilan ushlanadi).
-chrome.alarms.create('netschool-enroll', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(run);
-chrome.runtime.onStartup.addListener(run);
-chrome.runtime.onInstalled.addListener(run);
-run();
+// SW o'lgan bo'lsa alarm uni uyg'otadi (managed siyosat keyinroq kelishi ham shu yo'l bilan ushlanadi); lease alarm'i ham shu.
+chrome.alarms.create('netschool-loop', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(wake);
+chrome.runtime.onStartup.addListener(wake);
+chrome.runtime.onInstalled.addListener(wake);
+// Blokda o'quvchi boshqa tab yoki oynaga o'tsa blok sahifasi yana oldinga chiqadi.
+chrome.tabs.onActivated.addListener(() => void reconcile());
+chrome.windows.onCreated.addListener(() => void reconcile());
+// Faqat o'z sahifalarimizdan (popup): boshqa kengaytma yoki sahifa yordam so'ray olmaydi.
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || (message as { type?: unknown } | null)?.type !== 'help') return false;
+  void raiseHelp().then(respond);
+  return true;
+});
+wake();

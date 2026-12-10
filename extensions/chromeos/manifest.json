@@ -6,6 +6,7 @@
   "minimum_chrome_version": "137",
   "incognito": "not_allowed",
   "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "NetSchool", "default_popup": "popup.html" },
   "permissions": ["storage", "alarms", "declarativeNetRequest", "tabs", "enterprise.deviceAttributes"],
   "host_permissions": ["https://*/*", "http://*/*"],
   "storage": { "managed_schema": "managed_schema.json" }
