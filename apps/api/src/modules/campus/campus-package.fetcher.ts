@@ -59,6 +59,8 @@ export class CampusPackageFetcher {
     if (existing) return { packageId: existing.id };
     const { campus, software } = this.config;
     if (!software) return { status: 'rejected', code: 'capability_unavailable' };
+    // Kampus chegarasidan katta paket yuklanmaydi: CatalogService.upload baribir shu kod bilan rad etardi.
+    if (pkg.size > software.maxBytes) return { status: 'rejected', code: 'package_invalid' };
     const link = await this.links.current();
     if (!campus || !link) throw new Error('campus is not joined');
     const key = createPrivateKey(readFileSync(campus.keyFile));

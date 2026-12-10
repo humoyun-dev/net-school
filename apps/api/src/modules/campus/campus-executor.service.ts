@@ -10,7 +10,7 @@ import {
   type SoftwareAction,
 } from '@netschool/contracts';
 import type { Actor, PowerTargetStatus } from '@netschool/domain';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { canonical } from '../../common/canonical-json.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
@@ -29,6 +29,8 @@ export const SERVICE_USERNAME = '_central';
 export const EXPIRY_TOLERANCE_MS = 30_000;
 // campusSyncSchema.actionResults chegarasi.
 const MAX_RESULTS = 100;
+// Shuncha vaqtda paket yuklanmasa (403 dan boshqa xato har tick qayta uriniladi) amal failed/download_failed.
+export const DOWNLOAD_GIVE_UP_MS = 24 * 3_600_000;
 // Kampusning o'z tekshiruvi rad etgani; quvvat xizmatining boshqa xatosi — failed.
 // Siyosatda eskirgan versiya ham kampus rad etishi (spec 4.3), quvvatda 'conflict' — boshqa xato (qurilma yo'q).
 const REJECTED_CODES = new Set(['scope_denied', 'confirmation_required']);
@@ -259,12 +261,14 @@ export class CampusExecutor {
 
   // Bajarilayotgan amallar: summary yangilanadi, o'zgarsa natija yana yuboriladi. Quvvat yakunlangach done (biror
   // qurilma bajargan yoki natijasi noma'lum) yoki failed (hammasi xato yoki amal yakunlanmagan). Software rollout'i
-  // hali yo'q bo'lsa (yuklash uzilgan) — yuklash qaytadan boshlanadi.
-  async refresh(): Promise<void> {
+  // hali yo'q bo'lsa (yuklash uzilgan) — yuklash qaytadan boshlanadi, 24 soatdan keyin esa amal failed.
+  async refresh(now: number): Promise<void> {
     const running = await this.db.select().from(campusActionReceipts).where(eq(campusActionReceipts.status, 'running'));
     for (const r of running) {
       if (r.action) {
         if (r.localRef) await this.#update(r, rolloutOutcome(await this.rollouts.view(this.db, r.localRef)));
+        // Ishlayotgan yuklash to'xtatilmaydi: u tugab rollout yaratsa, kampus o'rnatar, markaz esa failed ko'rardi.
+        else if (now - r.receivedAt.getTime() > DOWNLOAD_GIVE_UP_MS && !this.#jobs.has(r.id)) await this.#giveUp(r.id);
         else this.#deploy(r.action as CampusDeliveredAction);
         continue;
       }
@@ -277,6 +281,20 @@ export class CampusExecutor {
       const code = status !== 'failed' ? null : action.status === 'completed' ? 'devices_failed' : action.status;
       await this.#update(r, { status, code, summary });
     }
+  }
+
+  // Shart bilan: `r` o'qilgandan keyin tugagan yuklash natijasi ustidan yozilmaydi.
+  async #giveUp(id: string): Promise<void> {
+    await this.db
+      .update(campusActionReceipts)
+      .set({ status: 'failed', code: 'download_failed', summary: {}, reportedAt: null })
+      .where(
+        and(
+          eq(campusActionReceipts.id, id),
+          eq(campusActionReceipts.status, 'running'),
+          isNull(campusActionReceipts.localRef),
+        ),
+      );
   }
 
   async #update(r: Receipt, next: Pick<Outcome, 'status' | 'code' | 'summary'>): Promise<void> {
@@ -298,12 +316,20 @@ export class CampusExecutor {
     return rows.map(toResult);
   }
 
-  // Markaz 200 qaytargandan keyingina (audit kursori kabi).
-  async reported(ids: string[], now: number): Promise<void> {
-    if (ids.length === 0) return;
+  // Markaz 200 qaytargandan keyingina (audit kursori kabi). Faqat yuborilgan holat: sync paytida fon ishi
+  // (#deployNow) yozgan yangi natija yuborilmagan bo'lib qoladi va keyingi tick'da ketadi.
+  async reported(sent: CampusActionResult[], now: number): Promise<void> {
+    if (sent.length === 0) return;
+    const t = campusActionReceipts;
     await this.db
-      .update(campusActionReceipts)
+      .update(t)
       .set({ reportedAt: new Date(now) })
-      .where(inArray(campusActionReceipts.id, ids));
+      .where(
+        or(
+          ...sent.map((r) =>
+            and(eq(t.id, r.id), eq(t.status, r.status), sql`${t.summary} = ${JSON.stringify(r.summary)}::jsonb`),
+          ),
+        ),
+      );
   }
 }

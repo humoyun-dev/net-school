@@ -41,6 +41,8 @@ const MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 const msi = () => Buffer.concat([MAGIC, randomBytes(2000)]);
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const original = CampusActionsService.prototype.downloadPackage;
+const originalReported = CampusExecutor.prototype.reported;
+const DAY_MS = 24 * 3_600_000;
 
 let now = 1_900_000_000_000;
 let central: TestApp;
@@ -51,7 +53,7 @@ let centralAdminId: string;
 let campusOrg: string;
 let campusSite: string;
 
-const startCampus = () =>
+const startCampus = (publishers = ['CN=Test']) =>
   startTestApp({
     now: () => now,
     db: campusDb,
@@ -59,7 +61,7 @@ const startCampus = () =>
     software: {
       dir: campusDir,
       maxBytes: 100_000,
-      publishers: ['CN=Test'],
+      publishers,
       updateKey: rawPublicKey(campusRelease.publicKey),
     },
   });
@@ -68,7 +70,8 @@ beforeAll(async () => {
   mkdirSync(campusDir, { recursive: true });
   central = await startTestApp({
     now: () => now,
-    software: { dir: centralDir, maxBytes: 100_000, publishers: [], updateKey: rawPublicKey(release.publicKey) },
+    // Kampus chegarasidan (100 000) katta paket ham markazga sig'adi.
+    software: { dir: centralDir, maxBytes: 200_000, publishers: [], updateKey: rawPublicKey(release.publicKey) },
   });
   campusDb = await createTestDb();
   campus = await startCampus();
@@ -169,7 +172,8 @@ async function queue(hubId: string, packageId: string, type = 'install'): Promis
 }
 
 // Markaz paketni sekin beradi: 100 bayt darhol, qolgani release()dan keyin; cut() ulanishni o'rtada uzadi.
-function slowDownload() {
+// corrupt — yo'lda oxirgi bayt o'zgaradi (hajm bir xil).
+function slowDownload(corrupt = false) {
   let release!: () => void;
   let cut!: () => void;
   const gate = new Promise<void>((resolve, reject) => {
@@ -183,6 +187,7 @@ function slowDownload() {
   ) {
     const { size, stream } = await original.call(this, hub, sha256);
     const bytes = await buffer(stream);
+    if (corrupt) bytes[bytes.length - 1] = (bytes.at(-1) as number) ^ 1;
     const out = new PassThrough();
     out.write(bytes.subarray(0, 100));
     gate.then(
@@ -192,6 +197,15 @@ function slowDownload() {
     return { size, stream: out as unknown as typeof stream };
   });
   return { release, cut };
+}
+
+// Sync natijalarni yuborib bo'lgach, reported() chaqirilishidan oldin fon ishi tugaydi (`finished` kutiladi).
+function finishWhileReporting(release: () => void, finished: () => Promise<unknown>) {
+  vi.spyOn(CampusExecutor.prototype, 'reported').mockImplementationOnce(async function (this: CampusExecutor, ...args) {
+    release();
+    await finished();
+    return originalReported.apply(this, args);
+  });
 }
 
 // Yuklash fon ishini kutish 5 s'dan oshishi mumkin.
@@ -422,5 +436,102 @@ describe('campus software executor', { timeout: 30_000 }, () => {
     expect(downloads()).toBe(0);
     expect(await catalog()).toEqual([]);
     expect(await rollouts()).toEqual([]);
+  });
+
+  test('a result that changes while the sync is in flight is still sent', async () => {
+    const { hubId } = await ready();
+    const pkg = await upload(msi());
+    const slow = slowDownload();
+    const id = await queue(hubId, pkg.id);
+    await tick();
+    await until(() => expect(temps()).toHaveLength(1));
+
+    // Markaz "downloading"ni oldi; reported() oldidan rollout boshlandi — bu holat hali yuborilmagan.
+    finishWhileReporting(slow.release, () => deployed(id));
+    await tick();
+    expect(await centralAction(id)).toMatchObject({ result: { summary: { stage: 'downloading' } } });
+    await tick();
+    expect(await centralAction(id)).toMatchObject({
+      status: 'delivered',
+      result: { summary: { stage: 'deploying', total: 1 } },
+    });
+  });
+
+  test('a download failure while the sync is in flight reaches the central hub', async () => {
+    const { hubId } = await ready();
+    const pkg = await upload(msi());
+    const slow = slowDownload(true);
+    const id = await queue(hubId, pkg.id);
+    await tick();
+    await until(() => expect(temps()).toHaveLength(1));
+
+    finishWhileReporting(slow.release, () => until(async () => expect((await receipt(id))?.status).toBe('failed')));
+    await tick();
+    await tick();
+    expect(await centralAction(id)).toMatchObject({ status: 'failed', result: { code: 'hash_mismatch' } });
+  });
+
+  test('a download that keeps failing ends as download_failed after 24 hours', async () => {
+    const { hubId } = await ready();
+    const pkg = await upload(msi());
+    // Markaz fayli yo'q (500): 403 emas — kampus qayta urinadi.
+    vi.mocked(CampusActionsService.prototype.downloadPackage).mockRejectedValue(new Error('file is gone'));
+    const id = await queue(hubId, pkg.id);
+    await tick();
+    await until(() => expect(downloads()).toBe(1));
+    expect(await receipt(id)).toMatchObject({ status: 'running', localRef: null });
+
+    now += DAY_MS;
+    // Yuklash ishi hali tugamagan bo'lishi mumkin — u tugaguncha kutiladi.
+    await until(async () => {
+      await tick();
+      expect(await receipt(id)).toMatchObject({ status: 'failed', code: 'download_failed' });
+    });
+    expect((await receipt(id))?.summary).toEqual({});
+    const tried = downloads();
+    await tick();
+    expect(downloads()).toBe(tried);
+    expect(await centralAction(id)).toMatchObject({ status: 'failed', result: { code: 'download_failed' } });
+    expect(await catalog()).toEqual([]);
+    expect(await rollouts()).toEqual([]);
+  });
+
+  test('a package larger than the campus limit is rejected before downloading', async () => {
+    const { hubId } = await ready();
+    const pkg = await upload(Buffer.concat([MAGIC, randomBytes(150_000)]));
+    const id = await queue(hubId, pkg.id);
+    await tick();
+    await until(async () => expect((await receipt(id))?.status).toBe('rejected'));
+
+    expect(await receipt(id)).toMatchObject({ code: 'package_invalid', localRef: null });
+    expect(downloads()).toBe(0);
+    expect(temps()).toEqual([]);
+    expect(await catalog()).toEqual([]);
+    await tick();
+    expect(await centralAction(id)).toMatchObject({ status: 'rejected', result: { code: 'package_invalid' } });
+  });
+
+  test('a campus without SOFTWARE_PUBLISHERS rejects an MSI action', async () => {
+    await campus.close();
+    campus = await startCampus([]);
+    try {
+      const { hubId } = await ready();
+      const pkg = await upload(msi());
+      const id = await queue(hubId, pkg.id);
+      await tick();
+      await until(async () => expect((await receipt(id))?.status).toBe('rejected'));
+
+      // Paket katalogga qo'shiladi, rollout esa kampus qoidasi bilan rad etiladi.
+      expect(await receipt(id)).toMatchObject({ code: 'publishers_not_configured', localRef: null });
+      expect(await rollouts()).toEqual([]);
+      await tick();
+      expect(await centralAction(id)).toMatchObject({
+        status: 'rejected',
+        result: { code: 'publishers_not_configured' },
+      });
+    } finally {
+      await campus.close();
+      campus = await startCampus();
+    }
   });
 });

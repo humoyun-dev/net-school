@@ -63,7 +63,7 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
     try {
       const key = createPrivateKey(readFileSync(campus.keyFile));
       await this.links.ensureServiceUser(link);
-      await this.executor.refresh();
+      await this.executor.refresh(now);
       const results = await this.executor.unreported();
       const { snapshot, notes } = await this.links.buildSnapshot(now);
       let batch = await this.links.auditBatch(link, now);
@@ -88,10 +88,7 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
       const answer = campusSyncResultSchema.safeParse(res.json);
       if (res.status !== 200 || !answer.success) throw centralError(res);
       await this.links.synced(now, batch.at(-1)?.cursor ?? null, notes.length > 0 ? notes.join('; ') : null);
-      await this.executor.reported(
-        results.map((r) => r.id),
-        now,
-      );
+      await this.executor.reported(results, now);
       // Har amal alohida: bittasining xatosi (masalan DB) boshqasini to'smaydi; receipt'siz amalni markaz qayta yuboradi.
       for (const action of answer.data.actions) {
         await this.executor.run(action, this.now()).catch((err: unknown) => {
