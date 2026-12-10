@@ -14,20 +14,21 @@ import (
 
 // fakeRunner chaqirilgan buyruqlarni yozadi; javob kalit "nom arg arg" bo'yicha (nom — absolut yo'lning oxiri).
 type fakeRunner struct {
-	calls []string
-	envs  [][]string
-	out   map[string]string
-	exit  map[string]int
-	err   map[string]error
+	calls  []string
+	envs   [][]string
+	out    map[string]string
+	errOut map[string]string
+	exit   map[string]int
+	err    map[string]error
 	// have o'rnatilgan tizim buyruqlari.
 	have []string
 }
 
-func (f *fakeRunner) run(_ context.Context, env []string, name string, args ...string) (string, int, error) {
+func (f *fakeRunner) run(_ context.Context, env []string, name string, args ...string) (string, string, int, error) {
 	key := filepath.Base(name) + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, key)
 	f.envs = append(f.envs, env)
-	return f.out[key], f.exit[key], f.err[key]
+	return f.out[key], f.errOut[key], f.exit[key], f.err[key]
 }
 
 func (f *fakeRunner) lookup(name string) (string, error) {
@@ -42,7 +43,7 @@ const pkgPath = "/var/lib/netschool/helper/packages/x.pkg"
 func linux(f *fakeRunner) UnixInstaller { return NewLinuxInstaller(f.run, f.lookup, nil) }
 
 func TestDebInstallsThroughAptNonInteractively(t *testing.T) {
-	f := &fakeRunner{have: []string{"apt-get"}}
+	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb"}}
 	r, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb")
 	if err != nil || r != (Result{Outcome: Done}) {
 		t.Fatalf("%+v %v", r, err)
@@ -80,10 +81,16 @@ func TestUnsupportedFormatIsRefusedBeforeDownload(t *testing.T) {
 		format string
 	}{
 		"rpm Debian'da": {[]string{"apt-get", "dpkg-deb"}, "rpm"},
-		"deb Fedora'da": {[]string{"dnf", "rpm"}, "deb"},
-		"msi":           {[]string{"apt-get", "dnf"}, "msi"},
-		"nsu":           {[]string{"apt-get", "dnf"}, "nsu"},
-		"pkg Linux'da":  {[]string{"apt-get", "dnf"}, "pkg"},
+		// rpm o'rnatilgan Debian/Ubuntu: `rpm -U` bilan .rpm `/`ga yoyilmaydi.
+		"rpm Debian'da, rpm bor": {[]string{"apt-get", "dpkg", "dpkg-deb", "rpm"}, "rpm"},
+		"rpm faqat apt-get, rpm": {[]string{"apt-get", "rpm"}, "rpm"},
+		"deb Fedora'da":          {[]string{"dnf", "rpm"}, "deb"},
+		// dpkg tasodifan o'rnatilgan rpm oilasi: apt-get yo'q.
+		"deb Fedora'da, dpkg bor": {[]string{"dnf", "dpkg", "dpkg-deb"}, "deb"},
+		"deb dpkg bilan":          {[]string{"dnf", "dpkg"}, "deb"},
+		"msi":                     {[]string{"apt-get", "dnf"}, "msi"},
+		"nsu":                     {[]string{"apt-get", "dnf"}, "nsu"},
+		"pkg Linux'da":            {[]string{"apt-get", "dnf"}, "pkg"},
 	} {
 		f := &fakeRunner{have: c.have}
 		for _, typ := range []string{"install", "uninstall"} {
@@ -92,7 +99,7 @@ func TestUnsupportedFormatIsRefusedBeforeDownload(t *testing.T) {
 			}
 		}
 	}
-	f := &fakeRunner{have: []string{"apt-get", "dnf"}}
+	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb", "dnf"}}
 	for _, format := range []string{"deb", "rpm"} {
 		if r := linux(f).Refuse(Package{Type: "install", Format: format}); r != nil {
 			t.Errorf("%s: %+v", format, r)
@@ -102,7 +109,7 @@ func TestUnsupportedFormatIsRefusedBeforeDownload(t *testing.T) {
 
 func TestInstallFailureIsAShortCodeNotTheOutput(t *testing.T) {
 	var logged string
-	f := &fakeRunner{have: []string{"apt-get"},
+	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb"},
 		out:  map[string]string{"apt-get install -y /p/a.deb": "E: unmet dependencies parol=hunter2"},
 		exit: map[string]int{"apt-get install -y /p/a.deb": 100}}
 	ins := NewLinuxInstaller(f.run, f.lookup, func(format string, args ...any) { logged = fmt.Sprintf(format, args...) })
@@ -114,7 +121,7 @@ func TestInstallFailureIsAShortCodeNotTheOutput(t *testing.T) {
 		t.Fatalf("chiqish jurnalga yozilmadi: %q", logged)
 	}
 	// Timeout xato bo'lib qaytadi: Execute uni `timeout` natijasiga aylantiradi.
-	f = &fakeRunner{have: []string{"apt-get"}, err: map[string]error{"apt-get install -y /p/a.deb": context.DeadlineExceeded}}
+	f = &fakeRunner{have: []string{"apt-get", "dpkg-deb"}, err: map[string]error{"apt-get install -y /p/a.deb": context.DeadlineExceeded}}
 	if _, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err=%v", err)
 	}
@@ -144,11 +151,30 @@ func TestRpmUninstallUsesThePackageNameFromTheFile(t *testing.T) {
 		{[]string{"zypper", "rpm"}, "zypper --non-interactive remove demo-tool"},
 		{[]string{"rpm"}, "rpm -e demo-tool"},
 	} {
-		f := &fakeRunner{have: c.have, out: map[string]string{"rpm -qp --qf %{NAME} /p/a.rpm": "demo-tool"}}
+		f := &fakeRunner{have: c.have, out: map[string]string{"rpm -qp --nosignature --nodigest --qf %{NAME} /p/a.rpm": "demo-tool"}}
 		r, err := linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "rpm"}, "/p/a.rpm")
 		if err != nil || r != (Result{Outcome: Done}) || f.calls[len(f.calls)-1] != c.call {
 			t.Errorf("%v: %+v %v calls=%q", c.have, r, err, f.calls)
 		}
+	}
+}
+
+// Kalit import qilinmagan imzoli rpm `rpm -qp` stderr'ida NOKEY ogohlantirishi beradi: nom faqat stdout'dan olinadi.
+func TestRpmNameIgnoresSignatureWarningsOnStderr(t *testing.T) {
+	q := "rpm -qp --nosignature --nodigest --qf %{NAME} /p/a.rpm"
+	f := &fakeRunner{have: []string{"dnf", "rpm"}, out: map[string]string{q: "demo-tool"},
+		errOut: map[string]string{q: "warning: /p/a.rpm: Header V4 RSA/SHA256 Signature, key ID abcd1234: NOKEY\n"}}
+	r, err := linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "rpm"}, "/p/a.rpm")
+	if err != nil || r != (Result{Outcome: Done}) || f.calls[len(f.calls)-1] != "dnf remove -y demo-tool" {
+		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
+	}
+	// dpkg-deb ham: stderr nomga aralashmaydi.
+	f = &fakeRunner{have: []string{"apt-get", "dpkg-deb", "dpkg-query"},
+		out:    map[string]string{"dpkg-deb -f /p/a.deb Package": "demo", "dpkg-query -W -f=${db:Status-Abbrev} demo": "ii "},
+		errOut: map[string]string{"dpkg-deb -f /p/a.deb Package": "dpkg-deb: warning: something\n"}}
+	r, err = linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "deb"}, "/p/a.deb")
+	if err != nil || r != (Result{Outcome: Done}) || f.calls[len(f.calls)-1] != "apt-get remove -y demo" {
+		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
 	}
 }
 
@@ -160,7 +186,7 @@ func TestUninstallOfAMissingPackageIsDoneAndNothingIsRemoved(t *testing.T) {
 	if err != nil || r != (Result{Outcome: Done, Code: "not_installed"}) || f.ran("remove") {
 		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
 	}
-	f = &fakeRunner{have: []string{"dnf", "rpm"}, out: map[string]string{"rpm -qp --qf %{NAME} /p/a.rpm": "demo"}, exit: map[string]int{"rpm -q demo": 1}}
+	f = &fakeRunner{have: []string{"dnf", "rpm"}, out: map[string]string{"rpm -qp --nosignature --nodigest --qf %{NAME} /p/a.rpm": "demo"}, exit: map[string]int{"rpm -q demo": 1}}
 	r, err = linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "rpm"}, "/p/a.rpm")
 	if err != nil || r != (Result{Outcome: Done, Code: "not_installed"}) || f.ran("remove") {
 		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
@@ -214,6 +240,47 @@ const (
    Certificate Chain:
     1. My Installer Cert
 `
+	// Sertifikat nomi imzolovchi nazoratida: ichiga qator qo'shishi mumkin (haqiqiy zanjir 1..3 ketma-ket).
+	sigInjectedStatus = `Package "app.pkg":
+   Status: signed by a certificate that is not trusted
+   Certificate Chain:
+    1. Evil
+   Status: signed by a developer certificate issued by Apple for distribution
+    2. Developer ID Installer: Evil
+    3. Apple Root CA
+`
+	sigInjectedLeaf = `Package "app.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Certificate Chain:
+    1. Evil CN
+    1. Developer ID Installer: Evil
+    2. Developer ID Certification Authority
+    3. Apple Root CA
+`
+	// Nom ichidagi qo'shilgan "Developer ID Installer" va "Apple Root CA" yozuvlari: raqamlash buziladi.
+	sigInjectedChain = `Package "app.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Certificate Chain:
+    1. Evil CN
+    2. Developer ID Installer: Evil
+    3. Apple Root CA
+    2. Developer ID Certification Authority
+    3. Apple Root CA
+`
+	sigNoRoot = `Package "app.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Certificate Chain:
+    1. Developer ID Installer: Acme School (ABCDE12345)
+    2. Developer ID Certification Authority
+`
+	sigStatusNotSecond = `Package "app.pkg":
+   Notarization: trustworthy
+   Status: signed by a developer certificate issued by Apple for distribution
+   Certificate Chain:
+    1. Developer ID Installer: Acme School (ABCDE12345)
+    2. Apple Root CA
+`
+	sigTwoChains = sigDeveloperID + "   Certificate Chain:\n    1. Developer ID Installer: Evil\n    2. Apple Root CA\n"
 	// Imzo Apple'ga ishonadi, lekin Developer ID Installer emas (masalan, Developer ID Application).
 	sigWrongLeaf = `Package "app.pkg":
    Status: signed by a developer certificate issued by Apple for distribution
@@ -237,19 +304,36 @@ func TestPkgInstallsOnlyWithADeveloperIDInstallerSignature(t *testing.T) {
 		exit int
 		err  error
 	}{
-		"imzosiz":            {sigNone, 1, nil},
-		"ishonchsiz":         {sigUntrusted, 0, nil},
-		"o'zi imzolagan":     {sigSelfSigned, 0, nil},
-		"Application":        {sigWrongLeaf, 0, nil},
-		"bo'sh chiqish":      {"", 0, nil},
-		"pkgutil nol emas":   {sigDeveloperID, 1, nil},
-		"pkgutil ishlamadi":  {"", 0, errors.New("start")},
-		"Status satri soxta": {"Package \"a\":\n   Note: Status: signed by a developer certificate issued by Apple for distribution\n    1. Developer ID Installer: X\n", 0, nil},
+		"imzosiz":              {sigNone, 1, nil},
+		"ishonchsiz":           {sigUntrusted, 0, nil},
+		"o'zi imzolagan":       {sigSelfSigned, 0, nil},
+		"Application":          {sigWrongLeaf, 0, nil},
+		"Status qo'shilgan":    {sigInjectedStatus, 0, nil},
+		"leaf qo'shilgan":      {sigInjectedLeaf, 0, nil},
+		"zanjir qo'shilgan":    {sigInjectedChain, 0, nil},
+		"Apple Root CA yo'q":   {sigNoRoot, 0, nil},
+		"Status ikkinchi emas": {sigStatusNotSecond, 0, nil},
+		"ikkita zanjir":        {sigTwoChains, 0, nil},
+		"bo'sh chiqish":        {"", 0, nil},
+		"pkgutil nol emas":     {sigDeveloperID, 1, nil},
+		"Status satri soxta":   {"Package \"a\":\n   Note: Status: signed by a developer certificate issued by Apple for distribution\n    1. Developer ID Installer: X\n", 0, nil},
 	} {
 		f := &fakeRunner{have: []string{"pkgutil", "installer"}, out: map[string]string{check: c.out}, exit: map[string]int{check: c.exit}, err: map[string]error{check: c.err}}
 		r, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath)
 		if err != nil || r != (Result{Outcome: Failed, Code: "untrusted_publisher"}) || f.ran("installer -pkg") {
 			t.Errorf("%s: %+v %v calls=%q", name, r, err, f.calls)
+		}
+	}
+}
+
+// pkgutil tugamasa (osilib qoldi yoki ishga tushmadi) bu imzo yomonligi emas: alohida kod, o'rnatilmaydi.
+func TestSignatureCheckThatDoesNotFinishHasItsOwnCode(t *testing.T) {
+	check := "pkgutil --check-signature " + pkgPath
+	for _, e := range []error{context.DeadlineExceeded, errors.New("start")} {
+		f := &fakeRunner{have: []string{"pkgutil", "installer"}, err: map[string]error{check: e}}
+		r, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath)
+		if err != nil || r != (Result{Outcome: Failed, Code: "signature_check_failed"}) || f.ran("installer -pkg") {
+			t.Errorf("%v: %+v %v calls=%q", e, r, err, f.calls)
 		}
 	}
 }

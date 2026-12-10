@@ -11,13 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// Runner buyruqni bajaradi: chiqish (stdout+stderr, qisqartirilgan), chiqish kodi. Xato faqat ishga tushmagan
+// Runner buyruqni bajaradi: stdout va stderr alohida (qisqartirilgan), chiqish kodi. Xato faqat ishga tushmagan
 // yoki ctx tugagan (context.DeadlineExceeded/Canceled) holda; noldan farqli chiqish kodi xato emas.
-type Runner func(ctx context.Context, env []string, name string, args ...string) (out string, exit int, err error)
+type Runner func(ctx context.Context, env []string, name string, args ...string) (stdout, stderr string, exit int, err error)
 
 // Lookup buyruq nomini tizim papkalaridagi absolut yo'lga aylantiradi (syscmd.Resolve).
 type Lookup func(name string) (string, error)
@@ -100,10 +101,11 @@ func (u unix) do(ctx context.Context, extra []string, tool string, args ...strin
 	if err != nil {
 		return "", -1, err
 	}
-	out, exit, err := u.run(ctx, append(append([]string{}, baseEnv...), extra...), path, args...)
+	out, errOut, exit, err := u.run(ctx, append(append([]string{}, baseEnv...), extra...), path, args...)
 	if !ctxDone(err) && (err != nil || exit != 0) {
-		u.logf("%s %s: chiqish kodi %d, xato %v: %s", tool, strings.Join(args, " "), exit, err, truncate(out))
+		u.logf("%s %s: chiqish kodi %d, xato %v: %s %s", tool, strings.Join(args, " "), exit, err, truncate(out), truncate(errOut))
 	}
+	// Faqat stdout: stderr'dagi ogohlantirishlar (masalan, rpm NOKEY) nomni buzmasligi kerak.
 	return out, exit, err
 }
 
@@ -152,12 +154,19 @@ var (
 	rpmName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}$`)
 )
 
-// rpmManager dnf, bo'lmasa zypper, bo'lmasa rpm ("" — hech biri).
+// debHost apt-get va dpkg-deb bor: Debian oilasi.
+func (l linuxInstaller) debHost() bool { return l.has("apt-get") && l.has("dpkg-deb") }
+
+// rpmManager dnf, bo'lmasa zypper; `rpm -U` faqat Debian oilasi belgilari (apt-get, dpkg) umuman yo'q hostda:
+// u bog'liqliklarni hal qilmaydi va Debian'ga kelgan .rpm'ni `/`ga yoyib yuborardi. "" — hech biri.
 func (l linuxInstaller) rpmManager() string {
-	for _, m := range []string{"dnf", "zypper", "rpm"} {
+	for _, m := range []string{"dnf", "zypper"} {
 		if l.has(m) {
 			return m
 		}
+	}
+	if l.has("rpm") && !l.has("apt-get") && !l.has("dpkg") && !l.has("dpkg-deb") {
+		return "rpm"
 	}
 	return ""
 }
@@ -166,7 +175,8 @@ func (l linuxInstaller) Refuse(p Package) *Result {
 	ok := false
 	switch p.Format {
 	case "deb":
-		ok = l.has("apt-get")
+		// Rpm oilasi hostida tasodifan dpkg bo'lsa ham .deb o'rnatilmaydi: apt-get ham kerak.
+		ok = l.debHost()
 	case "rpm":
 		ok = l.rpmManager() != ""
 	}
@@ -201,7 +211,8 @@ func (l linuxInstaller) Run(ctx context.Context, p Package, path string) (Result
 func (l linuxInstaller) uninstall(ctx context.Context, format, path string) (Result, error) {
 	deb := format == "deb"
 	pattern := rpmName
-	read := []string{"rpm", "-qp", "--qf", "%{NAME}", path}
+	// Imzo/digest tekshirilmaydi: nomni o'qish uchun (kalit import qilinmagan imzoli rpm ham o'qiladi); ishonch — sha256.
+	read := []string{"rpm", "-qp", "--nosignature", "--nodigest", "--qf", "%{NAME}", path}
 	if deb {
 		pattern, read = debName, []string{"dpkg-deb", "-f", path, "Package"}
 	}
@@ -263,10 +274,13 @@ func (d darwinInstaller) Run(ctx context.Context, _ Package, path string) (Resul
 	checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 	out, exit, err := d.do(checkCtx, nil, "pkgutil", "--check-signature", path)
 	cancel()
-	if ctx.Err() != nil {
+	switch {
+	case ctx.Err() != nil:
 		return Result{}, ctx.Err()
-	}
-	if err != nil || exit != 0 || !developerIDInstaller(out) {
+	case err != nil:
+		// Tekshiruv tugamadi (osilib qoldi yoki ishga tushmadi): imzo yomon degani emas, lekin o'rnatilmaydi.
+		return Result{Outcome: Failed, Code: "signature_check_failed"}, nil
+	case exit != 0 || !developerIDInstaller(out):
 		return Result{Outcome: Failed, Code: "untrusted_publisher"}, nil
 	}
 	_, exit, err = d.do(ctx, nil, "installer", "-pkg", path, "-target", "/")
@@ -275,15 +289,46 @@ func (d darwinInstaller) Run(ctx context.Context, _ Package, path string) (Resul
 
 const appleDistribution = "Status: signed by a developer certificate issued by Apple for distribution"
 
-// developerIDInstaller `pkgutil --check-signature` chiqishida imzo Apple ishonadigan Developer ID Installer
-// sertifikatidan ekanini tekshiradi: "Status" satri (imzosiz — "no signature", ishonchsiz yoki o'zi imzolagan —
-// boshqa matn) va zanjirdagi birinchi sertifikat. Faqat to'liq satr mos keladi.
+var chainEntry = regexp.MustCompile(`^(\d+)\. (.+)$`)
+
+// developerIDInstaller `pkgutil --check-signature` chiqishini qat'iy joylariga bog'lab tekshiradi (sertifikat
+// nomi — imzolovchi nazoratidagi matn va ichiga qator qo'shishi mumkin, shuning uchun "istalgan joyda satr bor"
+// yetmaydi):
+//   - birinchi bo'sh bo'lmagan satr `Package "...":`, ikkinchisi aynan Apple Developer ID holati;
+//   - `Certificate Chain:` bitta, undan keyingi raqamlangan yozuvlar 1, 2, 3... ketma-ket;
+//   - birinchisi `Developer ID Installer: ...`, oxirgisi aynan `Apple Root CA`.
+//
+// Nom ichiga qo'shilgan soxta yozuv raqamlashni buzadi va rad etiladi.
 func developerIDInstaller(out string) bool {
-	status, leaf := false, false
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		status = status || strings.HasPrefix(line, appleDistribution)
-		leaf = leaf || strings.HasPrefix(line, "1. Developer ID Installer:")
+	var lines []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
 	}
-	return status && leaf
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], `Package "`) || !strings.HasSuffix(lines[0], `":`) || lines[1] != appleDistribution {
+		return false
+	}
+	chain := -1
+	for i, l := range lines {
+		if l == "Certificate Chain:" {
+			if chain >= 0 {
+				return false
+			}
+			chain = i
+		}
+	}
+	if chain < 0 {
+		return false
+	}
+	var names []string
+	for _, l := range lines[chain+1:] {
+		if m := chainEntry.FindStringSubmatch(l); m != nil {
+			if n, _ := strconv.Atoi(m[1]); n != len(names)+1 {
+				return false
+			}
+			names = append(names, m[2])
+		}
+	}
+	return len(names) >= 2 && strings.HasPrefix(names[0], "Developer ID Installer:") && names[len(names)-1] == "Apple Root CA"
 }

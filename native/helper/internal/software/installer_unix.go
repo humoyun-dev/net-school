@@ -29,24 +29,37 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func execRunner(ctx context.Context, env []string, name string, args ...string) (string, int, error) {
+func execRunner(ctx context.Context, env []string, name string, args ...string) (string, string, int, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = env
-	out := &capped{}
-	cmd.Stdout, cmd.Stderr = out, out
-	// Alohida guruh: ctx tugaganda butun daraxtga (apt -> dpkg) SIGTERM, keyin SIGKILL.
+	out, errOut := &capped{}, &capped{}
+	cmd.Stdout, cmd.Stderr = out, errOut
+	// Alohida guruh: ctx tugaganda butun daraxtga (apt -> dpkg) SIGTERM, killDelay'dan keyin SIGKILL.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = killDelay
+	done := make(chan struct{})
+	defer close(done)
+	cmd.Cancel = func() error {
+		pgid := cmd.Process.Pid
+		go func() {
+			select {
+			case <-time.After(killDelay):
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			case <-done:
+			}
+		}()
+		return syscall.Kill(-pgid, syscall.SIGTERM)
+	}
+	// Go'ning o'z kill'i (faqat bitta jarayon) guruh kill'idan keyin.
+	cmd.WaitDelay = killDelay + 5*time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return out.b.String(), -1, ctx.Err()
+		return out.b.String(), errOut.b.String(), -1, ctx.Err()
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		return out.b.String(), exit.ExitCode(), nil
+		return out.b.String(), errOut.b.String(), exit.ExitCode(), nil
 	}
-	return out.b.String(), 0, err
+	return out.b.String(), errOut.b.String(), 0, err
 }
 
 // NewUnixInstaller shu OS uchun o'rnatuvchi (Linux: apt-get/dnf/zypper/rpm, macOS: pkgutil va installer).
