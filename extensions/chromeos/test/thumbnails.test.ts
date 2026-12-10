@@ -170,6 +170,33 @@ describe('active-tab thumbnails', () => {
     await frames(hub, 1);
   });
 
+  test('stops streaming when the hub is unreachable and resumes after the next good heartbeat', async () => {
+    const { hub, fx, beats, captures } = setup();
+    await wake();
+    await until(() => beats() === 1, 'first heartbeat');
+    await vi.advanceTimersByTimeAsync(0);
+    await frames(hub, 1);
+
+    // Birinchi sikl tugagach (status yozilgan, keyingi taymer qo'yilgan) hub uziladi.
+    await until(() => (fx.local.status as { online: boolean } | undefined)?.online === true, 'first cycle done');
+    await settle();
+    hub.down = true;
+    vi.advanceTimersByTime(10_000);
+    await until(() => (fx.local.status as { online: boolean } | undefined)?.online === false, 'offline status');
+    await settle();
+    const taken = captures();
+    vi.advanceTimersByTime(5_000);
+    await settle();
+    expect(captures()).toBe(taken);
+
+    hub.down = false;
+    await until(() => vi.getTimerCount() > 0, 'timers');
+    vi.advanceTimersByTime(10_000);
+    await until(() => beats() === 2, 'next heartbeat');
+    await vi.advanceTimersByTimeAsync(0);
+    await until(() => captures() > taken, 'streaming resumed');
+  });
+
   test('does not upload a frame whose capture finished after the stream stopped', async () => {
     const { hub, fx, beats } = setup();
     let release: () => void = () => undefined;
