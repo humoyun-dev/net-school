@@ -48,7 +48,7 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 27 | Standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$(id -u)/uz.netschool.companion` | Companion to'xtaydi va keyingi kirishgacha qaytmaydi; helper `restarting`ni ko'rsatadi; baseline helper tomonidan qo'llanishda qoladi. Natija yoziladi (qabul qilinadigan bo'shliq yoki P2e'da yopiladi) | pending |
 | 28 | Developer ID Installer bilan imzolangan `.pkg` (masalan nodejs.org) panel orqali yuborish | `pkgutil --check-signature` o'tadi, receipt `done`, `pkgutil --pkgs` yoki ilova o'rnatilgan; fayl helper papkasida qolmaydi | pending |
 | 29 | Imzosiz va ad-hoc/o'z-o'zidan imzolangan `.pkg` yuborish | Receipt `failed/untrusted_publisher`, hech narsa o'rnatilmagan; Apple Root CA zanjirisiz Developer ID kerak ekani; boshqa noshir (Team ID pinlanmaydi) paketi ham o'tishi qayd etiladi | pending |
-| 30 | O'rnatilgan `.pkg` uchun o'chirish amali | Receipt `failed/unsupported_os` (yuklashdan oldin); `.deb`/`.rpm` yuborilsa `failed/format_unsupported`; yangilash — yangi `.pkg` bilan | pending |
+| 30 | O'rnatilgan `.pkg` uchun o'chirish amali | Receipt `failed/unsupported_os` (yuklashdan oldin); `.deb`/`.rpm` yuborilsa hub `failed/os_mismatch` beradi (Mac OS'ini hisobotda yuborgan bo'lsa), hisobot bo'lmasa helper `format_unsupported`; yangilash — yangi `.pkg` bilan | pending |
 | 31 | Baseline `os.*` (standartUser, blockAppInstall, lockWallpaper) yoqilgach | Hammasi `unsupported`, kod `mdm_required`, panelda matn ko'rinadi; helper hech narsa yozmaydi (MDM profili kerak) | pending |
 
 ## Natijalar
