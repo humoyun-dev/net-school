@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
@@ -23,8 +24,10 @@ type fakeCmd struct {
 func (f *fakeCmd) Run(name string, args ...string) error {
 	line := name + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, line)
-	if f.failOn != "" && strings.HasPrefix(line, f.failOn) {
-		return errors.New("fake: " + line)
+	for _, prefix := range strings.Split(f.failOn, "|") { // failOn: "|" bilan ajratilgan prefikslar
+		if prefix != "" && strings.HasPrefix(line, prefix) {
+			return errors.New("fake: " + line)
+		}
 	}
 	return nil
 }
@@ -406,5 +409,74 @@ func TestUnixRejectsEmptyLayoutPaths(t *testing.T) {
 	u.Paths.CompanionExe = ""
 	if err := u.Install(pkg(t, "linux"), &bytes.Buffer{}); err == nil {
 		t.Fatal("bo'sh yo'l qabul qilindi")
+	}
+}
+
+func TestDarwinUninstallChecksWhetherTheDaemonIsStillLoaded(t *testing.T) {
+	// bootout yiqildi va daemon hali yuklangan: fayllar va holat o'chirilmaydi.
+	u, cmd, root := newUnix(t, "darwin")
+	if err := u.Install(pkg(t, "darwin"), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.HelperKey("nse_token", false); err != nil {
+		t.Fatal(err)
+	}
+	cmd.failOn = "launchctl bootout"
+	if err := u.Uninstall(&bytes.Buffer{}); err == nil {
+		t.Fatal("yuklangan daemon to'xtamadi, lekin xato yo'q")
+	}
+	for _, f := range []string{u.Paths.HelperKeyPending, "/Library/LaunchDaemons/uz.netschool.helper.plist", u.Paths.HelperExe} {
+		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			t.Errorf("%s o'chirildi: %v", f, err)
+		}
+	}
+	// bootout yiqildi, lekin daemon yuklanmagan (print ham yiqiladi): o'chirish davom etadi.
+	cmd.failOn = "launchctl bootout|launchctl print"
+	var out bytes.Buffer
+	if err := u.Uninstall(&out); err != nil {
+		t.Fatalf("yuklanmagan daemon uchun xato: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "/Library/LaunchDaemons/uz.netschool.helper.plist")); err == nil {
+		t.Error("plist qoldi")
+	}
+}
+
+func TestInstallMakesNewDirsTraversableUnderUmask077(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	u, _, root := newUnix(t, "linux")
+	if err := u.Install(pkg(t, "linux"), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"/etc/xdg/autostart", "/etc/xdg", "/etc/systemd/system", u.Paths.InstallRoot, u.Paths.CompanionDir} {
+		if got := mode(t, filepath.Join(root, d)); got != 0o755 {
+			t.Errorf("%s: %o, want 755", d, got)
+		}
+	}
+	if got := mode(t, filepath.Join(root, u.Paths.HelperData)); got != 0o700 {
+		t.Errorf("holat papkasi %o", got)
+	}
+}
+
+func TestInstallLinuxRefusesExecPathsSystemdWouldMisread(t *testing.T) {
+	for _, bad := range []string{"/opt/net school/helper", "/opt/100%/helper"} {
+		u, _, _ := newUnix(t, "linux")
+		u.Paths.HelperExe = bad
+		if err := u.Install(pkg(t, "linux"), &bytes.Buffer{}); err == nil {
+			t.Errorf("%q qabul qilindi", bad)
+		}
+	}
+}
+
+func TestCopyBinaryFixesTheModeOfAnAlreadyInstalledHelper(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "h")
+	if err := os.WriteFile(f, []byte("x"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBinary(f, f); err != nil {
+		t.Fatal(err)
+	}
+	if got := mode(t, f); got != 0o755 {
+		t.Errorf("%o, want 755", got)
 	}
 }

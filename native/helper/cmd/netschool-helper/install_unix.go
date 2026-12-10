@@ -46,11 +46,10 @@ func exitCode(err error, stderr io.Writer, prefix string) int {
 	if err == nil {
 		return install.ExitOK
 	}
+	fmt.Fprintf(stderr, "%s: %v\n", prefix, err)
 	if errors.Is(err, install.ErrNotRoot) {
-		fmt.Fprintf(stderr, "%s: %v\n", prefix, err)
 		return install.ExitNotAdmin
 	}
-	fmt.Fprintf(stderr, "%s: %v\n", prefix, err)
 	return install.ExitFailed
 }
 

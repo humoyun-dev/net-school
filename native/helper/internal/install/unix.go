@@ -113,6 +113,21 @@ func LaunchAgentPlist(companionExe string) string {
 	return plist(agentLabel, "\t<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>\n", companionExe)
 }
 
+// mkdirAll MkdirAll kabi, lekin yangi yaratilgan papkalarni umask'dan qat'i nazar 0755 qiladi (root umask 077
+// bo'lsa /etc/xdg/autostart 0700 bo'lib qolib, autostart jimgina ishlamay qolardi).
+func mkdirAll(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	if err := mkdirAll(filepath.Dir(dir)); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return os.Chmod(dir, 0o755)
+}
+
 func (u *Unix) abs(p string) string { return filepath.Join(u.Root, p) }
 
 func (u *Unix) requireRoot() error {
@@ -126,7 +141,7 @@ func (u *Unix) requireRoot() error {
 // ekanini tekshiradi, so'ng ruxsatni mode qiladi: oddiy foydalanuvchi egalik qilgan papka orqali fayl almashtira olmasin.
 func (u *Unix) secureDir(dir string, mode fs.FileMode) error {
 	full := u.abs(dir)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	if err := mkdirAll(filepath.Dir(full)); err != nil {
 		return err
 	}
 	if err := os.Mkdir(full, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -173,7 +188,7 @@ func writeFile(path string, data []byte, mode fs.FileMode) error {
 
 func (u *Unix) writeSystemFile(path string, data string) error {
 	full := u.abs(path)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	if err := mkdirAll(filepath.Dir(full)); err != nil {
 		return err
 	}
 	return writeFile(full, []byte(data), 0o644)
@@ -183,7 +198,7 @@ func (u *Unix) writeSystemFile(path string, data string) error {
 func copyBinary(src, dst string) error {
 	if a, aerr := os.Stat(src); aerr == nil {
 		if b, berr := os.Stat(dst); berr == nil && os.SameFile(a, b) {
-			return nil
+			return os.Chmod(dst, 0o755)
 		}
 	}
 	data, err := os.ReadFile(src)
@@ -318,6 +333,12 @@ func (u *Unix) Install(companionSrc string, out io.Writer) error {
 
 func (u *Unix) installLinux(out io.Writer) error {
 	p := u.Paths
+	// ExecStart=/Exec= qo'shtirnoqsiz yoziladi: bo'sh joy yoki `%` (systemd specifier) buzadi.
+	for _, exe := range []string{p.HelperExe, p.CompanionExe} {
+		if strings.ContainsAny(exe, " \t%\"\\") {
+			return fmt.Errorf("%q: Linux'da yo'lda bo'sh joy, %% yoki qo'shtirnoq bo'lmasligi kerak", exe)
+		}
+	}
 	_, statErr := os.Stat(u.abs(systemdUnitPath))
 	if err := u.writeSystemFile(systemdUnitPath, SystemdUnit(p.HelperExe)); err != nil {
 		return err
@@ -373,10 +394,14 @@ func (u *Unix) Uninstall(out io.Writer) error {
 	}
 	if _, err := os.Stat(u.abs(owned[0])); err == nil {
 		// Daemon yuklangan bo'lishi mumkin: avval to'xtatiladi (systemd'da xato — to'xtamadi, launchd'da bootout
-		// yuklanmagan daemon uchun ham xato beradi, shuning uchun faqat ogohlantirish).
+		// xatosidan keyin daemon hali yuklanganmi tekshiriladi).
 		if u.OS == "darwin" {
+			// bootout yuklanmagan daemon uchun ham xato beradi: xato bo'lsa daemon haqiqatan yuklanmaganini tekshiramiz.
 			if err := u.Cmd.Run("launchctl", "bootout", "system/"+daemonLabel); err != nil {
-				fmt.Fprintf(out, "ogohlantirish: daemon yuklanmagan yoki to'xtamadi: %v\n", err)
+				if u.Cmd.Run("launchctl", "print", "system/"+daemonLabel) == nil {
+					return errors.Join(err, errors.New("daemon to'xtamadi: fayllar o'chirilmadi"))
+				}
+				fmt.Fprintf(out, "ogohlantirish: daemon yuklanmagan edi: %v\n", err)
 			}
 		} else if err := u.Cmd.Run("systemctl", "disable", "--now", systemdUnitName); err != nil {
 			return errors.Join(err, errors.New("daemon to'xtamadi: fayllar o'chirilmadi"))
