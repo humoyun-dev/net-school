@@ -281,6 +281,8 @@ describe('chromeos service worker', () => {
     hub.lesson = lesson({ locked: false, sequence: null });
     await wake();
     await until(() => beats() === 1, 'first heartbeat');
+    // Hub heartbeat'ni sanagach ham worker holatni hali yozmagan bo'lishi mumkin: popup yozilgan holatni o'qiydi.
+    await until(() => (fx.local.status as { online?: boolean } | undefined)?.online === true, 'online status');
 
     const page = fakeDocument();
     await import('../src/popup.ts');
