@@ -300,4 +300,42 @@ describe('campus actions', () => {
     ).toBeTruthy();
     expect(within(rows[1] as HTMLElement).getByText('paket fayli markazdagi nusxaga mos kelmadi')).toBeTruthy();
   });
+
+  test('a downloading action shows only its stage and campus result codes read in plain words', async () => {
+    const sw = (n: number, status: string, code: string | null, summary = {}) =>
+      action(n, {
+        kind: 'software',
+        payload: { type: 'install', package: { name: 'Chrome', version: '1.0' } },
+        status,
+        result: { code, summary },
+      });
+    const cases: [object, string][] = [
+      [sw(10, 'delivered', null, { stage: 'downloading' }), 'Paket yuklanmoqda'],
+      [sw(11, 'failed', 'download_failed'), "paketni markazdan 24 soat ichida yuklab bo'lmadi"],
+      [
+        sw(12, 'rejected', 'publishers_not_configured'),
+        "kampus hub'ida ruxsat berilgan noshirlar sozlanmagan (SOFTWARE_PUBLISHERS)",
+      ],
+      [sw(13, 'rejected', 'package_kind'), "bu paketni shu amal bilan tarqatib bo'lmaydi"],
+      [sw(14, 'rejected', 'package_exists'), 'bu fayl kampus katalogida allaqachon bor; amalni qayta yuboring'],
+      [sw(15, 'rejected', 'confirmation_required'), 'kampusdagi kompyuterlar soni tasdiqlangan sondan farq qiladi'],
+      [sw(16, 'rejected', 'capability_unavailable'), "kampus hub'ida dastur katalogi sozlanmagan (PACKAGES_DIR)"],
+      [sw(17, 'failed', 'conflict'), "kampusda bu ko'lamda kompyuter yo'q"],
+      // Bazaviy siyosatda conflict — versiya o'zgargan: umumiy matn qoladi.
+      [
+        action(18, {
+          kind: 'baseline',
+          payload: { siteId: SITE },
+          status: 'rejected',
+          result: { code: 'conflict', summary: {} },
+        }),
+        "Holat o'zgargan, sahifani yangilang",
+      ],
+    ];
+    await openCampus({ actions: cases.map(([a]) => a) });
+    const rows = within(await screen.findByRole('list', { name: "Amallar ro'yxati" })).getAllByRole('listitem');
+    cases.forEach(([, text], i) => {
+      expect(within(rows[i] as HTMLElement).getByText(text)).toBeTruthy();
+    });
+  });
 });

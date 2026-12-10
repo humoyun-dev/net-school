@@ -647,6 +647,15 @@ export const uz = {
   'campuses.actions.code.package_invalid': 'paket yaroqsiz',
   'campuses.actions.code.download_denied': 'markaz paketni berishni rad etdi',
   'campuses.actions.code.cancelled': 'bekor qilindi',
+  'campuses.actions.code.download_failed': "paketni markazdan 24 soat ichida yuklab bo'lmadi",
+  'campuses.actions.code.publishers_not_configured':
+    "kampus hub'ida ruxsat berilgan noshirlar sozlanmagan (SOFTWARE_PUBLISHERS)",
+  'campuses.actions.code.package_kind': "bu paketni shu amal bilan tarqatib bo'lmaydi",
+  'campuses.actions.code.package_exists': 'bu fayl kampus katalogida allaqachon bor; amalni qayta yuboring',
+  'campuses.actions.code.confirmation_required': 'kampusdagi kompyuterlar soni tasdiqlangan sondan farq qiladi',
+  'campuses.actions.code.software.capability_unavailable': "kampus hub'ida dastur katalogi sozlanmagan (PACKAGES_DIR)",
+  'campuses.actions.code.software.conflict': "kampusda bu ko'lamda kompyuter yo'q",
+  'campuses.actions.code.power.conflict': "kampusda bu ko'lamda kompyuter yo'q",
   'campuses.actions.cancel': 'Bekor qilish: {action}',
 };
 
@@ -1301,6 +1310,16 @@ const ru: Strings = {
   'campuses.actions.code.package_invalid': 'пакет недействителен',
   'campuses.actions.code.download_denied': 'центральный хаб отказал в выдаче пакета',
   'campuses.actions.code.cancelled': 'отменено',
+  'campuses.actions.code.download_failed': 'не удалось загрузить пакет с центрального хаба за 24 часа',
+  'campuses.actions.code.publishers_not_configured':
+    'на хабе кампуса не заданы разрешённые издатели (SOFTWARE_PUBLISHERS)',
+  'campuses.actions.code.package_kind': 'этот пакет нельзя использовать для этого действия',
+  'campuses.actions.code.package_exists': 'этот файл уже есть в каталоге кампуса; отправьте действие ещё раз',
+  'campuses.actions.code.confirmation_required': 'число компьютеров на кампусе отличается от подтверждённого',
+  'campuses.actions.code.software.capability_unavailable':
+    'на хабе кампуса не настроен каталог программ (PACKAGES_DIR)',
+  'campuses.actions.code.software.conflict': 'на кампусе нет компьютеров в этой области',
+  'campuses.actions.code.power.conflict': 'на кампусе нет компьютеров в этой области',
   'campuses.actions.cancel': 'Отменить: {action}',
 };
 
@@ -1950,6 +1969,16 @@ const en: Strings = {
   'campuses.actions.code.package_invalid': 'the package is invalid',
   'campuses.actions.code.download_denied': 'the central hub refused to serve the package',
   'campuses.actions.code.cancelled': 'cancelled',
+  'campuses.actions.code.download_failed': 'the package could not be downloaded from the central hub within 24 hours',
+  'campuses.actions.code.publishers_not_configured':
+    'no allowed publishers are set on the campus hub (SOFTWARE_PUBLISHERS)',
+  'campuses.actions.code.package_kind': 'this package cannot be used for this action',
+  'campuses.actions.code.package_exists': 'this file is already in the campus catalog; send the action again',
+  'campuses.actions.code.confirmation_required': 'the computer count at the campus differs from the confirmed one',
+  'campuses.actions.code.software.capability_unavailable':
+    'the software catalog is not set up on the campus hub (PACKAGES_DIR)',
+  'campuses.actions.code.software.conflict': 'the campus has no computers in this scope',
+  'campuses.actions.code.power.conflict': 'the campus has no computers in this scope',
   'campuses.actions.cancel': 'Cancel: {action}',
 };
 

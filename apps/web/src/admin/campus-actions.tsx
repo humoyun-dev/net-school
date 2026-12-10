@@ -389,10 +389,12 @@ function ActionsList(props: {
     }
     reload();
   };
-  const codeText = (code: string) => {
-    const own = `campuses.actions.code.${code}` as StringKey;
-    const generic = `error.${code}` as StringKey;
-    return own in strings.uz ? t(own) : generic in strings.uz ? t(generic) : code;
+  // Kod ma'nosi amal turiga bog'liq bo'lishi mumkin (software'da conflict — ko'lamda kompyuter yo'q, baseline'da —
+  // versiya o'zgargan): avval tur bo'yicha matn.
+  const codeText = (kind: CampusAction['kind'], code: string) => {
+    const keys = [`campuses.actions.code.${kind}.${code}`, `campuses.actions.code.${code}`, `error.${code}`];
+    const key = keys.find((k) => k in strings.uz) as StringKey | undefined;
+    return key ? t(key) : code;
   };
   const resultText = (a: CampusAction) => {
     if (!a.result) return null;
@@ -401,13 +403,16 @@ function ActionsList(props: {
     const stage = s.stage === 'downloading' || s.stage === 'deploying' ? s.stage : null;
     const parts = [
       stage
-        ? t('campuses.actions.stage', {
-            stage: t(`campuses.actions.stage.${stage}`),
-            total: num('total'),
-            done: num('done'),
-            failed: num('failed'),
-            pending: num('pending'),
-          })
+        ? // Yuklash bosqichida sonlar hali yo'q — faqat bosqich.
+          stage === 'downloading' || typeof s.total !== 'number'
+          ? t(`campuses.actions.stage.${stage}`)
+          : t('campuses.actions.stage', {
+              stage: t(`campuses.actions.stage.${stage}`),
+              total: num('total'),
+              done: num('done'),
+              failed: num('failed'),
+              pending: num('pending'),
+            })
         : typeof s.total === 'number'
           ? t('campuses.actions.counts', {
               total: num('total'),
@@ -418,7 +423,7 @@ function ActionsList(props: {
           : typeof s.version === 'number'
             ? t('campuses.actions.version', { version: s.version })
             : null,
-      a.result.code ? codeText(a.result.code) : null,
+      a.result.code ? codeText(a.kind, a.result.code) : null,
     ].filter(Boolean);
     return parts.length > 0 ? parts.join('; ') : null;
   };
