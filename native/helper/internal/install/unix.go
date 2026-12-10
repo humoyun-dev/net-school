@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/syscmd"
 )
 
 // Unix Linux (systemd) va macOS (launchd) uchun o'rnatuvchi. Windows `Install`idan farqli, OS ish vaqtida `OS`
@@ -37,7 +39,11 @@ type Commander interface {
 type execCommander struct{}
 
 func (execCommander) Run(name string, args ...string) error {
-	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+	exe, err := syscmd.Resolve(name)
+	if err != nil {
+		return err
+	}
+	if out, err := exec.Command(exe, args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -323,7 +329,7 @@ func (u *Unix) Install(companionSrc string, out io.Writer) error {
 		return fmt.Errorf("Companion almashtirilmadi: %w", err)
 	}
 	if _, err := os.Stat(u.abs(p.DeviceJSON)); err != nil {
-		fmt.Fprintln(out, "ogohlantirish: qurilma hub'ga ulanmagan (device.json yo'q): avval enroll'ni ishga tushiring")
+		fmt.Fprintln(out, "ogohlantirish: qurilma hub'ga ulanmagan (device.json yo'q): keyin enroll'ni ishga tushiring")
 	}
 	if u.OS == "darwin" {
 		return u.installDarwin(out)
@@ -417,6 +423,18 @@ func (u *Unix) Uninstall(out io.Writer) error {
 	}
 	if unitRemoved {
 		if err := u.Cmd.Run("systemctl", "daemon-reload"); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	// Daemon to'xtagan: brauzer siyosati va native host manifestlari (o'chirilgan helper'ga ishora qiladi) olib tashlanadi.
+	// Begona macOS plist'i (markersiz, MDM) tegilmaydi.
+	if files, err := browser.UnixFiles(u.OS, hub.BaselinePolicy{}, p.HelperExe); err != nil {
+		errs = append(errs, err)
+	} else {
+		for i := range files {
+			files[i].Data = nil
+		}
+		if _, err := browser.ApplyUnix(u.Root, files); err != nil {
 			errs = append(errs, err)
 		}
 	}

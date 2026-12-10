@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 )
 
@@ -373,6 +374,46 @@ func TestUninstallRemovesOnlyItsOwnFiles(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), p.HelperData) {
 			t.Errorf("%s: begona fayl haqida xabar yo'q: %q", goos, out.String())
+		}
+	}
+}
+
+func TestUninstallRemovesOwnBrowserPolicyAndHostManifests(t *testing.T) {
+	cases := map[string]struct{ ours, ourHost, foreign string }{
+		"linux":  {"/etc/opt/chrome/policies/managed/netschool.json", "/etc/opt/edge/native-messaging-hosts/" + browser.HostName + ".json", ""},
+		"darwin": {"/Library/Managed Preferences/com.google.Chrome.plist", "/Library/Google/Chrome/NativeMessagingHosts/" + browser.HostName + ".json", "/Library/Managed Preferences/com.microsoft.Edge.plist"},
+	}
+	for goos, c := range cases {
+		u, _, root := newUnix(t, goos)
+		if err := u.Install(pkg(t, goos), &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		write := func(path, data string) {
+			full := filepath.Join(root, path)
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(c.ours, "<!-- netschool-managed -->\n{}")
+		write(c.ourHost, "{}")
+		if c.foreign != "" {
+			write(c.foreign, "<plist>mdm</plist>")
+		}
+		if err := u.Uninstall(&bytes.Buffer{}); err != nil {
+			t.Fatalf("%s: %v", goos, err)
+		}
+		for _, g := range []string{c.ours, c.ourHost} {
+			if _, err := os.Stat(filepath.Join(root, g)); err == nil {
+				t.Errorf("%s: %s qoldi", goos, g)
+			}
+		}
+		if c.foreign != "" {
+			if _, err := os.Stat(filepath.Join(root, c.foreign)); err != nil {
+				t.Errorf("%s: begona plist o'chirildi: %v", goos, err)
+			}
 		}
 	}
 }

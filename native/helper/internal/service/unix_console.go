@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/syscmd"
 )
 
 // Runner buyruq bajaradi va stdout'ni qaytaradi; testlarda soxta.
@@ -23,7 +25,11 @@ const execTimeout = 10 * time.Second
 func execRunner(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	exe, err := syscmd.Resolve(name)
+	if err != nil {
+		return "", err
+	}
+	out, err := exec.CommandContext(ctx, exe, args...).Output()
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}

@@ -64,6 +64,8 @@ uchun har kompyuterda:
 
 ## 4. O'chirish (faqat IT)
 
+**Ma'lum cheklov:** `uninstall.cmd` brauzer siyosatini (Chrome/Edge reyestr qiymatlari) va native host manifestini olib tashlamaydi: o'chirilgan kompyuterda Chrome/Edge siyosat bo'yicha kengaytmalarni cheklashda davom etadi. Kerak bo'lsa `HKLM\SOFTWARE\Policies\{Google\Chrome,Microsoft\Edge}` ostidagi NetSchool qiymatlarini qo'lda olib tashlang (Unix'da `uninstall` ularni o'zi olib tashlaydi, [ADR 0027](../adr/0027-unix-helper.md)).
+
 `uninstall.cmd` (paket papkasidan, administrator; taqiq amalda bo'lsa paket `%ProgramFiles%` ostida bo'lsin, §3): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
 `agent.exe` → Uninstall. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
