@@ -99,9 +99,9 @@ ${HELPER} install --companion-dir ${COMPANION}
 // `enroll` Windows'dagi enroll.cmd kabi: Electron Node sifatida enroll.mjs'ni ishga tushiradi (RunAsNode fuse'i yoqiq qoladi).
 // Tartib: pkg o'rnatish (helper allaqachon xizmat) → sudo enroll (ADR 0027).
 export const ENROLL_SH = `#!/bin/sh
-# Ro'yxatdan o'tkazish (root sifatida): sudo ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem>
+# Ro'yxatdan o'tkazish (root sifatida): sudo NETSCHOOL_ENROLL_TOKEN=nse_... ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem>
 if [ "$(id -u)" -ne 0 ]; then
-  echo "enroll root huquqini talab qiladi: sudo ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem>" >&2
+  echo "enroll root huquqini talab qiladi: sudo NETSCHOOL_ENROLL_TOKEN=nse_... ${ROOT}/enroll --hub https://<hub> --ca <hub-ca.pem> (yoki --token nse_...)" >&2
   exit 5
 fi
 ELECTRON_RUN_AS_NODE=1 exec "${COMPANION_EXE}" "${APP}/Contents/Resources/app/dist/enroll.mjs" "$@"
