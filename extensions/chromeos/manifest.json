@@ -7,7 +7,7 @@
   "incognito": "not_allowed",
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_title": "NetSchool", "default_popup": "popup.html" },
-  "permissions": ["storage", "alarms", "declarativeNetRequest", "tabs", "enterprise.deviceAttributes"],
+  "permissions": ["storage", "alarms", "notifications", "declarativeNetRequest", "tabs", "enterprise.deviceAttributes"],
   "host_permissions": ["https://*/*", "http://*/*"],
   "web_accessible_resources": [
     { "resources": ["lock.html", "blocked.html"], "matches": ["https://*/*", "http://*/*"] }

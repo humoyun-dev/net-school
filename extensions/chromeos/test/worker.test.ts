@@ -123,6 +123,7 @@ describe('chromeos service worker', () => {
     expect(report.os).toBe('chromeos');
     expect(report.capabilities['classroom.overlay']).toEqual({ state: 'available', enforcement: 'soft' });
     expect(report.capabilities['classroom.help']).toEqual({ state: 'available' });
+    expect(report.capabilities['classroom.message']).toEqual({ state: 'available' });
     expect(report.capabilities['classroom.thumbnails']).toEqual({ state: 'degraded', reason: 'active_tab_only' });
     for (const name of [
       'remote.desktop',
@@ -130,16 +131,19 @@ describe('chromeos service worker', () => {
       'power.reboot',
       'software.install',
       'os.restrictions',
-      'classroom.message',
       'classroom.files',
     ]) {
       expect(report.capabilities[name], name).toEqual({ state: 'unsupported', reason: expect.any(String) });
     }
     const available = Object.entries(report.capabilities).filter(([, c]) => c.state === 'available');
-    expect(available.map(([name]) => name).sort()).toEqual(['classroom.help', 'classroom.overlay']);
-    // Hub qoidasi: blok buyrug'i Chromebook'ka yetadi, xabar va fayl buyruqlari darhol `unsupported`.
+    expect(available.map(([name]) => name).sort()).toEqual([
+      'classroom.help',
+      'classroom.message',
+      'classroom.overlay',
+    ]);
+    // Hub qoidasi: blok va xabar buyruqlari Chromebook'ka yetadi, fayl buyrug'i darhol `unsupported`.
     expect(gateTarget('overlay.lock', report.capabilities)).toEqual({ status: 'pending' });
-    expect(gateTarget('message.show', report.capabilities)).toEqual({ status: 'failed', reason: 'unsupported' });
+    expect(gateTarget('message.show', report.capabilities)).toEqual({ status: 'pending' });
     expect(gateTarget('file.deliver', report.capabilities)).toEqual({ status: 'failed', reason: 'unsupported' });
 
     await wake();
@@ -302,6 +306,82 @@ describe('chromeos service worker', () => {
     expect(ignored).not.toContain(true);
     const source = readFileSync(new URL('../src/popup.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/hub\.ts|identity\.ts|enroll\.ts|loop\.ts/);
+  });
+
+  test('message.show shows a notification and succeeds', async () => {
+    const { hub, fx, beats } = setup();
+    hub.lesson = lesson({ locked: false, sequence: null });
+    hub.commands.push(overlayCommand('message.show', '1', { text: 'Daftarlarni oching' }));
+    await wake();
+    await until(() => beats() === 1, 'first heartbeat');
+    const command = must(hub.commands[0], 'message command').commandId;
+    await until(() => hub.receipts.length === 2, 'receipts');
+    expect(hub.receipts).toEqual([
+      { commandId: command, status: 'acknowledged' },
+      { commandId: command, status: 'succeeded' },
+    ]);
+    expect(fx.chrome.notifications.shown).toHaveLength(1);
+    expect(fx.chrome.notifications.shown[0]?.options).toMatchObject({
+      type: 'basic',
+      title: uz.messageTitle,
+      message: 'Daftarlarni oching',
+      iconUrl: `chrome-extension://${EXT_ID}/icon.png`,
+    });
+    expect(fx.local.lastMessage).toEqual({ text: 'Daftarlarni oching', at: T });
+  });
+
+  test('a bad message payload fails without breaking the loop', async () => {
+    const { hub, fx, beats } = setup();
+    hub.lesson = lesson({ locked: false, sequence: null });
+    const bad = [
+      overlayCommand('message.show', '1', {}),
+      overlayCommand('message.show', '2', { text: '' }),
+      overlayCommand('message.show', '3', { text: 'x'.repeat(501) }),
+      overlayCommand('message.show', '4', { text: 5 }),
+      overlayCommand('message.show', '5', { text: 'ok', extra: 1 }),
+    ];
+    hub.commands.push(...bad, overlayCommand('message.show', '6', { text: 'Yaxshi' }));
+    await wake();
+    await until(() => beats() === 1, 'first heartbeat');
+    await until(() => hub.receipts.length === 2 * (bad.length + 1), 'receipts');
+    expect(hub.receipts.filter((r) => r.status === 'failed')).toHaveLength(bad.length);
+    expect(hub.receipts.filter((r) => r.status === 'succeeded')).toHaveLength(1);
+    expect(fx.chrome.notifications.shown.map((n) => n.options.message)).toEqual(['Yaxshi']);
+    // Sikl yashaydi: keyingi heartbeat ketadi.
+    await nextBeat(() => beats());
+    expect(beats()).toBe(2);
+  });
+
+  test('a rejected notification fails the command without breaking the loop', async () => {
+    const { hub, fx, beats } = setup();
+    hub.lesson = lesson({ locked: false, sequence: null });
+    fx.chrome.notifications.fail = true;
+    hub.commands.push(overlayCommand('message.show', '1', { text: 'Salom' }));
+    await wake();
+    await until(() => beats() === 1, 'first heartbeat');
+    await until(() => hub.receipts.length === 2, 'receipts');
+    expect(hub.receipts[1]?.status).toBe('failed');
+    await nextBeat(() => beats());
+  });
+
+  test('popup shows the last message', async () => {
+    const { fx } = setup();
+    const page = fakeDocument();
+    await import('../src/popup.ts');
+    expect(page.el('message').textContent).toBe(''); // xabar yo'q — bo'sh
+    vi.resetModules();
+    fx.local.lastMessage = { text: 'Daftarlarni oching', at: T };
+    for (const [lang, label] of [
+      ['uz', text('uz').messageLabel],
+      ['ru', text('ru').messageLabel],
+      ['en', text('en').messageLabel],
+    ] as const) {
+      fx.chrome.i18n.getUILanguage = () => lang;
+      vi.resetModules();
+      const doc = fakeDocument();
+      await import('../src/popup.ts');
+      expect(doc.el('message').textContent).toBe(`${label}: Daftarlarni oching`);
+    }
   });
 
   test('a device re-keyed by another profile enrolls again with its own key after a backoff', async () => {

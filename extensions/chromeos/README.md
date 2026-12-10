@@ -51,8 +51,10 @@ Oddiy build'da bu yo'l bundle'da yo'q.
 ## Presence, dars bloki, yordam
 
 - Heartbeat har 10 s; SW o'lsa `netschool-loop` alarm'i (30 s) siklni qayta boshlaydi. Hisobot: `os: chromeos`,
-  `classroom.overlay` yumshoq, `classroom.help` bor; `classroom.thumbnails` `degraded` (`active_tab_only`); masofaviy ekran, quvvat,
-  dastur, OS cheklovlari, xabar va fayl `unsupported` (sababi bilan).
+  `classroom.overlay` yumshoq, `classroom.help` va `classroom.message` bor; `classroom.thumbnails` `degraded` (`active_tab_only`); masofaviy ekran, quvvat,
+  dastur, OS cheklovlari va fayl `unsupported` (sababi bilan).
+- Xabar: `message.show` (`{ text }`, 1..500) → `chrome.notifications` (`notifications` ruxsati, `icon.png`) va popup'da oxirgi xabar
+  (`lastMessage`); noto'g'ri payload yoki Chrome rad etsa receipt `failed`/`error`, sikl davom etadi.
 - Miniatura: heartbeat direktivasi (`intervalMs`, `maxWidth`) bo'lsa `chrome.tabs.captureVisibleTab` → `OffscreenCanvas`
   bilan kichraytirilgan JPEG, imzolangan `POST /api/v1/device/thumbnails` (brauzer WS sarlavhalarini qo'ya olmaydi).
   Kadr ≤ 256 KiB, interval ≥ 500 ms; `chrome://` kabi sahifa o'tkazib yuboriladi; direktiva yo'qolsa darhol to'xtaydi.

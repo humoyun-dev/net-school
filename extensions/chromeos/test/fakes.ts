@@ -244,6 +244,16 @@ function fakeBrowser() {
       tab.url = rule?.action.redirect && /^https?:/.test(url) ? getURL(rule.action.redirect.extensionPath) : url;
     },
   };
+  // Bildirishnomalar: `shown` — yaratilganlar; `fail` — Chrome rad etdi (masalan, ikon yo'q).
+  const notifications = {
+    shown: [] as { id: string; options: Record<string, unknown> }[],
+    fail: false,
+    create: async (id: string, options: Record<string, unknown>) => {
+      if (notifications.fail) throw new Error('Unable to download icon');
+      notifications.shown.push({ id, options });
+      return id;
+    },
+  };
   const windows = {
     getAll: async ({ windowTypes }: { windowTypes: string[] }) =>
       windowTypes.includes('normal') ? windowIds.map((id) => ({ id })) : [],
@@ -260,7 +270,16 @@ function fakeBrowser() {
     },
   };
   const events = [runtime.onStartup, runtime.onInstalled, onMessage, alarms.onAlarm, onActivated, windows.onCreated];
-  return { runtime, alarms, declarativeNetRequest, tabs, windows, i18n: { getUILanguage: () => 'uz' }, events };
+  return {
+    runtime,
+    alarms,
+    declarativeNetRequest,
+    notifications,
+    tabs,
+    windows,
+    i18n: { getUILanguage: () => 'uz' },
+    events,
+  };
 }
 
 // Soxta JPEG: FF D8 FF + kenglik/balandlik (2 bayt) + to'ldirgich. `OffscreenCanvas` va `createImageBitmap` shuni o'qiydi/yozadi.
@@ -429,7 +448,7 @@ export function devicePolicy(
 }
 
 export function overlayCommand(
-  type: 'overlay.lock' | 'overlay.unlock',
+  type: 'overlay.lock' | 'overlay.unlock' | 'message.show',
   sequence: string,
   payload: Record<string, unknown> = {},
 ): DeviceCommand {

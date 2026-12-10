@@ -34,6 +34,8 @@ export interface State {
   policyApplied: { key: string; count: number; result: { state: 'applied' | 'failed'; code?: string } };
   // Qatlam bo'yicha oxirgi yuborilgan receipt (`key` — mazmuni, `at` — vaqti): o'zgarmasa 60 s da bir yangilanadi.
   policySent: Partial<Record<'baseline' | 'lesson', { key: string; at: number }>>;
+  // O'qituvchining oxirgi xabari (popup ko'rsatadi): bildirishnoma o'tib ketsa ham o'quvchi qayta o'qiy oladi.
+  lastMessage: { text: string; at: number };
   // Hub'ga yuborilgan capability hisoboti (`deviceId JSON`): faqat o'zgarganda qayta yuboriladi.
   capabilitiesSent: string;
 }

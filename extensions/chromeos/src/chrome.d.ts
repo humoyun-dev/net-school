@@ -58,6 +58,12 @@ declare namespace chrome {
     function updateDynamicRules(options: { removeRuleIds?: number[]; addRules?: unknown[] }): Promise<void>;
     function getDynamicRules(): Promise<{ id: number }[]>;
   }
+  namespace notifications {
+    function create(
+      id: string,
+      options: { type: 'basic'; iconUrl: string; title: string; message: string },
+    ): Promise<string>;
+  }
   namespace i18n {
     function getUILanguage(): string;
   }

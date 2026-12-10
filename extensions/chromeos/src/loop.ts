@@ -10,6 +10,7 @@ import { ensureEnrolled } from './enroll.ts';
 import { Hub, HubError } from './hub.ts';
 import { DeviceIdentity } from './identity.ts';
 import { applyCommand, applyHeartbeat, reconcile } from './lock.ts';
+import { showMessage } from './message.ts';
 import { syncPolicy } from './policy.ts';
 import { clearState, readState, type State, writeState } from './state.ts';
 import { stopThumbnails, syncThumbnails } from './thumbnails.ts';
@@ -131,7 +132,7 @@ async function receipt(hub: Hub, commandId: string, body: unknown): Promise<bool
   }
 }
 
-// Long-poll emas (SW'da uzun so'rov o'ldirilishi mumkin): heartbeat ortidan `wait=0`. Faqat blok buyruqlari bajariladi;
+// Long-poll emas (SW'da uzun so'rov o'ldirilishi mumkin): heartbeat ortidan `wait=0`. Blok va xabar buyruqlari bajariladi;
 // boshqasi `unsupported` (capability hisoboti ularni navbatga qo'ymaydi, bu faqat himoya).
 async function pullCommands(hub: Hub): Promise<void> {
   const raw = (await hub.json('GET', `${COMMANDS_PATH}?wait=0`)) as { commands?: unknown };
@@ -141,6 +142,10 @@ async function pullCommands(hub: Hub): Promise<void> {
     const c = parsed.data;
     // Ack avval: hub qabul qilmasa (bekor qilingan) buyruq bajarilmaydi.
     if (!(await receipt(hub, c.commandId, { status: 'acknowledged' }))) continue;
+    if (c.type === 'message.show') {
+      await receipt(hub, c.commandId, await showMessage(c.payload));
+      continue;
+    }
     if (c.type !== 'overlay.lock' && c.type !== 'overlay.unlock') {
       await receipt(hub, c.commandId, { status: 'failed', reason: 'unsupported' });
       continue;

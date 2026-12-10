@@ -6,8 +6,15 @@ const t = text(chrome.i18n.getUILanguage());
 const status = document.getElementById('status');
 const help = document.getElementById('help') as HTMLButtonElement | null;
 const result = document.getElementById('result');
+const message = document.getElementById('message');
 
-const [enrollment, state] = await Promise.all([readState('enrollment'), readState('status')]);
+const [enrollment, state, last] = await Promise.all([
+  readState('enrollment'),
+  readState('status'),
+  readState('lastMessage'),
+]);
+// textContent: o'qituvchi matni HTML sifatida talqin qilinmaydi.
+if (message && last) message.textContent = `${t.messageLabel}: ${last.text}`;
 if (status) status.textContent = !enrollment ? t.notEnrolled : state?.online ? t.online : t.offline;
 if (result && state?.help) result.textContent = t.helpSent;
 if (help) {
