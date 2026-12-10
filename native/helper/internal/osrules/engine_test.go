@@ -36,6 +36,7 @@ func (w *fakeWallpaper) Unlock(sid string) error {
 func (w *fakeWallpaper) UnlockAll() error { w.calls = append(w.calls, "unlockAll"); return nil }
 
 type fakeApps struct {
+	allowed    []hub.AllowedApp
 	calls      []string
 	result     hub.RuleResult
 	changed    bool
@@ -43,7 +44,8 @@ type fakeApps struct {
 	restoreErr error
 }
 
-func (a *fakeApps) Apply() (hub.RuleResult, bool) {
+func (a *fakeApps) Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool) {
+	a.allowed = allowed
 	a.calls = append(a.calls, "apply")
 	return a.result, a.changed
 }
@@ -237,6 +239,34 @@ func TestSuspensionLiftIsNotDrift(t *testing.T) {
 	}
 	if _, repaired := e.Apply(only, student, false); !reflect.DeepEqual(repaired, []string{"os.blockAppInstall"}) {
 		t.Fatalf("repaired = %v", repaired)
+	}
+}
+
+// Ruxsat ro'yxati AppBlock'ga yetadi va uni o'zgartirish drift emas (changed AppBlock'dan keladi).
+func TestAllowedAppsReachAppBlock(t *testing.T) {
+	w := newWorld()
+	apps := []hub.AllowedApp{{Name: "Telegram", Publisher: "O=TELEGRAM FZ-LLC", Product: "TELEGRAM DESKTOP"}}
+	w.engine().Apply(hub.OSRules{BlockAppInstall: true, AllowedApps: apps}, student, false)
+	if !reflect.DeepEqual(w.apps.allowed, apps) {
+		t.Fatalf("allowed = %+v", w.apps.allowed)
+	}
+}
+
+// AppBlock natijasi hali tekshirilmoqda (pending): receiptga hech narsa tushmaydi, drift ham hisoblanmaydi; keyingi
+// applied birinchi natija sifatida keladi (istisnodan keyingidek).
+func TestAppBlockPendingSendsNothing(t *testing.T) {
+	w := newWorld()
+	e := w.engine()
+	only := hub.OSRules{BlockAppInstall: true}
+	w.apps.result = hub.RuleResult{State: hub.RulePending}
+	rules, repaired := e.Apply(only, student, false)
+	if _, ok := rules["os.blockAppInstall"]; ok || repaired != nil || !e.Pending() {
+		t.Fatalf("pending: rules=%+v repaired=%v pending=%v", rules, repaired, e.Pending())
+	}
+	w.apps.result, w.apps.changed = applied, true
+	rules, _ = e.Apply(only, student, false)
+	if rules["os.blockAppInstall"] != applied || e.Pending() {
+		t.Fatalf("applied: rules=%+v pending=%v", rules, e.Pending())
 	}
 }
 

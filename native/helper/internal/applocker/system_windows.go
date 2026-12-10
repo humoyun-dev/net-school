@@ -31,6 +31,8 @@ const (
 	appIDSvc = "AppIDSvc"
 	// psTimeout har PowerShell chaqiruvi uchun (`Get-AppxPackage -AllUsers` sekin bo'lishi mumkin).
 	psTimeout = 2 * time.Minute
+	// psWaitDelay PowerShell o'ldirilgandan keyin bolasi stderr quvurini ushlab tursa ham Wait shundan keyin qaytadi.
+	psWaitDelay = 5 * time.Second
 	// startWait StartService AppIDSvc `Running` bo'lishini shuncha kutadi.
 	startWait = 15 * time.Second
 )
@@ -300,6 +302,8 @@ func (s windowsSystem) run(script, input string, env ...string) ([]byte, error) 
 	cmd := exec.CommandContext(ctx, filepath.Join(system, `WindowsPowerShell\v1.0\powershell.exe`),
 		"-NoProfile", "-NonInteractive", "-EncodedCommand", encodeCommand(psPrelude+script))
 	cmd.Env = append(append(os.Environ(), "NETSCHOOL_IN="+in, "NETSCHOOL_OUT="+out), env...)
+	// Kill faqat PowerShell'ni o'ldiradi: stderr'ni ushlab turgan bola Wait'ni osib qo'ymasin.
+	cmd.WaitDelay = psWaitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	job, err := psJob()

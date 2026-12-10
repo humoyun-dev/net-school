@@ -1,17 +1,24 @@
 import type { UrlPattern } from './url-pattern.ts';
 
+// Dastur taqiqidan istisno: imzolangan dastur (AppLocker publisher + product qoidasi). `name` faqat panel uchun.
+export interface AllowedApp {
+  name: string;
+  publisher: string;
+  product: string;
+}
+
 // Bazaviy qatlam hujjati (tashkilot yoki site). Maydon yo'q — shu ko'lam hech narsa qo'shmaydi.
 export interface BaselineDocument {
   schemaVersion: 1;
   web?: { blocked: UrlPattern[] };
   browser?: { managed?: boolean; incognito?: 'allowed' | 'disabled'; devTools?: 'allowed' | 'disabled' };
-  os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean };
+  os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean; allowedApps?: AllowedApp[] };
 }
 
 export interface EffectiveBaseline {
   web: { blocked: UrlPattern[] };
   browser: { managed: boolean; incognito: 'allowed' | 'disabled'; devTools: 'allowed' | 'disabled' };
-  os: { standardUser: boolean; blockAppInstall: boolean; lockWallpaper: boolean };
+  os: { standardUser: boolean; blockAppInstall: boolean; lockWallpaper: boolean; allowedApps: AllowedApp[] };
 }
 
 export interface LessonDocument {
@@ -44,9 +51,20 @@ export type PolicyReceiptStatus = 'applied' | 'partial' | 'failed';
 const union = (...lists: (readonly UrlPattern[] | undefined)[]): UrlPattern[] =>
   [...new Set(lists.flatMap((l) => l ?? []))].sort();
 
+// AppLocker publisher/product'ni registrsiz solishtiradi: shu kalit bo'yicha takrorsiz, birinchi nom qoladi.
+const unionApps = (...lists: (readonly AllowedApp[] | undefined)[]): AllowedApp[] => {
+  const byKey = new Map<string, AllowedApp>();
+  for (const app of lists.flatMap((l) => l ?? [])) {
+    const key = `${app.publisher.toUpperCase()}\0${app.product.toUpperCase()}`;
+    if (!byKey.has(key)) byKey.set(key, app);
+  }
+  return [...byKey.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, app]) => app);
+};
+
 const disabled = (...v: ('allowed' | 'disabled' | undefined)[]) => (v.includes('disabled') ? 'disabled' : 'allowed');
 
-// Qattiqrog'i yutadi: site tashkilot cheklovini bo'shata olmaydi (spec §10, dizayn §4.2).
+// Qattiqrog'i yutadi: site tashkilot cheklovini bo'shata olmaydi (spec §10, dizayn §4.2). Istisno: `os.allowedApps`
+// birlashadi, shuning uchun bino admini tashkilot admini veto qila olmaydigan dastur istisnosini qo'sha oladi (ADR 0022).
 export function mergeBaseline(org: BaselineDocument | null, site: BaselineDocument | null): EffectiveBaseline {
   const docs = [org, site].filter((d): d is BaselineDocument => d !== null);
   const any = (pick: (d: BaselineDocument) => boolean | undefined) => docs.some((d) => pick(d) === true);
@@ -61,6 +79,7 @@ export function mergeBaseline(org: BaselineDocument | null, site: BaselineDocume
       standardUser: any((d) => d.os?.standardUser),
       blockAppInstall: any((d) => d.os?.blockAppInstall),
       lockWallpaper: any((d) => d.os?.lockWallpaper),
+      allowedApps: unionApps(...docs.map((d) => d.os?.allowedApps)),
     },
   };
 }

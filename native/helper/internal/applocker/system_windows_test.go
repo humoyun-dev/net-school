@@ -41,7 +41,7 @@ func TestCollectionsDenyTempAllowProgramFiles(t *testing.T) {
 	pfExe := found[0]
 
 	got := Collections([]Package{{"CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
-		"Microsoft.WindowsCalculator"}})
+		"Microsoft.WindowsCalculator"}}, nil)
 	var b strings.Builder
 	b.WriteString(`<AppLockerPolicy Version="1">`)
 	for _, c := range collections {

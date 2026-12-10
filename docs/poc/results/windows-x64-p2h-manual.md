@@ -109,6 +109,20 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | G11 | `%WINDIR%` ichida `Users` yoza oladigan papkalar (`accesschk64 -w -s -d Users C:\Windows`) | hammasi istisnolarda; yo'qlari "Topilmalar"ga | pending | pending |
 | G12 | Taqiq yoqilgandan keyin Windows yangilanishi yangi oldindan o'rnatilgan (inbox) paket qo'shsa, standart o'quvchida o'sha ilova | ochilmaydi (ma'lum cheklov, ADR 0022 qoldiq risk 9: paketlar ro'yxati qoida o'chirilguncha o'zgarmaydi). Kuzatilsa paket nomini yozing | pending | pending |
 
+## H. Ruxsat etilgan dasturlar (`os.allowedApps`)
+
+Taqiq yoqilgan, standart o'quvchi va admin hisobida. Telegram Desktop `%APPDATA%` ga o'rnatiladi (taqiq paytida paneldagi vaqtincha olib turish bilan o'rnating). Nashriyot satri: `Get-AppLockerFileInformation -Path "$env:APPDATA\Telegram Desktop\Telegram.exe"` natijasida birinchi `\` gacha qism (publisher, `O=...` bilan boshlanadi), keyingisi — mahsulot (product).
+
+| # | Tekshiruv | Kutilgan | Pro | Home |
+|---|---|---|---|---|
+| H1 | Panel "OS cheklovlari"da Telegram'ni (nom, publisher, product) ruxsat ro'yxatiga qo'shib saqlash | `os.blockAppInstall` `applied` bo'lib qoladi; natija tekshirilguncha receipt kelmaydi, `failed/applocker_unavailable` ko'rinmaydi (A12 kabi o'lchang: saqlashdan `applied`gacha soniya); receipt'da `repaired` yo'q (ro'yxat o'zgarishi drift emas) | pending | pending |
+| H1a | H1 paytida brauzer siyosati (masalan yangi bloklangan sayt) AppLocker natijasini kutmay qo'llanadi; ~5 daqiqadan uzoq kutilsa panelda `failed/applocker_unavailable` (qabul qilingan: shu oynadagi oboi `repaired` hisobotga tushmaydi) | ha | pending | pending |
+| H2 | Standart o'quvchi: `Telegram.exe` ni ishga tushirish | ishlaydi (Exe qoidasi imzo bo'yicha) | pending | pending |
+| H3 | Admin hisob: `Telegram.exe` | ishlaydi | pending | pending |
+| H4 | Ro'yxatda yo'q dastur (masalan boshqa `%APPDATA%` ga o'rnatiladigan dastur yoki `Downloads`dagi installer) | bloklanadi; jurnalda 8004 | pending | pending |
+| H5 | Telegram'ni ro'yxatdan olib tashlab saqlash | `Telegram.exe` yana bloklanadi (receipt yana `applied`, `repaired` yo'q) | pending | pending |
+| H6 | `Get-AppLockerPolicy -Effective -Xml` da Exe va Msi kolleksiyalarida `NetSchool allow: ...` qoidalari bor, Script va StoreApps'da yo'q | ha | pending | pending |
+
 ## Favqulodda olib tashlash
 
 Helper olib tashlangan yoki eski helper'ga qaytilgan, AppLocker qoidalari esa qolgan bo'lsa (standart o'quvchida

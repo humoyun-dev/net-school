@@ -131,11 +131,12 @@ function PoliciesPanel() {
   };
 
   const save = async () => {
-    const { document: body, invalid } = documentOf(form);
+    const { document: body, invalid, appsInvalid } = documentOf(form);
     if (invalid !== null) {
       setMessage({ tone: 'error', text: t('policy.invalidPattern', { p: invalid }) });
       return;
     }
+    if (appsInvalid) return; // xato matni AllowedAppsEditor'da ko'rinadi
     await run({ method: 'PUT', path: `/api/v1/policies/baseline${query}`, body }, body);
   };
 

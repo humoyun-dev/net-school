@@ -36,7 +36,7 @@ const version = (v: number, document: unknown, over: Record<string, unknown> = {
 const effective = {
   web: { blocked: ['bad.com'] },
   browser: { managed: true, incognito: 'allowed', devTools: 'allowed' },
-  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
 };
 const v1 = version(1, { schemaVersion: 1, web: { blocked: ['bad.com'] }, browser: { managed: true } });
 
@@ -103,12 +103,39 @@ describe('policies page', () => {
       schemaVersion: 1,
       web: { blocked: ['bad.com', 'game.com'] },
       browser: { managed: true, incognito: 'disabled', devTools: 'allowed' },
-      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
     });
     expect(await screen.findByText('Saqlandi: versiya 2')).toBeTruthy();
     conflict = true;
     fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
     expect(await screen.findByText("Boshqa admin siyosatni o'zgartirdi. Sahifani qayta yuklang.")).toBeTruthy();
+  });
+
+  test('allowed apps: rows are added, validated client-side and saved', async () => {
+    const { sent } = setup();
+    await screen.findByLabelText('Bloklangan saytlar');
+    fireEvent.click(screen.getByRole('button', { name: "Qo'shish" }));
+    fireEvent.change(screen.getByLabelText('Nomi 1'), { target: { value: 'Telegram' } });
+    fireEvent.change(screen.getByLabelText('Nashriyot (publisher) 1'), { target: { value: 'CN=bad' } });
+    fireEvent.change(screen.getByLabelText('Mahsulot (product) 1'), { target: { value: '*' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    expect(await screen.findByText(/ko'pi bilan 50 ta/)).toBeTruthy();
+    expect(sent.filter((s) => s.method === 'PUT')).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText('Nashriyot (publisher) 1'), {
+      target: { value: 'O=TELEGRAM FZ-LLC, C=AE' },
+    });
+    fireEvent.change(screen.getByLabelText('Mahsulot (product) 1'), { target: { value: 'TELEGRAM DESKTOP' } });
+    fireEvent.click(screen.getByRole('button', { name: "Qo'shish" }));
+    fireEvent.click(screen.getByRole('button', { name: "Qo'shish" }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Olib tashlash' })[2] as HTMLElement);
+    // Bo'sh qator saqlanmaydi.
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));
+    const body = sent.find((s) => s.method === 'PUT')?.body as { os: unknown };
+    expect(body.os).toMatchObject({
+      allowedApps: [{ name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' }],
+    });
   });
 
   test('invalid pattern line shows validation error before saving', async () => {
