@@ -47,7 +47,7 @@ sh apps/companion/scripts/verify-linux-packages.sh           # Docker: ubuntu:24
 
 Paketlar Docker'da yig'iladi (`debian:12` + `dpkg-deb`, `fedora:41` + `rpmbuild`); host'ga hech narsa o'rnatilmaydi.
 Tarkib `/opt/netschool/{companion,helper}` va `/opt/netschool/enroll`. O'rnatish (`postinst`/`%post`) helper'ning
-`install`ini ishga tushiradi, so'ng `sudo /opt/netschool/enroll --hub https://<hub> --ca <hub-ca.pem>`.
+`install`ini ishga tushiradi, so'ng `sudo NETSCHOOL_ENROLL_TOKEN=nse_... /opt/netschool/enroll --hub https://<hub> --ca <hub-ca.pem>`.
 `systemd` ishlamaydigan muhitda (konteyner, chroot) `postinst` xizmatni yoqmaydi: xabar chiqaradi va paket xatosiz
 o'rnatiladi; systemd'li tizimda helper yiqilsa skript xato bilan tugaydi (dpkg paketni "sozlanmagan" qoldiradi,
 `dpkg --configure -a` qayta uriniladi). `uninstall` faqat to'liq o'chirishda (`prerm remove`, `%preun $1 == 0`)
@@ -64,7 +64,7 @@ pnpm --filter @netschool/companion pack:mac --arch arm64     # yoki x64 (faqat m
 `pkgbuild` shu Mac'da ishlaydi; paket o'rnatilmaydi va ishga tushirilmaydi. Tarkib `/Library/NetSchool/{companion,helper}`
 va `/Library/NetSchool/enroll`; Electron ilovasi `NetSchool Companion.app` (yordamchi ilovalari ham qayta nomlangan,
 fuse'lar Windows bilan bir xil, lekin `Electron Framework` ichida). `postinstall` helper'ning `install`ini ishga
-tushiradi, so'ng `sudo /Library/NetSchool/enroll --hub https://<hub> --ca <hub-ca.pem>`.
+tushiradi, so'ng `sudo NETSCHOOL_ENROLL_TOKEN=nse_... /Library/NetSchool/enroll --hub https://<hub> --ca <hub-ca.pem>`.
 `.app` va helper **ad-hoc imzolangan** (`codesign -s -`, Apple Silicon talabi); `.pkg` o'zi **imzosiz**: Developer ID
 sertifikatlari yo'q (kelgach `productsign` + notarizatsiya). Imzosiz paketni Finder'da ochishda Gatekeeper to'sadi:
 admin `sudo installer -pkg ... -target /` yoki MDM bilan o'rnatadi.

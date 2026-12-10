@@ -28,12 +28,12 @@ O'rnatish (kompyuterda, admin):
 
 ```bash
 sudo installer -pkg netschool-<ver>-arm64.pkg -target /
-sudo /Library/NetSchool/enroll --hub https://<hub> --ca <hub-ca.pem>   # NETSCHOOL_ENROLL_TOKEN=nse_... bilan
+sudo NETSCHOOL_ENROLL_TOKEN=nse_... /Library/NetSchool/enroll --hub https://<hub> --ca <hub-ca.pem>
 ```
 
 Yoki MDM orqali (MDM `.pkg`ni o'zi tarqatadi). **Finder'da ikki marta bosish ishlamaydi:** `.pkg` imzosiz, `.app` esa faqat ad-hoc imzolangan, Gatekeeper to'xtatadi; shu sabab `installer` yoki MDM. `installer` bilan o'rnatilgan fayllarga quarantine qo'yilmaydi; `.pkg` boshqa Mac'dan yuklab olingan bo'lsa Gatekeeper holati haqiqiy Mac'da tasdiqlanmagan (runbook 37).
 
-Paket `/Library/NetSchool/companion/NetSchool Companion.app`, `/Library/NetSchool/helper/netschool-helper` va `/Library/NetSchool/enroll`ni qo'yadi, so'ng `postinstall` helper'ning `install`ini ishga tushiradi (daemon va Companion avtostarti). `enroll` root bo'lmasa chiqish kodi 5 bilan to'xtaydi; Companion agenti keyingi grafik kirishda ishga tushadi.
+Paket `/Library/NetSchool/companion/NetSchool Companion.app`, `/Library/NetSchool/helper/netschool-helper` va `/Library/NetSchool/enroll`ni qo'yadi, so'ng `postinstall` helper'ning `install`ini ishga tushiradi (daemon va Companion avtostarti). Token `sudo`dan keyin, buyruq oldida beriladi (`sudo` muhitni tozalaydi: avval `export` qilingan o'zgaruvchi yetib bormaydi); muqobil: `--token nse_...`. `enroll` root bo'lmasa chiqish kodi 5 bilan to'xtaydi; Companion agenti keyingi grafik kirishda ishga tushadi.
 
 - Paket `-target /` dan boshqa tomga (boshqa disk) o'rnatilsa `postinstall` ogohlantirish chiqaradi va ishlayotgan tizimga tegmaydi: helper xizmati yoqilmaydi.
 - **Yangilash** (yangi `.pkg`ni ustidan o'rnatish): `helper.key` va `device.json` saqlanadi (`/Library/Application Support/NetSchool/helper`), qayta `enroll` kerak emas. Paket `BundleIsRelocatable=false` va versiya tekshiruvisiz yig'ilgan: Installer `.app`ni foydalanuvchi ko'chirgan joyda emas, doim `/Library/NetSchool/companion`da yangilaydi.

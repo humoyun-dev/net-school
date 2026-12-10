@@ -29,15 +29,20 @@ O'rnatish (kompyuterda, root bilan):
 ```bash
 sudo apt-get install ./netschool_<ver>_amd64.deb        # Debian/Ubuntu
 sudo dnf install ./netschool-<ver>-1.x86_64.rpm         # Fedora/RHEL
-sudo /opt/netschool/enroll --hub https://<hub> --ca <hub-ca.pem>   # NETSCHOOL_ENROLL_TOKEN=nse_... bilan
+sudo NETSCHOOL_ENROLL_TOKEN=nse_... /opt/netschool/enroll --hub https://<hub> --ca <hub-ca.pem>
 ```
 
-Paket `/opt/netschool/{companion,helper}` va `/opt/netschool/enroll`ni qo'yadi, so'ng (`postinst`/`%post`) helper'ning `install`ini ishga tushiradi: systemd unit, Companion avtostarti, `enable --now`. `enroll` root bo'lmasa chiqish kodi 5 bilan to'xtaydi; qolgan bayroqlar va `--force` quyida (qo'lda o'rnatish bilan bir xil).
+Paket `/opt/netschool/{companion,helper}` va `/opt/netschool/enroll`ni qo'yadi, so'ng (`postinst`/`%post`) helper'ning `install`ini ishga tushiradi: systemd unit, Companion avtostarti, `enable --now`. Token `sudo`dan keyin, buyruq oldida beriladi (`sudo` muhitni tozalaydi: avval `export` qilingan o'zgaruvchi yetib bormaydi); muqobil: `--token nse_...`. `enroll` root bo'lmasa chiqish kodi 5 bilan to'xtaydi; qolgan bayroqlar va `--force` quyida (qo'lda o'rnatish bilan bir xil).
 
 - **systemd'siz muhit** (konteyner, chroot, `/run/systemd/system` yo'q): paket o'rnatiladi, lekin helper xizmati yoqilmaydi, xabar chiqadi. systemd ishlay boshlagach bir marta: `sudo /opt/netschool/helper/netschool-helper install --companion-dir /opt/netschool/companion`.
 - **Yangilash** (yangi paketni ustidan o'rnatish): `helper.key` va `device.json` saqlanadi, qayta `enroll` kerak emas; daemon qayta ishga tushadi.
 - **O'chirish:** `sudo apt remove netschool` / `sudo dnf remove netschool` helper'ning `uninstall`ini chaqiradi (5-bo'lim bilan bir xil natija). Yangilashda `uninstall` chaqirilmaydi.
-- **O'chirish to'xtab qolsa:** deb `prerm` `set -e` bilan ishlaydi: `uninstall` xato bersa (masalan unit fayli bor, lekin systemd ishlamayapti: chroot yoki tiklangan disk obrazi), `apt remove` to'xtaydi. Yechim: systemd ishlaydigan muhitda qayta urining. Mashina baribir tozalanayotgan bo'lsa, `prerm` helper'ni faqat u bajariladigan fayl bo'lsa chaqiradi: `sudo rm /opt/netschool/helper/netschool-helper` qilib `apt remove`ni takrorlang, so'ng qolgan fayllarni (`/etc/systemd/system/netschool-helper.service`, `/etc/xdg/autostart/netschool-companion.desktop`, `/var/lib/netschool/helper`) qo'lda o'chiring.
+- **O'chirish to'xtab qolsa:** deb `prerm` `set -e` bilan ishlaydi: `uninstall` xato bersa (masalan unit fayli bor, lekin systemd ishlamayapti: chroot yoki tiklangan disk obrazi), `apt remove` to'xtaydi. Yechim: systemd ishlaydigan muhitda qayta urining. Mashina baribir tozalanayotgan bo'lsa, `prerm` helper'ni faqat u bajariladigan fayl bo'lsa chaqiradi: `sudo rm /opt/netschool/helper/netschool-helper` qilib `apt remove`ni takrorlang. Bu `uninstall`ni chetlab o'tadi, shuning uchun qolganini qo'lda tozalang (helper yo'q bo'lsa o'quvchi cheklovlarini hech kim qaytarmaydi). systemd ishlasa avval `sudo systemctl disable --now netschool-helper`, so'ng:
+  - `/etc/systemd/system/netschool-helper.service` (keyin `sudo systemctl daemon-reload`), `/etc/xdg/autostart/netschool-companion.desktop`;
+  - polkit taqiqi `/etc/polkit-1/rules.d/49-netschool.rules`;
+  - dconf oboi qulfi `/etc/dconf/db/local.d/locks/netschool` (keyin `sudo dconf update`; `/etc/dconf/profile/user`ga tegilmaydi);
+  - brauzer siyosati `/etc/opt/chrome/policies/managed/netschool.json` va `/etc/opt/edge/policies/managed/netschool.json`, native host manifestlari `/etc/opt/chrome/native-messaging-hosts/uz.netschool.web.json` va `/etc/opt/edge/native-messaging-hosts/uz.netschool.web.json`;
+  - holat `/var/lib/netschool/helper` (`helper.key`, `device.json`, `hub-ca.pem`, jurnallar). `/var/lib/netschool/companion` (Companion enrollment'i) `uninstall` kabi qoladi.
 - **`%post`/`postinst` yiqilsa** (systemd bor, lekin helper `install` xato berdi): deb paketni "sozlanmagan" qoldiradi (`sudo dpkg --configure -a` qayta uradi); rpm'da `%post` xatosi fatal emas: paket o'rnatilgan, lekin helper ishlamayapti. Sababni tuzatib `sudo /opt/netschool/helper/netschool-helper install --companion-dir /opt/netschool/companion` ni qayta ishga tushiring.
 - Qaramliklar: gtk3, nss, xss, xtst, atspi, gbm, alsa, xdg-utils. Paket imzosiz: yuklab olingan fayl yaxlitligini o'zingiz sha256 bilan tekshiring.
 
