@@ -56,7 +56,7 @@ Oddiy build'da bu yo'l bundle'da yo'q.
   dastur, OS cheklovlari va fayl `unsupported` (sababi bilan).
 - Xabar: `message.show` (`{ text }`, 1..500) → `chrome.notifications` (`notifications` ruxsati, `icon.png`) va popup'da oxirgi xabar
   (`lastMessage`); noto'g'ri payload yoki Chrome rad etsa receipt `failed`/`error`, sikl davom etadi.
-- Ruxsatlar: `host_permissions: ["<all_urls>"]` — `captureVisibleTab` aynan shuni (yoki `activeTab`) talab qiladi, `https://*/*` yetmaydi.
+- Ruxsatlar: `host_permissions: ["<all_urls>"]` — `captureVisibleTab` aynan shuni talab qiladi (`activeTab` foydalanuvchi jestisiz berilmaydi, fon oqimi uchun yaroqsiz), `https://*/*` yetmaydi. Amaldagi doira http/https bilan birga ws/wss/ftp va (fayl kirishi yoqilgan bo'lsa) `file://`ni ham qamraydi.
 - Miniatura: heartbeat direktivasi (`intervalMs`, `maxWidth`) bo'lsa `chrome.tabs.captureVisibleTab` → `OffscreenCanvas`
   bilan kichraytirilgan JPEG, imzolangan `POST /api/v1/device/thumbnails` (brauzer WS sarlavhalarini qo'ya olmaydi).
   Kadr ≤ 256 KiB, interval ≥ 500 ms; `chrome://` kabi sahifa o'tkazib yuboriladi; direktiva yo'qolsa darhol to'xtaydi.
