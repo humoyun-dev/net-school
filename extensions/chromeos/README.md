@@ -60,3 +60,9 @@ Oddiy build'da bu yo'l bundle'da yo'q.
 - Kalitni shu Chromebook'dagi boshqa profil almashtirsa (401), kengaytma o'z kaliti bilan qayta claim qiladi; kutish
   30 s dan ikki baravar, 10 daqiqagacha.
 - Popup "Yordam so'rash" — so'rovni service worker imzolab yuboradi (popup imzolamaydi).
+
+## Hujjatlar
+
+- Qaror, qoldiq risklar: [ADR 0026](../../docs/adr/0026-chromeos-extension.md).
+- Google Admin sozlash va qo'lda qabul (hamma qator `pending`): [runbook](../../docs/poc/results/chromeos-manual.md).
+- 2-bo'lak (rejada): faol tab miniaturasi, hub'dan web siyosati (DNR), o'qituvchi xabarlari.
