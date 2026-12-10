@@ -15,7 +15,7 @@ import { campusActions, campusHubs, softwarePackages, users } from '../../db/sch
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { requireConfirmation } from '../power/power.service.ts';
 import { scopeSummary } from '../power/power-scope.ts';
-import { packageFile, packageKind } from '../software/catalog.service.ts';
+import { packageFile, packageFormat, packageKind } from '../software/catalog.service.ts';
 import { STALE_MS } from './campus.service.ts';
 import type { AuthenticatedHub } from './campus-verifier.ts';
 
@@ -153,7 +153,7 @@ export class CampusActionsService {
             )
         : [];
       if (!pkg) throw new ApiError('validation_failed', 'Package is missing or retired');
-      const kind = packageKind(pkg.fileName);
+      const kind = packageKind(pkg.format);
       if ((rest.type === 'update') !== (kind === 'netschool')) {
         throw new ApiError('validation_failed', 'This package cannot be used for this action');
       }
@@ -226,7 +226,10 @@ export class CampusActionsService {
     const since = new Date(this.now() - PACKAGE_GRACE_MS);
     const [row] = /^[0-9a-f]{64}$/.test(sha256)
       ? await this.db
-          .select({ size: sql<number>`(${campusActions.payload}->'package'->>'size')::int` })
+          .select({
+            size: sql<number>`(${campusActions.payload}->'package'->>'size')::int`,
+            fileName: sql<string>`${campusActions.payload}->'package'->>'fileName'`,
+          })
           .from(campusActions)
           .where(
             and(
@@ -239,7 +242,10 @@ export class CampusActionsService {
           .limit(1)
       : [];
     if (!row || !this.config.software) throw new ApiError('scope_denied');
-    return { size: row.size, stream: createReadStream(packageFile(this.config.software.dir, sha256)) };
+    return {
+      size: row.size,
+      stream: createReadStream(packageFile(this.config.software.dir, sha256, packageFormat(row.fileName))),
+    };
   }
 
   // Yangidan eskiga.

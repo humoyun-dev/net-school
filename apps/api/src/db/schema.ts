@@ -1037,7 +1037,7 @@ export const appBlockSuspensionDevices = pgTable(
   ],
 );
 
-// P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.msi`; yozuv o'zgarmas, faqat olib tashlanadi.
+// P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.<kengaytma>` (msi/nsu — `.msi`); yozuv o'zgarmas, faqat olib tashlanadi.
 export const softwarePackages = pgTable(
   'software_packages',
   {
@@ -1050,6 +1050,8 @@ export const softwarePackages = pgTable(
     sha256: text('sha256').notNull(),
     // Paket mo'ljallangan OS (windows|linux|darwin); MSI doim windows.
     os: text('os').notNull().default('windows'),
+    // Paket formati: msi | nsu | deb | rpm | pkg.
+    format: text('format').notNull().default('msi'),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     retiredAt: timestamp('retired_at', { withTimezone: true }),

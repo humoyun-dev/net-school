@@ -1,0 +1,1 @@
+ALTER TABLE "software_packages" ADD COLUMN "format" text DEFAULT 'msi' NOT NULL;

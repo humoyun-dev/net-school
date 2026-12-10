@@ -74,6 +74,7 @@ export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<Pendi
     .select({
       id: softwareActions.id,
       type: softwareActions.type,
+      format: softwarePackages.format,
       sha256: softwarePackages.sha256,
       size: softwarePackages.size,
     })
@@ -282,13 +283,15 @@ export class RolloutService {
         );
     }
     // Ro'yxat har gal sozlamadan: undan olib tashlangan noshir navbatdagi amallarda ham o'tmaydi.
-    return { action: action && { ...action, publishers: this.config.software?.publishers ?? [] } };
+    // Noshir ro'yxati faqat Windows (Authenticode); deb/rpm/pkg uchun bo'sh.
+    const publishers = action && ['msi', 'nsu'].includes(action.format) ? (this.config.software?.publishers ?? []) : [];
+    return { action: action && { ...action, publishers } };
   }
 
   // Faqat shu qurilmada kutilayotgan amalning paketi.
   async download(device: AuthenticatedDevice, sha256: string) {
     const [row] = await this.db
-      .select({ size: softwarePackages.size })
+      .select({ size: softwarePackages.size, format: softwarePackages.format })
       .from(softwareActionTargets)
       .innerJoin(softwareActions, eq(softwareActions.id, softwareActionTargets.actionId))
       .innerJoin(softwarePackages, eq(softwarePackages.id, softwareActions.packageId))
@@ -301,7 +304,7 @@ export class RolloutService {
       )
       .limit(1);
     if (!row || !this.config.software) throw new ApiError('scope_denied');
-    return { size: row.size, stream: createReadStream(packageFile(this.config.software.dir, sha256)) };
+    return { size: row.size, stream: createReadStream(packageFile(this.config.software.dir, sha256, row.format)) };
   }
 
   // Kech kelgan natija (bekor qilingan, muddati o'tgan) ham yoziladi: amal bajarib bo'lingan. Yakunlangani o'zgarmaydi.
@@ -561,10 +564,10 @@ export class RolloutService {
       );
     }
     const pkg = await this.#package(organizationId, input.packageId);
-    if ((input.type === 'update') !== (packageKind(pkg.fileName) === 'netschool')) {
+    if ((input.type === 'update') !== (packageKind(pkg.format) === 'netschool')) {
       throw new ApiError('conflict', 'This package cannot be used for this action', 'package_kind');
     }
-    if (input.type !== 'update') this.#requirePublishers();
+    if (input.type !== 'update' && pkg.format === 'msi') this.#requirePublishers();
     return pkg;
   }
 

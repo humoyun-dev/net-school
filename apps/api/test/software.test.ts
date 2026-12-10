@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { API_CONFIG, type ApiConfig } from '../src/config/config.ts';
-import { auditEvents, devices } from '../src/db/schema.ts';
+import { auditEvents, devices, softwarePackages } from '../src/db/schema.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
+import { setCapabilities } from './support/caps.ts';
 import { type DeviceKey, helperRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { idem } from './support/lesson.ts';
 import { loginAs } from './support/login.ts';
@@ -18,6 +19,10 @@ const dir = mkdtempSync(join(tmpdir(), 'ns-packages-'));
 const MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 const PUBLISHER = 'a1'.repeat(20);
 const msi = () => Buffer.concat([MAGIC, randomBytes(2000)]);
+// deb — ar arxivi, rpm — lead magic, pkg — xar.
+const deb = () => Buffer.concat([Buffer.from('!<arch>\n'), randomBytes(2000)]);
+const rpm = () => Buffer.concat([Buffer.from([0xed, 0xab, 0xee, 0xdb]), randomBytes(2000)]);
+const pkg = () => Buffer.concat([Buffer.from('xar!'), randomBytes(2000)]);
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 let now = 1_800_000_000_000;
@@ -90,6 +95,113 @@ describe('package catalog', () => {
     const again = await upload(file);
     expect(again.status).toBe(409);
     expect(again.json.error.reason).toBe('package_exists');
+  });
+});
+
+describe('unix package formats', () => {
+  const software = () => app.get<ApiConfig>(API_CONFIG).software as NonNullable<ApiConfig['software']>;
+  afterEach(() => {
+    software().publishers = [PUBLISHER];
+  });
+  const deployBody = (packageId: string) => ({
+    type: 'install',
+    packageId,
+    scope: { kind: 'sites', siteIds: [siteId] },
+    batchSize: 1,
+    confirmDeviceCount: 1,
+  });
+  const up = (file: Buffer, fileName: string) => upload(file, boss, `name=Tool&version=1&fileName=${fileName}`);
+
+  test('catalog accepts deb and rpm as linux and pkg as darwin', async () => {
+    const [d, r, p, m] = [deb(), rpm(), pkg(), msi()];
+    expect((await up(d, 'tool.deb')).json).toMatchObject({ kind: 'deb', fileName: 'tool.deb' });
+    expect((await up(r, 'tool.RPM')).json).toMatchObject({ kind: 'rpm' });
+    expect((await up(p, 'tool.pkg')).json).toMatchObject({ kind: 'pkg' });
+    expect((await up(m, 'tool.msi')).json).toMatchObject({ kind: 'msi' });
+    const rows = await app.db.db.select().from(softwarePackages);
+    expect(Object.fromEntries(rows.map((x) => [x.format, x.os]))).toEqual({
+      deb: 'linux',
+      rpm: 'linux',
+      pkg: 'darwin',
+      msi: 'windows',
+    });
+    // Unix paketi o'z kengaytmasi bilan, Windows paketi avvalgidek `.msi` bilan saqlanadi.
+    expect(readdirSync(dir)).toEqual(expect.arrayContaining([`${sha(d)}.deb`, `${sha(r)}.rpm`, `${sha(p)}.pkg`]));
+    expect(readdirSync(dir)).toContain(`${sha(m)}.msi`);
+  });
+
+  test('catalog rejects unknown extensions and a header that does not match the extension', async () => {
+    const before = readdirSync(dir).length;
+    for (const [file, name] of [
+      [deb(), 'tool.exe'],
+      [deb(), 'tool.tar.gz'],
+      [rpm(), 'tool.deb'],
+      [deb(), 'tool.rpm'],
+      [pkg(), 'tool.deb'],
+      [deb(), 'tool.pkg'],
+      [msi(), 'tool.deb'],
+      [deb(), 'tool.msi'],
+    ] as const) {
+      expect((await up(file, name)).status, name).toBe(400);
+    }
+    expect(readdirSync(dir)).toHaveLength(before);
+  });
+
+  test('software action carries format; publishers are Windows-only and not required for Unix packages', async () => {
+    const a = await pc('a');
+    await setCapabilities(app.db.db, orgId, a.id, {}, 'linux');
+    software().publishers = [];
+    for (const [file, name, format] of [
+      [deb(), 'tool.deb', 'deb'],
+      [rpm(), 'tool.rpm', 'rpm'],
+    ] as const) {
+      const row = (await upload(file, boss, `name=Tool&version=1&fileName=${name}`)).json;
+      const res = await call('POST', '/software/actions', boss, deployBody(row.id), idem());
+      expect(res.status).toBe(202);
+      expect((await helper(a, 'GET', '/software-action')).json.action).toMatchObject({
+        type: 'install',
+        format,
+        sha256: sha(file),
+        publishers: [],
+      });
+      const downloaded = await helper(a, 'GET', `/packages/${sha(file)}`);
+      expect(downloaded.status).toBe(200);
+      await report(a, res.json.id);
+    }
+    // MSI: format `msi` va ro'yxat avvalgidek.
+    software().publishers = [PUBLISHER];
+    const w = await pc('w');
+    await deploy(msi(), 1, { scope: { kind: 'devices', deviceIds: [w.id] } });
+    expect((await helper(w, 'GET', '/software-action')).json.action).toMatchObject({
+      format: 'msi',
+      publishers: [PUBLISHER],
+    });
+  });
+
+  test('a deb is not rolled out to a windows or macOS device (os_mismatch)', async () => {
+    const d = (await upload(deb(), boss, 'name=Tool&version=1&fileName=tool.deb')).json;
+    const run = async (os: string) => {
+      const a = await pc(`pc-${os}`);
+      await setCapabilities(app.db.db, orgId, a.id, {}, os);
+      const res = await call(
+        'POST',
+        '/software/actions',
+        boss,
+        {
+          type: 'install',
+          packageId: d.id,
+          scope: { kind: 'devices', deviceIds: [a.id] },
+          batchSize: 1,
+          confirmDeviceCount: 1,
+        },
+        idem(),
+      );
+      expect(res.status).toBe(202);
+      return (await view(res.json.id)).targets[0];
+    };
+    expect(await run('windows')).toMatchObject({ status: 'failed', code: 'os_mismatch' });
+    expect(await run('macos')).toMatchObject({ status: 'failed', code: 'os_mismatch' });
+    expect(await run('linux')).toMatchObject({ status: 'pending' });
   });
 });
 
@@ -203,6 +315,7 @@ describe('staged rollout', () => {
     expect(await pendingFor(a)).toEqual({
       id,
       type: 'install',
+      format: 'msi',
       sha256: sha(file),
       size: file.length,
       publishers: [PUBLISHER],

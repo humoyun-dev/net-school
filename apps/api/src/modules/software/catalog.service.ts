@@ -18,18 +18,34 @@ import { softwarePackages } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { readBundle } from './bundle.ts';
 
-// MSI — OLE compound fayl; boshqa narsa katalogga kirmaydi (imzoni helper tekshiradi).
-const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+export type PackageFormat = 'msi' | 'nsu' | 'deb' | 'rpm' | 'pkg';
+
+// Sarlavha tekshiruvi (imzoni helper tekshiradi; bu yerda noto'g'ri fayl katalogga kirmaydi) va mo'ljallangan OS.
+// MSI — OLE compound fayl; deb — ar arxivi; rpm — lead magic; pkg — xar. `nsu` OS'i imzolangan manifestdan.
+const MAGIC: Record<Exclude<PackageFormat, 'nsu'>, { head: Buffer; os: string; label: string }> = {
+  msi: {
+    head: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+    os: 'windows',
+    label: 'Windows Installer',
+  },
+  deb: { head: Buffer.from('!<arch>\n'), os: 'linux', label: 'Debian' },
+  rpm: { head: Buffer.from([0xed, 0xab, 0xee, 0xdb]), os: 'linux', label: 'RPM' },
+  pkg: { head: Buffer.from('xar!'), os: 'darwin', label: 'macOS installer' },
+};
+const MAGIC_MAX = 8;
 
 type PackageRow = typeof softwarePackages.$inferSelect;
 
-// Tur fayl nomidan: yuklashda ikkala tur ham o'z formati bo'yicha tekshirilgan.
-export const packageKind = (fileName: string): SoftwarePackage['kind'] =>
-  fileName.toLowerCase().endsWith('.nsu') ? 'netschool' : 'msi';
+// Format fayl nomi kengaytmasidan (yuklash so'rovi kengaytmani regex bilan cheklaydi).
+export const packageFormat = (fileName: string): PackageFormat =>
+  (fileName.toLowerCase().match(/\.(msi|nsu|deb|rpm|pkg)$/)?.[1] as PackageFormat | undefined) ?? 'msi';
+
+export const packageKind = (format: string): SoftwarePackage['kind'] =>
+  format === 'nsu' ? 'netschool' : (format as SoftwarePackage['kind']);
 
 export const presentPackage = (p: PackageRow): SoftwarePackage => ({
   id: p.id,
-  kind: packageKind(p.fileName),
+  kind: packageKind(p.format),
   name: p.name,
   version: p.version,
   fileName: p.fileName,
@@ -38,7 +54,9 @@ export const presentPackage = (p: PackageRow): SoftwarePackage => ({
   createdAt: p.createdAt.toISOString(),
 });
 
-export const packageFile = (dir: string, sha256: string) => join(dir, `${sha256}.msi`);
+// shortcut: msi va nsu avvalgidek `.msi` bilan saqlanadi (mavjud fayllarni ko'chirmaslik uchun); Unix paketlari o'z kengaytmasi bilan.
+export const packageFile = (dir: string, sha256: string, format: string) =>
+  join(dir, `${sha256}.${format === 'deb' || format === 'rpm' || format === 'pkg' ? format : 'msi'}`);
 
 @Injectable()
 export class CatalogService {
@@ -76,10 +94,11 @@ export class CatalogService {
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `.upload-${randomUUID()}`);
     try {
-      const { size, sha256, head, tooLarge } = await receiveFile(body, temp, maxBytes, OLE_MAGIC.length);
+      const { size, sha256, head, tooLarge } = await receiveFile(body, temp, maxBytes, MAGIC_MAX);
       if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
-      const stored = { ...meta, os: 'windows' };
-      if (packageKind(meta.fileName) === 'netschool') {
+      const format = packageFormat(meta.fileName);
+      const stored = { ...meta, format, os: 'windows' };
+      if (format === 'nsu') {
         const key = this.#store().updateKey;
         const manifest = key ? await readBundle(temp, key) : null;
         if (!manifest) throw new ApiError('validation_failed', 'File is not an update signed with the release key');
@@ -87,8 +106,12 @@ export class CatalogService {
         stored.name = 'NetSchool';
         stored.version = manifest.version;
         stored.os = manifest.os;
-      } else if (!head.equals(OLE_MAGIC)) {
-        throw new ApiError('validation_failed', 'File is not a Windows Installer package');
+      } else {
+        const expected = MAGIC[format];
+        if (!head.subarray(0, expected.head.length).equals(expected.head)) {
+          throw new ApiError('validation_failed', `File is not a ${expected.label} package`);
+        }
+        stored.os = expected.os;
       }
       return await this.db.transaction(async (tx) => {
         // Takror (parallel yuklash ham) qisman unique indeks bilan rad etiladi.
@@ -111,7 +134,7 @@ export class CatalogService {
           ...(ctx.centralActor ? { centralActor: ctx.centralActor } : {}),
         });
         // Fayl yozuvdan keyin joyiga qo'yiladi: rename yiqilsa yozuv ham bekor bo'ladi.
-        await rename(temp, packageFile(dir, sha256));
+        await rename(temp, packageFile(dir, sha256, format));
         return presentPackage(row);
       });
     } catch (err) {

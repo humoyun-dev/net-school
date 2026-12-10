@@ -280,7 +280,7 @@ function Upload(props: { onDone: () => void }) {
       <Field label={t('software.file')}>
         <input
           type="file"
-          accept=".msi,.nsu"
+          accept=".msi,.deb,.rpm,.pkg,.nsu"
           className="text-[12px]"
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
         />

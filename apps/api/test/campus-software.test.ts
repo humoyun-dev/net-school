@@ -169,6 +169,7 @@ describe('campus software actions', () => {
         name: 'NetSchool',
         version: '2.0.0',
         fileName: 'netschool.nsu',
+        format: 'nsu',
         size: 10,
         sha256: 'ab'.repeat(32),
         createdBy: orgAdminId,

@@ -21,8 +21,10 @@ const (
 const downloadTimeout = 2 * time.Hour
 
 type SoftwareAction struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	// Format paket turi (msi|nsu|deb|rpm|pkg); eski hub yubormaydi.
+	Format string `json:"format"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
 	// Publishers o'rnatishga ruxsat berilgan noshir sertifikatlari (hub server sozlamasidan).
@@ -47,6 +49,12 @@ func ParseSoftwareAction(raw []byte) (*SoftwareAction, error) {
 	if !actionIDPattern.MatchString(a.ID) || (a.Type != "install" && a.Type != "uninstall" && a.Type != "update") ||
 		!shaPattern.MatchString(a.SHA256) || a.Size <= 0 {
 		return nil, errors.New("dastur amali yaroqsiz (id, type, sha256 yoki size)")
+	}
+	switch a.Format {
+	case "nsu", "deb", "rpm", "pkg":
+	default:
+		// Yo'q yoki noma'lum: MSI hisoblanadi (eski hub bilan moslik); o'rnatuvchi baribir rad etadi.
+		a.Format = "msi"
 	}
 	for _, p := range a.Publishers {
 		if !thumbPattern.MatchString(p) {
