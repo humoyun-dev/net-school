@@ -8,6 +8,7 @@ import { SoftwareController } from './software.controller.ts';
 @Module({
   controllers: [SoftwareController, DeviceSoftwareController],
   providers: [Access, CatalogService, RolloutService],
-  exports: [RolloutService],
+  // Kampus executor'i markaz paketini katalogga qo'shadi va tarqatadi.
+  exports: [CatalogService, RolloutService],
 })
 export class SoftwareModule {}

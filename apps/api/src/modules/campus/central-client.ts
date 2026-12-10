@@ -1,17 +1,52 @@
 import { type KeyObject, sign } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import { request } from 'node:https';
+import { Inject, Injectable } from '@nestjs/common';
+import { CLOCK, type Clock } from '../../common/clock.ts';
 import type { CampusConfig } from '../../config/config.ts';
 import { deviceSigningInput } from '../devices/device-keys.ts';
 
 export interface CentralSigner {
   hubId: string;
   key: KeyObject;
-  // Markaz har hub uchun qat'iy o'suvchi vaqtni talab qiladi (replay himoyasi).
+  // Markaz har hub uchun qat'iy o'suvchi vaqtni talab qiladi (replay himoyasi) — CentralClock beradi.
   timestamp: number;
 }
 
+// Markaz hub'ning barcha imzoli so'rovlari (sync va paket yuklash) uchun bitta o'suvchi hisoblagich tutadi va teng
+// yoki kichik vaqtni replay deb rad etadi. Shuning uchun so'rovlar navbat bilan: keyingisi oldingisi markazda
+// tekshirilgandan (javob sarlavhalari kelgandan) keyin imzolanadi, aks holda kichik vaqtli so'rov ikkinchi yetib 401
+// olardi. Vaqt navbat kelganda olinadi — kutish ±30 s oynani buzmaydi.
+@Injectable()
+export class CentralClock {
+  #last = 0;
+  #queue: Promise<unknown> = Promise.resolve();
+
+  constructor(@Inject(CLOCK) private readonly now: Clock) {}
+
+  signed<T>(send: (timestamp: number) => Promise<T>): Promise<T> {
+    const result = this.#queue.then(() => {
+      this.#last = Math.max(this.now(), this.#last + 1);
+      return send(this.#last);
+    });
+    this.#queue = result.catch(() => {});
+    return result;
+  }
+}
+
+// Imzo qurilma imzosi qoidasi bilan (method, path, vaqt, tana) hub kaliti ustida.
+function signatureHeaders(method: string, path: string, raw: Buffer, signer?: CentralSigner): Record<string, string> {
+  if (!signer) return {};
+  const ts = String(signer.timestamp);
+  return {
+    'x-ns-hub-id': signer.hubId,
+    'x-ns-timestamp': ts,
+    'x-ns-signature': sign(null, deviceSigningInput(method, path, ts, raw), signer.key).toString('base64url'),
+  };
+}
+
 // Kampus → markaz JSON POST. Ishonch faqat markaz CA'siga (pin): `ca` tizim CA'larini almashtiradi, TLS tekshiruvi
-// hech qachon o'chirilmaydi. Imzo qurilma imzosi qoidasi bilan (method, path, vaqt, tana) hub kaliti ustida.
+// hech qachon o'chirilmaydi.
 export function postCentral(
   campus: CampusConfig,
   path: string,
@@ -22,13 +57,8 @@ export function postCentral(
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     'content-length': String(raw.length),
+    ...signatureHeaders('POST', path, raw, signer),
   };
-  if (signer) {
-    const ts = String(signer.timestamp);
-    headers['x-ns-hub-id'] = signer.hubId;
-    headers['x-ns-timestamp'] = ts;
-    headers['x-ns-signature'] = sign(null, deviceSigningInput('POST', path, ts, raw), signer.key).toString('base64url');
-  }
   return new Promise((resolve, reject) => {
     const req = request(
       new URL(path, campus.centralUrl),
@@ -51,6 +81,22 @@ export function postCentral(
     req.on('timeout', () => req.destroy(new Error('central hub did not answer in 30 s')));
     req.on('error', reject);
     req.end(raw);
+  });
+}
+
+// Imzoli GET (bo'sh tana), xuddi shu CA pin bilan. Javob sarlavhalari kelganda qaytadi, tanani chaqiruvchi oqim
+// sifatida o'qiydi; 30 s jim qolgan ulanish uziladi (oqim xato bilan tugaydi).
+export function getCentral(campus: CampusConfig, path: string, signer: CentralSigner): Promise<IncomingMessage> {
+  const headers = signatureHeaders('GET', path, Buffer.alloc(0), signer);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      new URL(path, campus.centralUrl),
+      { method: 'GET', ca: campus.centralCa, headers, timeout: 30_000 },
+      resolve,
+    );
+    req.on('timeout', () => req.destroy(new Error('central hub did not answer in 30 s')));
+    req.on('error', reject);
+    req.end();
   });
 }
 

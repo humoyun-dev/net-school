@@ -12,7 +12,7 @@ import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { WORKERS_ENABLED } from '../workers/outbox.worker.ts';
 import { CampusExecutor } from './campus-executor.service.ts';
 import { type AuditItem, CampusLinkService } from './campus-link.service.ts';
-import { centralError, postCentral } from './central-client.ts';
+import { CentralClock, centralError, postCentral } from './central-client.ts';
 
 const INTERVAL_MS = 60_000;
 const SYNC_PATH = '/api/v1/campus/sync';
@@ -35,7 +35,6 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
   readonly #log = new Logger('CampusSyncWorker');
   #timer: NodeJS.Timeout | undefined;
   #running = false;
-  #lastTs = 0;
 
   constructor(
     @Inject(API_CONFIG) private readonly config: ApiConfig,
@@ -43,6 +42,7 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
     @Inject(WORKERS_ENABLED) private readonly enabled: boolean,
     @Inject(CampusLinkService) private readonly links: CampusLinkService,
     @Inject(CampusExecutor) private readonly executor: CampusExecutor,
+    @Inject(CentralClock) private readonly clock: CentralClock,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -80,10 +80,11 @@ export class CampusSyncWorker implements OnApplicationBootstrap, OnModuleDestroy
         json = body(snapshot, batch, results);
       }
       if (Buffer.byteLength(json) > MAX_BODY_BYTES) throw new Error('snapshot is larger than 8 MiB');
-      // Markaz bir hub'dan teng yoki kichik vaqtni replay deb rad etadi. Vaqt yuborish oldidan olinadi: snapshot
-      // yig'ish tick boshidagi `now`ni ±30 s oynadan chiqarib yubormasin.
-      this.#lastTs = Math.max(this.now(), this.#lastTs + 1);
-      const res = await postCentral(campus, SYNC_PATH, json, { hubId: link.hubId, key, timestamp: this.#lastTs });
+      // Vaqt yuborish oldidan olinadi (snapshot yig'ish tick boshidagi `now`ni ±30 s oynadan chiqarib yubormasin);
+      // paket yuklash bilan bitta hisoblagich va navbat.
+      const res = await this.clock.signed((timestamp) =>
+        postCentral(campus, SYNC_PATH, json, { hubId: link.hubId, key, timestamp }),
+      );
       const answer = campusSyncResultSchema.safeParse(res.json);
       if (res.status !== 200 || !answer.success) throw centralError(res);
       await this.links.synced(now, batch.at(-1)?.cursor ?? null, notes.length > 0 ? notes.join('; ') : null);
