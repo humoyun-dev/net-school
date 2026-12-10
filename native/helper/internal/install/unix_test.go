@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -415,6 +416,36 @@ func TestUninstallRemovesOwnBrowserPolicyAndHostManifests(t *testing.T) {
 				t.Errorf("%s: begona plist o'chirildi: %v", goos, err)
 			}
 		}
+	}
+}
+
+// Linux uninstall NetSchool'ning polkit taqiqi va dconf qulfini olib tashlaydi, dconf'ni qayta kompilyatsiya qiladi.
+func TestLinuxUninstallRemovesPolkitRuleAndDconfLock(t *testing.T) {
+	u, cmd, root := newUnix(t, "linux")
+	if err := u.Install(pkg(t, "linux"), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{"etc/polkit-1/rules.d/49-netschool.rules", "etc/dconf/db/local.d/locks/netschool"}
+	for _, f := range files {
+		full := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd.calls = nil
+	if err := u.Uninstall(&bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(root, f)); err == nil {
+			t.Errorf("%s qoldi", f)
+		}
+	}
+	if !slices.Contains(cmd.calls, "dconf update") {
+		t.Fatalf("dconf update chaqirilmadi: %v", cmd.calls)
 	}
 }
 

@@ -19,7 +19,9 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/lock"
 	"github.com/humoyun-dev/net-school/native/helper/internal/meshwatch"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/software"
+	"github.com/humoyun-dev/net-school/native/helper/internal/syscmd"
 	"github.com/humoyun-dev/net-school/native/helper/internal/version"
 )
 
@@ -32,6 +34,8 @@ type unixEnv struct {
 	ProcRoot     string
 	ConsoleOwner func() (uint32, error)
 	FSRoot       string
+	// Have buyruq tizim papkalarida bormi (syscmd); nil — hech narsa yo'q (polkit/dconf topilmaydi).
+	Have func(name string) bool
 	// Installer paket o'rnatuvchisi (P2d); nil — dastur agenti yo'q, `features` bo'sh.
 	Installer software.UnixInstaller
 	Clock     lock.Clock
@@ -52,6 +56,7 @@ func Run() error {
 	s := newUnixService(unixEnv{
 		GOOS: runtime.GOOS, Paths: p, Run: execRunner, ProcRoot: "/proc", ConsoleOwner: devConsoleOwner,
 		Clock:     newUnixClock(),
+		Have:      func(name string) bool { _, err := syscmd.Resolve(name); return err == nil },
 		Installer: software.NewUnixInstaller(logf),
 		LoadHub:   func() (Hub, error) { return LoadHub(p.DeviceJSON, p.HubCA, p.HelperKey) },
 		VerifyDir: unixDataDirVerifier(p.HelperData, logf),
@@ -95,10 +100,13 @@ func newUnixService(e unixEnv) *Service {
 	if e.Installer != nil {
 		agent = newUnixSoftwareAgent(e, hubClient.(SoftwareHub))
 	}
+	// Bitta worker: konsol foydalanuvchisini tekshirish Step'ni to'xtatmasin (Windows bilan bir xil).
+	worker := NewWorker()
 	return New(Deps{
+		Worker:    worker,
 		Hub:       hubClient,
 		Software:  agent,
-		Baseline:  newUnixBaseline(e, hubClient.(PolicyHub)),
+		Baseline:  newUnixBaseline(e, hubClient.(PolicyHub), system, worker),
 		Lock:      lock.New(e.Clock, GatedStore(gate, lock.NewFileStore(e.Paths.Lock))),
 		Policy:    noopPolicy{},
 		Guard:     noopGuard{},
@@ -139,12 +147,31 @@ func newUnixSoftwareAgent(e unixEnv, h SoftwareHub) *SoftwareAgent {
 }
 
 // newUnixBaseline bazaviy siyosat agenti: siyosatni hub'dan oladi va keshlaydi, brauzer siyosatini managed
-// JSON/plist fayllari bilan qo'llaydi (`applied` faqat fayl yozilib qaytib o'qilgach); `os.*` qoidalari hali
-// qo'llanmaydi: receipt'da `unsupported`. Chrome/Edge o'rnatilmagan bo'lsa ham fayllar yoziladi (o'rnatilganda
+// JSON/plist fayllari bilan qo'llaydi (`applied` faqat fayl yozilib qaytib o'qilgach). `os.*`: Linux'da engine
+// (standart foydalanuvchi, polkit, dconf), macOS'da `unsupported/mdm_required`. Chrome/Edge o'rnatilmagan bo'lsa ham fayllar yoziladi (o'rnatilganda
 // o'qiladi); Chrome siyosatni haqiqatan qo'llagani runbook'da tekshiriladi. Boshqarilmaydigan brauzer aniqlash
 // yo'q (Unmanaged nil): `browser.onlyManaged` `unsupported`.
-func newUnixBaseline(e unixEnv, h PolicyHub) *PolicyAgent {
+func newUnixBaseline(e unixEnv, h PolicyHub, system unixSystem, worker *Worker) *PolicyAgent {
 	p := e.Paths
+	osApply := unsupportedOS
+	var osPending func() bool
+	if e.GOOS == "linux" {
+		have := e.Have
+		if have == nil {
+			have = func(string) bool { return false }
+		}
+		d := osrules.Deps{
+			AppBlock:  osrules.NewPolkitBlock(e.FSRoot, have, e.Log),
+			Wallpaper: osrules.NewDconfWallpaper(e.FSRoot, e.Run, have, e.Log),
+			Log:       e.Log,
+		}
+		if p.OSState != "" {
+			d.LoadState = func() ([]byte, error) { return readOptional(p.OSState) }
+			d.SaveState = func(raw []byte) error { return writeReplace(p.OSState, raw) }
+		}
+		engine := osrules.NewEngine(d)
+		osApply, osPending = osPort(engine, system.Console, worker, e.Log), engine.Pending
+	}
 	return NewPolicyAgent(PolicyDeps{
 		Fetch: func(ctx context.Context) ([]byte, error) {
 			_, raw, err := h.BaselinePolicyRaw(ctx)
@@ -160,8 +187,9 @@ func newUnixBaseline(e unixEnv, h PolicyHub) *PolicyAgent {
 			}
 			return browser.ApplyUnix(e.FSRoot, files)
 		},
-		OS:  unsupportedOS,
-		Log: e.Log,
+		OS:        osApply,
+		OSPending: osPending,
+		Log:       e.Log,
 	})
 }
 

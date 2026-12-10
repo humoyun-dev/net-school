@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,12 +11,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/software"
 )
 
@@ -75,7 +78,7 @@ func newUnixWorld(t *testing.T, opts ...func(*unixEnv)) *unixWorld {
 		GOOS: "linux",
 		Paths: layout.Paths{
 			CompanionExe: testCompanionExe, Lock: filepath.Join(dir, "lock.json"), BaselineCache: filepath.Join(dir, "baseline.json"),
-			SoftwareJournal: filepath.Join(dir, "software-journal.json"), Packages: w.pkgs,
+			SoftwareJournal: filepath.Join(dir, "software-journal.json"), Packages: w.pkgs, OSState: filepath.Join(dir, "os-state.json"),
 		},
 		Run:       w.run.run,
 		ProcRoot:  proc,
@@ -151,8 +154,8 @@ func (w *unixWorld) lastReceipt() hub.Receipt {
 	return w.hub.receipts[len(w.hub.receipts)-1]
 }
 
-// Chrome/Edge o'rnatilmagan (katalog yo'q) Linux: fayl yoziladi va receipt `applied`; hech narsa o'rnatilmagan
-// OS qoidasi esa `applied` bo'lmaydi.
+// Chrome/Edge o'rnatilmagan (katalog yo'q) Linux: fayl yoziladi va receipt `applied`. Konsol foydalanuvchisi (alice)
+// sudo guruhida: `os.standardUser` `failed/user_is_admin`, `applied` emas.
 func TestUnixBrowserPolicyAppliedOnlyAfterFileIsWritten(t *testing.T) {
 	w := newUnixWorld(t)
 	w.hub.raw = rawPolicy(1, true, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
@@ -167,15 +170,108 @@ func TestUnixBrowserPolicyAppliedOnlyAfterFileIsWritten(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), "ExtensionInstallForcelist") {
 		t.Fatalf("siyosat fayli: %q %v", b, err)
 	}
-	for key, want := range map[string]string{"browser.onlyManaged": hub.RuleUnsupported, "os.standardUser": hub.RuleUnsupported} {
+	for key, want := range map[string]string{"browser.onlyManaged": hub.RuleUnsupported, "os.standardUser": hub.RuleFailed} {
 		if got := r.Rules[key]; got.State != want {
 			t.Fatalf("%s = %+v", key, got)
 		}
 	}
-	for key, got := range r.Rules {
-		if strings.HasPrefix(key, "os.") && got.State == hub.RuleApplied {
-			t.Fatalf("%s `applied` deb xabar qilindi", key)
+	if got := r.Rules["os.standardUser"]; got.Code != "user_is_admin" {
+		t.Fatalf("os.standardUser = %+v", got)
+	}
+}
+
+// osAll hamma `os.*` qoidasi yoqilgan siyosat.
+func osAll() []byte {
+	return bytes.ReplaceAll(rawPolicy(1, true, ""), []byte(`"blockAppInstall":false,"lockWallpaper":false`), []byte(`"blockAppInstall":true,"lockWallpaper":true`))
+}
+
+func haveTools(names ...string) func(string) bool {
+	return func(n string) bool { return slices.Contains(names, n) }
+}
+
+func TestUnixLinuxOSRulesAreEnforcedAndReportedTruthfully(t *testing.T) {
+	w := newUnixWorld(t, func(e *unixEnv) {
+		e.Have = haveTools("pkaction", "dconf")
+		writeFS(t, e.FSRoot, "usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.xml", "") // GNOME bor
+	})
+	w.hub.raw = osAll()
+	w.steps(6)
+	r := w.lastReceipt()
+	for key, want := range map[string]hub.RuleResult{
+		"os.standardUser":    {State: hub.RuleFailed, Code: "user_is_admin"}, // alice sudo'da
+		"os.blockAppInstall": {State: hub.RuleApplied},
+		"os.lockWallpaper":   {State: hub.RuleFailed, Code: "user_is_admin"}, // engine: admin konsol
+	} {
+		if r.Rules[key] != want {
+			t.Fatalf("%s = %+v, want %+v (hamma %+v)", key, r.Rules[key], want, r.Rules)
 		}
+	}
+	rule, err := os.ReadFile(filepath.Join(w.fs, "etc/polkit-1/rules.d/49-netschool.rules"))
+	if err != nil || string(rule) != osrules.PolkitRule {
+		t.Fatalf("polkit qoidasi: %q %v", rule, err)
+	}
+	// Drift: qoida fayli o'chirildi — qayta yoziladi va `repaired`.
+	if err := os.Remove(filepath.Join(w.fs, "etc/polkit-1/rules.d/49-netschool.rules")); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.t += PolicyDriftInterval
+	w.steps(6)
+	if _, err := os.Stat(filepath.Join(w.fs, "etc/polkit-1/rules.d/49-netschool.rules")); err != nil {
+		t.Fatalf("qoida qaytmadi: %v", err)
+	}
+	if rep := w.lastReceipt().Repaired; !slices.Contains(rep, "os.blockAppInstall") {
+		t.Fatalf("repaired = %v", rep)
+	}
+}
+
+func TestUnixLinuxWithoutPolkitOrDconfIsNeverApplied(t *testing.T) {
+	w := newUnixWorld(t) // Have nil: polkit ham, dconf ham yo'q
+	w.hub.raw = osAll()
+	w.steps(6)
+	r := w.lastReceipt()
+	if got := r.Rules["os.blockAppInstall"]; got.State != hub.RuleFailed || got.Code != "polkit_missing" {
+		t.Fatalf("os.blockAppInstall = %+v", got)
+	}
+	if got := r.Rules["os.lockWallpaper"]; got.State != hub.RuleUnsupported {
+		t.Fatalf("os.lockWallpaper = %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(w.fs, "etc/polkit-1/rules.d/49-netschool.rules")); err == nil {
+		t.Fatal("polkit yo'q: fayl yozilmasligi kerak")
+	}
+}
+
+// Taqiq yoqilgan paytda ham helper (root) markaziy o'rnatishni bajaradi: u polkit'dan o'tmaydi.
+func TestUnixCentralInstallWorksWhileAppBlockIsOn(t *testing.T) {
+	ins := &fakeUnixInstaller{run: software.Result{Outcome: software.Done}}
+	w := newUnixWorld(t, func(e *unixEnv) { e.Installer = ins; e.Have = haveTools("pkaction") })
+	defer w.svc.d.Software.Stop()
+	w.hub.raw = osAll()
+	w.steps(6)
+	if got := w.lastReceipt().Rules["os.blockAppInstall"]; got.State != hub.RuleApplied {
+		t.Fatalf("taqiq yoqilmadi: %+v", got)
+	}
+	w.hub.body = []byte("deb baytlari")
+	var id *string
+	w.hub.action, id = softwareAction("deb", w.hub.body)
+	w.hub.state.SoftwareAction = id
+	w.settleSoftware()
+	if len(ins.ran) != 1 || len(w.hub.results) != 1 || !strings.Contains(w.hub.results[0], "Outcome:done") {
+		t.Fatalf("ran=%q results=%q", ins.ran, w.hub.results)
+	}
+}
+
+func TestUnsupportedOSOnMacIsMDMRequired(t *testing.T) {
+	rules, repaired, verified, ready := unsupportedOS(hub.OSRules{StandardUser: true, BlockAppInstall: true, LockWallpaper: true}, Session{}, false, true, false)
+	if len(rules) != 3 || len(repaired) != 0 || !verified || !ready {
+		t.Fatalf("%+v %v %v %v", rules, repaired, verified, ready)
+	}
+	for key, got := range rules {
+		if got != (hub.RuleResult{State: hub.RuleUnsupported, Code: "mdm_required"}) {
+			t.Fatalf("%s = %+v", key, got)
+		}
+	}
+	if rules, _, _, _ := unsupportedOS(hub.OSRules{}, Session{}, false, true, false); len(rules) != 0 {
+		t.Fatalf("o'chiq qoida receipt'da bo'lmasligi kerak: %+v", rules)
 	}
 }
 

@@ -100,6 +100,7 @@ func ForOS(goos string) (Paths, error) {
 		Lock:             j(data, "lock.json"),
 		PolicyJournal:    j(data, "policy-journal.json"),
 		BaselineCache:    j(data, "baseline.json"),
+		OSState:          j(data, "os-state.json"),
 		BrowserDir:       j(dataRoot, "browser"),
 		SoftwareJournal:  j(data, "software-journal.json"),
 		Packages:         j(data, "packages"),

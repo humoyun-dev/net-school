@@ -56,15 +56,16 @@ const (
 	ruleLockWallpaper   = "os.lockWallpaper"
 )
 
-// unsupportedOS yoqilgan `os.*` qoidalari uchun `unsupported` (hech narsa qo'llanmaydi): receipt rost qoladi.
-// Natija PolicyDeps.OS shartnomasi bo'yicha: tayyor va tekshirilgan, istisno ta'sir qilmaydi.
+// unsupportedOS macOS'da yoqilgan `os.*` qoidalari uchun `unsupported/mdm_required` (hech narsa qo'llanmaydi:
+// cheklovlar MDM profili bilan beriladi, egasi/IT qarori): receipt rost qoladi. Natija PolicyDeps.OS shartnomasi
+// bo'yicha: tayyor va tekshirilgan, istisno ta'sir qilmaydi.
 func unsupportedOS(r hub.OSRules, _ Session, _, _, _ bool) (map[string]hub.RuleResult, []string, bool, bool) {
 	rules := map[string]hub.RuleResult{}
 	for key, on := range map[string]bool{
 		ruleStandardUser: r.StandardUser, ruleBlockAppInstall: r.BlockAppInstall, ruleLockWallpaper: r.LockWallpaper,
 	} {
 		if on {
-			rules[key] = hub.RuleResult{State: hub.RuleUnsupported, Code: "unsupported_os"}
+			rules[key] = hub.RuleResult{State: hub.RuleUnsupported, Code: "mdm_required"}
 		}
 	}
 	return rules, nil, true, true

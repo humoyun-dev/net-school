@@ -17,6 +17,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/syscmd"
 )
 
@@ -437,6 +438,11 @@ func (u *Unix) Uninstall(out io.Writer) error {
 		if _, err := browser.ApplyUnix(u.Root, files); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	// Linux: NetSchool'ning polkit taqiqi va dconf oboi qulfi ham olinadi (helper yo'q — ularni tiklovchi ham yo'q).
+	if u.OS == "linux" {
+		run := func(name string, args ...string) (string, error) { return "", u.Cmd.Run(name, args...) }
+		errs = append(errs, osrules.RemoveLinux(u.Root, run))
 	}
 	for _, d := range []string{p.HelperDir, p.CompanionDir, p.CompanionDir + ".new", p.CompanionDir + ".old", p.UpdateDir} {
 		if d == "" {
