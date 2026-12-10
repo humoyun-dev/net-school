@@ -189,7 +189,7 @@ describe('web policy', () => {
     await until(() => !dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http'), 'lease expiry');
   });
 
-  test('a rejected update clears the previous rules instead of leaving a stale allowlist', async () => {
+  test('a rejected lesson update drops the stale allowlist but keeps the school blocklist', async () => {
     const { hub, dnr, beats } = setup(
       devicePolicy({ blocked: ['bad.example'], lesson: { mode: 'allowlist', patterns: ['ok.example'] } }),
     );
@@ -197,7 +197,8 @@ describe('web policy', () => {
     await receipts(hub, 2);
     expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(true);
 
-    // Yangi dars versiyasi brauzer limitidan oshadi: yangilash rad etiladi, eski allowlist qolmasligi kerak.
+    // Yangi dars versiyasi brauzer limitidan oshadi: yangilash rad etiladi, eski allowlist qolmasligi kerak,
+    // maktab blok ro'yxati esa joyida turishi kerak (ADR 0015).
     const many = Array.from({ length: 200 }, (_, i) => `ok${i}.example`);
     dnr.dynamic.limit = 10;
     hub.policy = devicePolicy({
@@ -207,13 +208,45 @@ describe('web policy', () => {
     vi.advanceTimersByTime(10_000);
     await until(() => hub.policyReceipts.some((r) => r.layer === 'lesson' && r.version === 2), 'v2 lesson receipt');
 
-    expect(dnr.dynamic.rules).toEqual([]);
-    const last = must(hub.policyReceipts.filter((r) => r.layer === 'lesson').at(-1), 'lesson receipt');
-    expect(last.rules).toEqual({ 'web.lesson': { state: 'failed', code: 'dnr_rejected' } });
+    expect(dnr.dynamic.rules).toHaveLength(toDnrRules({ block: ['bad.example'], allowOnly: null }).length);
+    expect(dnr.dynamic.rules.some((r) => r.condition.urlFilter === '|http')).toBe(false);
+    const last = (layer: string) =>
+      must(hub.policyReceipts.filter((r) => r.layer === layer).at(-1), `${layer} receipt`);
+    expect(last('lesson').rules).toEqual({ 'web.lesson': { state: 'failed', code: 'dnr_rejected' } });
+    expect(last('baseline').rules).toEqual({ 'web.blocked': { state: 'applied' } });
     const attempts = beats();
+    const writes = dnr.dynamic.updates;
     vi.advanceTimersByTime(10_000);
     await until(() => beats() > attempts, 'next heartbeat');
+    await settle();
+    // Bir xil rad har heartbeat'da qayta urinilmaydi.
+    expect(dnr.dynamic.updates).toBe(writes);
+    expect(dnr.dynamic.rules).toHaveLength(toDnrRules({ block: ['bad.example'], allowOnly: null }).length);
+  });
+
+  test('when even the baseline is rejected the own rules are cleared and both layers report failed', async () => {
+    const many = Array.from({ length: 200 }, (_, i) => `site${i}.example`);
+    const { hub, dnr } = setup(
+      devicePolicy({ blocked: many, lesson: { mode: 'allowlist', patterns: ['ok.example'] } }),
+    );
+    dnr.dynamic.limit = 10;
+    await wake();
+    await receipts(hub, 2);
+
     expect(dnr.dynamic.rules).toEqual([]);
+    const failed = { state: 'failed', code: 'dnr_rejected' };
+    expect(
+      must(
+        hub.policyReceipts.find((r) => r.layer === 'baseline'),
+        'baseline receipt',
+      ).rules,
+    ).toEqual({ 'web.blocked': failed });
+    expect(
+      must(
+        hub.policyReceipts.find((r) => r.layer === 'lesson'),
+        'lesson receipt',
+      ).rules,
+    ).toEqual({ 'web.lesson': failed });
   });
 
   test('a lesson lease expires even when the loop is backing off after a 401', async () => {

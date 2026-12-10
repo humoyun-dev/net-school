@@ -156,10 +156,12 @@ describe('ChromeOS managed extension in Chromium against a real hub', () => {
     // Oldingi testning darsi tugatiladi: yangi dars bazaviy siyosat bilan boshlanadi.
     expect((await endLesson(app, teacher, firstLessonId)).status).toBe(200);
 
-    // Bazaviy web siyosati: IT admin saytni bloklaydi; kengaytma uni DNR bilan qo'llaydi.
+    // Bazaviy web siyosati: IT admin saytni bloklaydi; kengaytma uni DNR bilan qo'llaydi. 25 pattern = ikki regex
+    // guruhi (20 + 5): haqiqiy Chrome 20 patternli guruhni qabul qilishini ham tekshiradi (blocked-site — 2-guruhda).
+    const filler = Array.from({ length: 24 }, (_, i) => `a${String(i).padStart(2, '0')}.example`);
     const admin = await loginAs(app, 'admin1');
     const put = await app.request('PUT', '/api/v1/policies/baseline', {
-      body: { schemaVersion: 1, web: { blocked: ['blocked-site.example'] } },
+      body: { schemaVersion: 1, web: { blocked: [...filler, 'blocked-site.example'] } },
       cookie: admin,
       headers: { 'if-match': '0' },
     });
@@ -188,6 +190,36 @@ describe('ChromeOS managed extension in Chromium against a real hub', () => {
     await expect
       .poll(() => page.locator('h1').textContent(), SLOW)
       .toBe(text(await page.evaluate(() => chrome.i18n.getUILanguage())).blockedTitle);
+
+    // Birinchi guruhdagi sayt ham bloklanadi (guruh Chrome'da kompilyatsiya bo'lgan).
+    await page.goto('http://a00.example/').catch(() => {});
+    expect(page.url()).toBe(blockedUrl);
+
+    // Dars allowlist'i: ro'yxatdan tashqari sayt bloklanadi; blok (lock) ostida esa ruxsat etilgan sayt ham
+    // lock.html'ga tushadi — sessiya qoidasi dinamik allow qoidalaridan ustun (haqiqiy Chromium'da).
+    const lessonPolicy = await app.request('PUT', `/api/v1/lessons/${lessonId}/policy`, {
+      body: { schemaVersion: 1, web: { mode: 'allowlist', patterns: ['allowed-site.example'] } },
+      cookie: teacher,
+      headers: { 'if-match': '0' },
+    });
+    expect(lessonPolicy.status, JSON.stringify(lessonPolicy.json)).toBe(201);
+    await expect
+      .poll(async () => {
+        await page.goto('http://other-site.example/').catch(() => {});
+        return page.url();
+      }, SLOW)
+      .toBe(blockedUrl);
+    expect(
+      (await issueCommand(app, teacher, lessonId, { type: 'overlay.lock', payload: { message: TEACHER_TEXT } })).status,
+    ).toBe(202);
+    await expect
+      .poll(async () => {
+        await page.goto('http://allowed-site.example/').catch(() => {});
+        return page.url();
+      }, SLOW)
+      .toBe(lockUrl());
+    expect((await issueCommand(app, teacher, lessonId, { type: 'overlay.unlock', payload: {} })).status).toBe(202);
+    await expect.poll(() => lockPages().length, SLOW).toBe(0);
 
     // O'qituvchi xabari: buyruq receipt'i `succeeded` bo'ladi.
     const sent = await issueCommand(app, teacher, lessonId, {

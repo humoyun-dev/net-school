@@ -39,9 +39,8 @@ export async function syncPolicy(hub: Hub | null, hint: PolicyHint | undefined):
     }
     // Hub yo'q va tick to'xtagan bo'lsa ham lease aniq tugashida uyg'otadi (lock.ts LEASE_ALARM naqshi).
     if (cache.lesson) chrome.alarms.create(LEASE_ALARM, { when: cache.lesson.until });
-    const web = effectiveWeb(cache.baseline.document, cache.lesson?.document ?? null);
-    const result = await enforce(web);
-    if (hub) await sendReceipts(hub, cache, result);
+    const results = await enforce(cache);
+    if (hub) await sendReceipts(hub, cache, results);
   } catch {
     // Keyingi heartbeat qayta urinadi.
   }
@@ -102,42 +101,70 @@ async function clearOwn(): Promise<void> {
   if (own.length > 0) await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: own });
 }
 
-async function enforce(web: EffectiveWeb): Promise<Result> {
+// Regex guruhi RE2 chegarasidan oshishi mumkin: bo'lmasa har pattern alohida qoida (P2c sync.ts bilan bir xil).
+async function writeWeb(web: EffectiveWeb): Promise<number> {
+  try {
+    return await write(web, MAX_PATTERNS_PER_REGEX);
+  } catch (err) {
+    if (err instanceof NotApplied) throw err;
+    return await write(web, 1);
+  }
+}
+
+const failure = (err: unknown): Result => ({
+  state: 'failed',
+  code: err instanceof NotApplied ? 'not_applied' : 'dnr_rejected',
+});
+
+// Qatlam bo'yicha natija: `lesson` — to'liq (bazaviy + dars) yozuv natijasi, `baseline` — maktab blok ro'yxati.
+interface Results {
+  baseline: Result;
+  lesson: Result;
+}
+
+async function enforce(cache: Cache): Promise<Results> {
+  const web = effectiveWeb(cache.baseline.document, cache.lesson?.document ?? null);
   const key = JSON.stringify(web);
   const applied = await readState('policyApplied');
   if (applied?.key === key) {
-    // Yozilgan qoidalar joyida (SW qayta tug'ilgan, brauzer ham qoldirgan): qayta yozilmaydi. `failed` natija ham
-    // shu revision uchun qayta urinilmaydi (har 10 s bir xil rad).
+    // Yozilgan qoidalar joyida (SW qayta tug'ilgan, brauzer ham qoldirgan): qayta yozilmaydi; `failed` natija ham
+    // (hech narsa yozilmagan, count 0) shu revision uchun qayta urinilmaydi — har 10 s bir xil rad bo'lmasin.
     const present = (await chrome.declarativeNetRequest.getDynamicRules()).filter((r) => inRange(r.id)).length;
-    if (applied.result.state === 'failed' || present === applied.count) return applied.result;
+    if (present === applied.count) return { baseline: applied.baseline ?? applied.result, lesson: applied.result };
   }
-  let result: Result = { state: 'applied' };
+  let lesson: Result = { state: 'applied' };
+  let baseline: Result = lesson;
   let count = 0;
   try {
-    // Regex guruhi RE2 chegarasidan oshishi mumkin: bo'lmasa har pattern alohida qoida (P2c sync.ts bilan bir xil).
-    try {
-      count = await write(web, MAX_PATTERNS_PER_REGEX);
-    } catch (err) {
-      if (err instanceof NotApplied) throw err;
-      count = await write(web, 1);
-    }
+    count = await writeWeb(web);
   } catch (err) {
-    result = { state: 'failed', code: err instanceof NotApplied ? 'not_applied' : 'dnr_rejected' };
-    // Rad etilgan yangilash atomik: eski qoidalar qolgan bo'lardi (masalan oldingi dars allowlist'i). Yangi siyosat
-    // qo'llanmadi — o'z diapazonimiz tozalanadi (cheklovsiz, receipt `failed`): eskirgan allowlist darsdan uzoq turmaydi.
+    lesson = failure(err);
+    // Rad etilgan yangilash atomik: eski qoidalar (masalan oldingi dars allowlist'i) qolgan bo'lardi. Dars qatlami
+    // qo'llanmadi, lekin maktab blok ro'yxati (ADR 0015: o'qituvchi bazaviyni bekor qila olmaydi) saqlanadi:
+    // faqat bazaviy yoziladi. Bu ham rad etilsa — o'z diapazonimiz tozalanadi (cheklovsiz, receipt `failed`).
     count = 0;
-    await clearOwn().catch(() => undefined);
+    baseline = lesson;
+    const baseWeb = effectiveWeb(cache.baseline.document, null);
+    if (JSON.stringify(baseWeb) !== key) {
+      try {
+        count = await writeWeb(baseWeb);
+        baseline = { state: 'applied' };
+      } catch (baseErr) {
+        baseline = failure(baseErr);
+      }
+    }
+    if (baseline.state === 'failed') await clearOwn().catch(() => undefined);
   }
-  await writeState({ policyApplied: { key, count, result } });
-  return result;
+  await writeState({ policyApplied: { key, count, result: lesson, baseline } });
+  return { baseline, lesson };
 }
 
 // Companion receipt'i: web qoidalari faqat DNR read-back'dan keyin `applied`; brauzer/OS bandlari kengaytmada
 // bajarilmaydi (Google Admin boshqaradi) — halol `unsupported`.
-async function sendReceipts(hub: Hub, cache: Cache, web: Result): Promise<void> {
+async function sendReceipts(hub: Hub, cache: Cache, results: Results): Promise<void> {
   const base = cache.baseline;
   const baseRules: Extract<PolicyReceipt, { layer: 'baseline' }>['rules'] = {};
-  if (base.document.web.blocked.length > 0) baseRules['web.blocked'] = web;
+  if (base.document.web.blocked.length > 0) baseRules['web.blocked'] = results.baseline;
   for (const key of activeRules('baseline', base.document, 'helper')) {
     baseRules[key] = { state: 'unsupported', code: 'chromeos' };
   }
@@ -145,7 +172,7 @@ async function sendReceipts(hub: Hub, cache: Cache, web: Result): Promise<void> 
   const l = cache.lesson;
   if (!l) return;
   const rules: Extract<PolicyReceipt, { layer: 'lesson' }>['rules'] = {};
-  if (l.document.web.mode !== 'off') rules['web.lesson'] = web;
+  if (l.document.web.mode !== 'off') rules['web.lesson'] = results.lesson;
   await send(hub, 'lesson', { layer: 'lesson', lessonId: l.lessonId, version: l.version, hash: l.hash, rules });
 }
 

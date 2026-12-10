@@ -30,8 +30,14 @@ export interface State {
     lesson: (NonNullable<DevicePolicy['lesson']> & { until: number; leaseMs: number }) | null;
   };
   // DNR'ga yozilgan web qoidalari: `key` — effective web, `count` — yozilgan qoidalar soni. SW qayta tug'ilsa shu
-  // bo'yicha qayta yozilmaydi.
-  policyApplied: { key: string; count: number; result: { state: 'applied' | 'failed'; code?: string } };
+  // bo'yicha qayta yozilmaydi. `result` — to'liq yozuv (dars qatlami) natijasi; `baseline` — maktab blok ro'yxatining
+  // o'z natijasi (dars bilan birga rad etilganda faqat bazaviy yozilishi mumkin).
+  policyApplied: {
+    key: string;
+    count: number;
+    result: { state: 'applied' | 'failed'; code?: string };
+    baseline?: { state: 'applied' | 'failed'; code?: string };
+  };
   // Qatlam bo'yicha oxirgi yuborilgan receipt (`key` — mazmuni, `at` — vaqti): o'zgarmasa 60 s da bir yangilanadi.
   policySent: Partial<Record<'baseline' | 'lesson', { key: string; at: number }>>;
   // O'qituvchining oxirgi xabari (popup ko'rsatadi): bildirishnoma o'tib ketsa ham o'quvchi qayta o'qiy oladi.
