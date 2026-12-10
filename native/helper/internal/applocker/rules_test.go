@@ -163,8 +163,8 @@ func TestAllowedAppRules(t *testing.T) {
 	allowed := []hub.AllowedApp{
 		{Name: `Zoom "<&>"`, Publisher: `O=ZOOM, C=US "<&>"`, Product: `ZOOM <&>`},
 		{Name: "Telegram", Publisher: pub, Product: "TELEGRAM DESKTOP"},
-		{Name: "dup", Publisher: strings.ToLower(pub), Product: "Telegram Desktop"}, // registrsiz takror
-		{Name: "bad", Publisher: pub, Product: "*"},                                 // butun nashriyot: rad
+		{Name: "dup", Publisher: pub, Product: "Telegram Desktop"}, // registrsiz takror
+		{Name: "bad", Publisher: pub, Product: "*"},                // butun nashriyot: rad
 	}
 	got := Collections(appx, allowed)
 	base := Collections(appx, nil)

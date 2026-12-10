@@ -115,7 +115,7 @@ Taqiq yoqilgan, standart o'quvchi va admin hisobida. Telegram Desktop `%APPDATA%
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| H1 | Panel "OS cheklovlari"da Telegram'ni (nom, publisher, product) ruxsat ro'yxatiga qo'shib saqlash | `os.blockAppInstall` `applied` ga qaytadi (qisqa `failed/applocker_unavailable` mumkin); receipt'da `repaired` yo'q (ro'yxat o'zgarishi drift emas) | pending | pending |
+| H1 | Panel "OS cheklovlari"da Telegram'ni (nom, publisher, product) ruxsat ro'yxatiga qo'shib saqlash | `os.blockAppInstall` `applied` bo'lib qoladi; natija tekshirilguncha receipt kelmaydi, `failed/applocker_unavailable` ko'rinmaydi (A12 kabi o'lchang: saqlashdan `applied`gacha soniya); receipt'da `repaired` yo'q (ro'yxat o'zgarishi drift emas) | pending | pending |
 | H2 | Standart o'quvchi: `Telegram.exe` ni ishga tushirish | ishlaydi (Exe qoidasi imzo bo'yicha) | pending | pending |
 | H3 | Admin hisob: `Telegram.exe` | ishlaydi | pending | pending |
 | H4 | Ro'yxatda yo'q dastur (masalan boshqa `%APPDATA%` ga o'rnatiladigan dastur yoki `Downloads`dagi installer) | bloklanadi; jurnalda 8004 | pending | pending |

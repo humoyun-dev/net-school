@@ -83,6 +83,13 @@ describe('baseline policy', () => {
       { ...tg, publisher: 'CN=No Org' },
       { ...tg, publisher: 'O=Evil\nL=x' },
       { ...tg, name: '' },
+      { ...tg, name: '   ' },
+      { ...tg, name: 'Tele\ngram' },
+      { ...tg, product: ' * ' },
+      { ...tg, product: 'ZOOM*' },
+      { ...tg, product: '   ' },
+      { ...tg, publisher: 'O=*' },
+      { ...tg, publisher: 'O=ZOOM*, C=US' },
       { ...tg, extra: 1 },
     ]) {
       const res = await put(doc({ os: { blockAppInstall: false, allowedApps: [bad] } }), '0');
@@ -101,6 +108,15 @@ describe('baseline policy', () => {
     expect(site.status, JSON.stringify(site.json)).toBe(201);
     const got = await app.request('GET', path(siteId), { cookie: admin });
     expect(got.json.effective.os.allowedApps).toEqual([tg, zoom]);
+  });
+
+  test('allowed apps text is trimmed on save', async () => {
+    const padded = { name: ' Telegram ', publisher: ' O=TELEGRAM FZ-LLC, C=AE ', product: ' TELEGRAM DESKTOP ' };
+    const saved = await put(doc({ os: { allowedApps: [padded] } }), '0');
+    expect(saved.status).toBe(201);
+    expect(saved.json.document.os.allowedApps).toEqual([
+      { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' },
+    ]);
   });
 
   test('empty scope returns defaults and no current version', async () => {

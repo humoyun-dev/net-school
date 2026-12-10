@@ -11,8 +11,8 @@ import (
 // bajaradi. Engine'ni dars blokini ham yurituvchi Step goroutine'i chaqiradi; umumiy Worker ham emas — konsol
 // foydalanuvchisi tekshiruvi PowerShell ortida kutmasin. Apply, Suspend va Restore darhol qaytadi: so'nggi tugagan
 // ishning natijasi, ish esa fonda boshlanadi (ish paytida so'ralsa tugagach yana bir marta). Natija hali yo'q
-// (birinchi qo'llash, olib turish yoki qaytarishdan keyin) — `failed/applocker_unavailable`: AppLocker amalda ekani
-// qayta o'qib tekshirilmaguncha `applied` berilmaydi.
+// (birinchi qo'llash, ruxsat ro'yxati o'zgargandan, olib turish yoki qaytarishdan keyin) — `pending`: engine receipt
+// yubormay kutadi (soxta `failed` ham, soxta `applied` ham emas); haqiqiy xato `failed/applocker_unavailable`.
 type Async struct {
 	b *Block
 
@@ -47,7 +47,7 @@ func (a *Async) Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool) {
 	}
 	a.request(opApply)
 	if a.result == nil {
-		return failed(codeUnavailable), false
+		return hub.RuleResult{State: hub.RulePending}, false
 	}
 	changed := a.changed
 	a.changed = false

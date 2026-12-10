@@ -7,7 +7,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
+
+// pending Async'da natija hali yo'q: engine receipt yubormay kutadi.
+var pending = hub.RuleResult{State: hub.RulePending}
 
 // gatedSystem birinchi Build'da entered'ni yopadi va gate yopilguncha kutadi: ish "yo'lda" turadi.
 type gatedSystem struct {
@@ -55,12 +60,12 @@ func TestAsyncApplyReturnsWhileWorkInFlight(t *testing.T) {
 	g := gated(w)
 	a := newAsync(t, w, g)
 	// Birinchi qo'llash hali tekshirilmagan: applied emas.
-	if got, changed := a.Apply(nil); got != unavailable || changed {
+	if got, changed := a.Apply(nil); got != pending || changed {
 		t.Fatalf("%+v %v", got, changed)
 	}
 	<-g.entered
 	for range 3 {
-		if got, _ := a.Apply(nil); got != unavailable {
+		if got, _ := a.Apply(nil); got != pending {
 			t.Fatalf("ish yo'lda: %+v", got)
 		}
 	}
@@ -114,7 +119,7 @@ func TestAsyncSuspendRestoreDuringApplyDoNotRace(t *testing.T) {
 	if _, ok := w.sys.ours("EXE"); ok || !slices.Contains(w.sys.calls, "remove") {
 		t.Fatalf("Suspend bajarilmadi: %v", w.sys.calls)
 	}
-	if got, _ := a.Apply(nil); got != unavailable {
+	if got, _ := a.Apply(nil); got != pending {
 		t.Fatalf("olib turishdan keyin eski natija: %+v", got)
 	}
 	waitIdle(t, a)
@@ -166,12 +171,12 @@ func TestAsyncNoStaleAppliedAfterSuspend(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, a)
-	if got, _ := a.Apply(nil); got != unavailable {
+	if got, _ := a.Apply(nil); got != pending {
 		t.Fatalf("olib turishdan oldingi natija berildi: %+v", got)
 	}
 }
 
-// Ro'yxat o'zgargach eski `applied` ushlab turilmaydi: yangisi tekshirilguncha unavailable, keyin applied.
+// Ro'yxat o'zgargach eski `applied` ushlab turilmaydi: yangisi tekshirilguncha pending (receipt yo'q), keyin applied.
 func TestAsyncAllowListChangeInvalidatesResult(t *testing.T) {
 	w := newWorld(t)
 	a := newAsync(t, w, w.sys)
@@ -181,7 +186,7 @@ func TestAsyncAllowListChangeInvalidatesResult(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	waitIdle(t, a)
-	if got, changed := a.Apply(telegram); got != unavailable || changed {
+	if got, changed := a.Apply(telegram); got != pending || changed {
 		t.Fatalf("eski natija qoldi: %+v %v", got, changed)
 	}
 	waitIdle(t, a)
@@ -190,5 +195,30 @@ func TestAsyncAllowListChangeInvalidatesResult(t *testing.T) {
 	}
 	if exe, _ := w.sys.ours("EXE"); !strings.Contains(exe.Policy, "TELEGRAM") {
 		t.Fatalf("EXE: %s", exe.Policy)
+	}
+}
+
+// Ish yo'lda turganda ro'yxat o'zgarsa: eski ro'yxat uchun tugagan natija yangisiga berilmaydi, ish yangi ro'yxat bilan
+// qayta yuradi va oxirida yangi qoidalar yozilgan.
+func TestAsyncAllowListChangeWhileRunInFlight(t *testing.T) {
+	w := newWorld(t)
+	g := gated(w)
+	a := newAsync(t, w, g)
+	a.Apply(nil)
+	<-g.entered
+	if got, _ := a.Apply(telegram); got != pending {
+		t.Fatalf("ish yo'lda: %+v", got)
+	}
+	close(g.gate)
+	waitIdle(t, a)
+	if exe, ok := w.sys.ours("EXE"); !ok || !strings.Contains(exe.Policy, "TELEGRAM") {
+		t.Fatalf("yangi ro'yxat yozilmadi: %+v", exe)
+	}
+	if got, changed := a.Apply(telegram); got != applied || changed {
+		t.Fatalf("%+v %v", got, changed)
+	}
+	// Eski ro'yxatga qaytish ham yangi natija talab qiladi.
+	if got, _ := a.Apply(nil); got != pending {
+		t.Fatalf("eski natija qoldi: %+v", got)
 	}
 }

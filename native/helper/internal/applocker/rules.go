@@ -106,7 +106,7 @@ func allowedRules(collection string, allowed []hub.AllowedApp) string {
 	seen := map[key]bool{}
 	list := slices.DeleteFunc(slices.Clone(allowed), func(a hub.AllowedApp) bool {
 		k := key{strings.ToUpper(a.Publisher), strings.ToUpper(a.Product)}
-		dup := a.Publisher == "" || a.Product == "" || a.Product == "*" || seen[k]
+		dup := !hub.ValidAllowedApp(a) || seen[k]
 		seen[k] = true
 		return dup
 	})
@@ -118,15 +118,11 @@ func allowedRules(collection string, allowed []hub.AllowedApp) string {
 	for _, a := range list {
 		id := sha1.Sum([]byte("allow\x00" + collection + "\x00" + strings.ToUpper(a.Publisher) + "\x00" + strings.ToUpper(a.Product)))
 		id[6], id[8] = id[6]&0x0f|0x50, id[8]&0x3f|0x80
-		name := a.Name
-		if name == "" {
-			name = a.Product
-		}
 		fmt.Fprintf(&b, `<FilePublisherRule Id="%x-%x-%x-%x-%x" Name="NetSchool allow: %s" Description="" `+
 			`UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePublisherCondition PublisherName="%s" `+
 			`ProductName="%s" BinaryName="*"><BinaryVersionRange LowSection="*" HighSection="*" />`+
 			`</FilePublisherCondition></Conditions></FilePublisherRule>`,
-			id[0:4], id[4:6], id[6:8], id[8:10], id[10:16], attr(name), attr(a.Publisher), attr(a.Product))
+			id[0:4], id[4:6], id[6:8], id[8:10], id[10:16], attr(a.Name), attr(a.Publisher), attr(a.Product))
 	}
 	return b.String()
 }

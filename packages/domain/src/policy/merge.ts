@@ -63,7 +63,8 @@ const unionApps = (...lists: (readonly AllowedApp[] | undefined)[]): AllowedApp[
 
 const disabled = (...v: ('allowed' | 'disabled' | undefined)[]) => (v.includes('disabled') ? 'disabled' : 'allowed');
 
-// Qattiqrog'i yutadi: site tashkilot cheklovini bo'shata olmaydi (spec §10, dizayn §4.2).
+// Qattiqrog'i yutadi: site tashkilot cheklovini bo'shata olmaydi (spec §10, dizayn §4.2). Istisno: `os.allowedApps`
+// birlashadi, shuning uchun bino admini tashkilot admini veto qila olmaydigan dastur istisnosini qo'sha oladi (ADR 0022).
 export function mergeBaseline(org: BaselineDocument | null, site: BaselineDocument | null): EffectiveBaseline {
   const docs = [org, site].filter((d): d is BaselineDocument => d !== null);
   const any = (pick: (d: BaselineDocument) => boolean | undefined) => docs.some((d) => pick(d) === true);

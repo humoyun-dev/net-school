@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // P2c: bazaviy siyosat (helperPolicySchema) va receipt (policyReceiptSchema, faqat `baseline` qatlami).
@@ -37,6 +40,30 @@ type AllowedApp struct {
 
 // maxAllowedApps contracts MAX_ALLOWED_APPS bilan bir xil.
 const maxAllowedApps = 50
+
+// ValidAllowedApp contracts allowedAppSchema bilan bir xil qoidalar (hub kesgan matn): nom 1-80, publisher 3-400 va
+// "O=" bilan, product 1-200, boshqaruv belgilari yo'q, publisher va product'da "*" yo'q ("ZOOM*" ham butun nashriyotga
+// ruxsat bo'lardi). Uzunlik runa bilan sanaladi: contract (UTF-16) rad etmagan narsani rad etmaydi.
+func ValidAllowedApp(a AllowedApp) bool {
+	n := func(s string) int { return utf8.RuneCountInString(s) }
+	plain := func(s string) bool { return !strings.ContainsFunc(s, unicode.IsControl) }
+	return a.Name == strings.TrimSpace(a.Name) && n(a.Name) >= 1 && n(a.Name) <= 80 && plain(a.Name) &&
+		a.Publisher == strings.TrimSpace(a.Publisher) && n(a.Publisher) >= 3 && n(a.Publisher) <= 400 &&
+		strings.HasPrefix(a.Publisher, "O=") && plain(a.Publisher) && !strings.Contains(a.Publisher, "*") &&
+		a.Product == strings.TrimSpace(a.Product) && n(a.Product) >= 1 && n(a.Product) <= 200 &&
+		plain(a.Product) && !strings.Contains(a.Product, "*")
+}
+
+// validAllowedApps yaroqsiz yozuvlarni (va 50 dan ortig'ini) tashlaydi: bitta yomon yozuv butun siyosatni
+// olib tashlamasin. dropped — tashlanganlar soni.
+func validAllowedApps(in []AllowedApp) (out []AllowedApp, dropped int) {
+	for _, a := range in {
+		if len(out) < maxAllowedApps && ValidAllowedApp(a) {
+			out = append(out, a)
+		}
+	}
+	return out, len(in) - len(out)
+}
 
 // OSRules — `os` bo'limi (P2h: `osrules.Engine` qo'llaydi). AllowedApps faqat BlockAppInstall yoqilganda ta'sir qiladi.
 type OSRules struct {
@@ -71,6 +98,8 @@ type BaselinePolicy struct {
 	Extensions ExtensionIDs
 	// Suspension nil — istisno yo'q.
 	Suspension *Suspension
+	// DroppedApps yaroqsiz bo'lgani uchun tashlangan ruxsat etilgan dasturlar soni (chaqiruvchi bir marta logga yozadi).
+	DroppedApps int
 }
 
 // Rule natijalari.
@@ -78,6 +107,8 @@ const (
 	RuleApplied     = "applied"
 	RuleFailed      = "failed"
 	RuleUnsupported = "unsupported"
+	// RulePending ichki holat (receiptga chiqmaydi): qoida natijasi hali tekshirilmoqda. Hub'ga `failed` yuborilmaydi.
+	RulePending = "pending"
 )
 
 type RuleResult struct {
@@ -141,27 +172,20 @@ func ParseBaselinePolicy(raw []byte) (BaselinePolicy, error) {
 		}
 		*item.out = *item.in
 	}
-	// Istisno publisher+product'siz yoki product "*" bo'lsa butun nashriyotga ruxsat bo'lib qoladi: rad etiladi.
-	apps := b.Document.OS.AllowedApps
-	if len(apps) > maxAllowedApps {
-		return BaselinePolicy{}, errors.New("siyosat javobida ruxsat etilgan dasturlar juda ko'p")
-	}
-	for _, a := range apps {
-		if a.Publisher == "" || a.Product == "" || a.Product == "*" {
-			return BaselinePolicy{}, errors.New("siyosat javobida ruxsat etilgan dastur yaroqsiz")
-		}
-	}
+	apps, dropped := validAllowedApps(b.Document.OS.AllowedApps)
+	b.Document.OS.AllowedApps = apps
 	if s := w.Suspension; s != nil && (!actionIDPattern.MatchString(s.ID) ||
 		s.RemainingSeconds < 1 || s.RemainingSeconds > maxSuspensionSeconds) {
 		return BaselinePolicy{}, errors.New("siyosat javobida dastur taqiqi istisnosi yaroqsiz")
 	}
 	return BaselinePolicy{
-		Revision:   b.Revision,
-		Hash:       b.Hash,
-		Browser:    b.Document.Browser,
-		OS:         b.Document.OS,
-		Extensions: ids,
-		Suspension: w.Suspension,
+		Revision:    b.Revision,
+		Hash:        b.Hash,
+		Browser:     b.Document.Browser,
+		OS:          b.Document.OS,
+		Extensions:  ids,
+		Suspension:  w.Suspension,
+		DroppedApps: dropped,
 	}, nil
 }
 

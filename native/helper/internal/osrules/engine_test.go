@@ -252,6 +252,24 @@ func TestAllowedAppsReachAppBlock(t *testing.T) {
 	}
 }
 
+// AppBlock natijasi hali tekshirilmoqda (pending): receiptga hech narsa tushmaydi, drift ham hisoblanmaydi; keyingi
+// applied birinchi natija sifatida keladi (istisnodan keyingidek).
+func TestAppBlockPendingSendsNothing(t *testing.T) {
+	w := newWorld()
+	e := w.engine()
+	only := hub.OSRules{BlockAppInstall: true}
+	w.apps.result = hub.RuleResult{State: hub.RulePending}
+	rules, repaired := e.Apply(only, student, false)
+	if _, ok := rules["os.blockAppInstall"]; ok || repaired != nil || !e.Pending() {
+		t.Fatalf("pending: rules=%+v repaired=%v pending=%v", rules, repaired, e.Pending())
+	}
+	w.apps.result, w.apps.changed = applied, true
+	rules, _ = e.Apply(only, student, false)
+	if rules["os.blockAppInstall"] != applied || e.Pending() {
+		t.Fatalf("applied: rules=%+v pending=%v", rules, e.Pending())
+	}
+}
+
 func TestDetectFailed(t *testing.T) {
 	w := newWorld()
 	w.engine().Apply(all, student, false)

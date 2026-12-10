@@ -19,23 +19,17 @@ const patternListSchema = z
   .max(MAX_POLICY_PATTERNS)
   .transform((list) => [...new Set(list)]);
 
-// Dastur taqiqidan istisno (P2h): AppLocker publisher+product qoidasi. `product` "*" bo'lmaydi: butun nashriyotga ruxsat yo'q.
+// Dastur taqiqidan istisno (P2h): AppLocker publisher+product qoidasi. `*` hech qaerda yo'q: "ZOOM*" yoki "O=*" ham
+// butun nashriyotga (yoki hammaga) ruxsat bo'lib qoladi. Matn serverda kesiladi (bo'shliqlar AppLocker'da boshqa nom).
 export const MAX_ALLOWED_APPS = 50;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: boshqaruv belgilarini aynan rad etamiz
-const controlChars = /[\u0000-\u001f\u007f]/;
+const controlChars = /[\u0000-\u001f\u007f-\u009f]/;
+const plainText = (v: string) => !controlChars.test(v);
+const noWildcard = (v: string) => plainText(v) && !v.includes('*');
 export const allowedAppSchema = z.strictObject({
-  name: z.string().min(1).max(80),
-  publisher: z
-    .string()
-    .min(3)
-    .max(400)
-    .startsWith('O=')
-    .refine((v) => !controlChars.test(v), 'control characters'),
-  product: z
-    .string()
-    .min(1)
-    .max(200)
-    .refine((v) => v !== '*' && !controlChars.test(v), 'invalid product'),
+  name: z.string().trim().min(1).max(80).refine(plainText, 'control characters'),
+  publisher: z.string().trim().min(3).max(400).startsWith('O=').refine(noWildcard, 'wildcard or control characters'),
+  product: z.string().trim().min(1).max(200).refine(noWildcard, 'wildcard or control characters'),
 });
 
 const allowedDisabled = z.enum(['allowed', 'disabled']);
@@ -72,7 +66,8 @@ export const effectiveBaselineSchema = z.object({
     standardUser: z.boolean(),
     blockAppInstall: z.boolean(),
     lockWallpaper: z.boolean(),
-    allowedApps: z.array(allowedAppSchema),
+    // Eski hub (maydonsiz) javobi va eski kesh qatori ham o'qiladi: bo'sh ro'yxat.
+    allowedApps: z.array(allowedAppSchema).default([]),
   }),
 });
 

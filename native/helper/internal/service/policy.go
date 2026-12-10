@@ -62,10 +62,10 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 			gen, got = gen+1, nil
 			if !known {
 				rules, repaired := e.DetectFailed("", r, suspended)
-				return rules, repaired, false, true
+				return rules, repaired, false, !e.Pending()
 			}
 			rules, repaired := e.Apply(r, nil, suspended)
-			return rules, repaired, true, true
+			return rules, repaired, true, !e.Pending()
 		}
 		if got == nil || got.s != s {
 			my := gen + 1
@@ -83,13 +83,21 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 		}
 		res := *got
 		got = nil
+		// hold: dastur taqiqi natijasi hali tekshirilmoqda — konsol natijasini saqlab, keyingi Step'da qayta urinamiz.
+		hold := func(e *osrules.Engine, res *result) bool {
+			if !e.Pending() {
+				return true
+			}
+			got = res
+			return false
+		}
 		if res.err != nil {
 			log("konsol foydalanuvchisi aniqlanmadi: %v", res.err)
 			rules, repaired := e.DetectFailed(s.UserSID, r, suspended)
-			return rules, repaired, false, true
+			return rules, repaired, false, hold(e, &res)
 		}
 		rules, repaired := e.Apply(r, &res.u, suspended)
-		return rules, repaired, true, true
+		return rules, repaired, true, hold(e, &res)
 	}
 }
 
@@ -246,6 +254,9 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	}
 	if a.current == nil || a.current.Hash != p.Hash || a.current.Revision != p.Revision {
 		a.nextApply = now
+		if p.DroppedApps > 0 {
+			a.d.Log("ruxsat etilgan dasturlardan %d tasi yaroqsiz va tashlandi", p.DroppedApps)
+		}
 	}
 	a.current = &p
 }

@@ -563,3 +563,45 @@ func TestServicePassesSuspensionHint(t *testing.T) {
 		t.Fatalf("istisno bekor bo'lmadi: %v", w.suspended)
 	}
 }
+
+type resultApps struct {
+	result hub.RuleResult
+	calls  int
+}
+
+func (a *resultApps) Apply([]hub.AllowedApp) (hub.RuleResult, bool) {
+	a.calls++
+	return a.result, false
+}
+func (*resultApps) Suspend() error { return nil }
+func (*resultApps) Restore() error { return nil }
+
+// Dastur taqiqi natijasi hali tekshirilmoqda (birinchi qo'llash yoki ruxsat ro'yxati o'zgargani): receipt yuborilmaydi
+// (soxta failed ham, 60 s kutish ham yo'q), konsol tekshiruvi qayta boshlanmaydi, natija kelishi bilan receipt ketadi.
+func TestAppBlockPendingSendsNoReceiptAndRechecksSoon(t *testing.T) {
+	apps := &resultApps{result: hub.RuleResult{State: hub.RulePending}}
+	w := &policyWorld{raw: appBlockPolicy("", 0)}
+	a := w.agent()
+	worker := NewWorker()
+	consoleCalls := 0
+	a.d.OS = osPort(osrules.NewEngine(osrules.Deps{AppBlock: apps}), func(uint32) (hub.ConsoleUser, error) {
+		consoleCalls++
+		return hub.ConsoleUser{SID: sidA}, nil
+	}, worker, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	step := func(now time.Duration) {
+		a.Step(context.Background(), now, Session{ID: 1, UserSID: sidA}, true, true)
+		worker.settle()
+	}
+	step(0)
+	step(time.Second)
+	step(2 * time.Second)
+	if len(w.receipts) != 0 || apps.calls < 2 || consoleCalls != 1 {
+		t.Fatalf("pending: receipts=%v apply=%d console=%d", w.receipts, apps.calls, consoleCalls)
+	}
+	apps.result = hub.RuleResult{State: hub.RuleApplied}
+	step(3 * time.Second)
+	if len(w.receipts) != 1 || w.receipts[0].Rules["os.blockAppInstall"].State != hub.RuleApplied {
+		t.Fatalf("receipts = %+v", w.receipts)
+	}
+}

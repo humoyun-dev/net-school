@@ -65,6 +65,8 @@ type Engine struct {
 	loaded bool
 	st     state
 	saved  []byte
+	// pending oxirgi apply'da AppBlock natijasi hali tekshirilmoqda (hub.RulePending): receipt yuborilmaydi.
+	pending bool
 	// lifted istisno tugagandan beri AppBlock hali `applied` bermagan: bu orada qoidalarni qayta yozish drift emas.
 	lifted bool
 }
@@ -115,7 +117,12 @@ func userVerdict(u *hub.ConsoleUser) hub.RuleResult {
 
 func failed(code string) hub.RuleResult { return hub.RuleResult{State: hub.RuleFailed, Code: code} }
 
+// Pending oxirgi Apply/DetectFailed'da dastur taqiqi natijasi hali tekshirilmoqda: chaqiruvchi receipt yubormay,
+// tez orada qayta chaqiradi.
+func (e *Engine) Pending() bool { return e.pending }
+
 func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleResult, suspended bool) (map[string]hub.RuleResult, []string) {
+	e.pending = false
 	rules := map[string]hub.RuleResult{}
 	var repaired []string
 	if r.StandardUser {
@@ -138,6 +145,10 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 		}
 	default:
 		result, changed := e.d.AppBlock.Apply(r.AllowedApps)
+		if result.State == hub.RulePending {
+			e.pending = true
+			break
+		}
 		if result.State == hub.RuleApplied {
 			if changed && !e.lifted {
 				repaired = append(repaired, keyBlockAppInstall)
