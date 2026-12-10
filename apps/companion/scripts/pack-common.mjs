@@ -45,7 +45,7 @@ export function appPayloadEntries(appDistDir) {
 }
 
 // `node scripts/pack-<os>.mjs [--arch x64|arm64]`: production build, Electron zip (@electron/get SHASUMS256 bo'yicha
-// tekshiradi), so'ng `pack` chaqiriladi. Natijani chaqiruvchi chop etadi.
+// tekshiradi) va helper (build-helper.mjs) yig'iladi, so'ng `pack` chaqiriladi. Natijani chaqiruvchi chop etadi.
 export async function runPackCli({ platform, tmpPrefix, pack }) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const archArg = process.argv[process.argv.indexOf('--arch') + 1];
@@ -55,6 +55,15 @@ export async function runPackCli({ platform, tmpPrefix, pack }) {
     const env = { ...process.env, NETSCHOOL_COMPANION_OUT: build };
     delete env.NETSCHOOL_COMPANION_TEST_BUILD;
     execFileSync(process.execPath, [join(root, 'scripts/build.mjs')], { env, stdio: 'inherit' });
+    // Eskirgan helper paketga tushmasin: faqat shu OS/arch uchun yig'iladi (Windows'da release.mjs ham shunday qiladi).
+    execFileSync(process.execPath, [join(root, '..', '..', 'scripts', 'build-helper.mjs')], {
+      env: {
+        ...process.env,
+        NETSCHOOL_HELPER_OSES: platform,
+        NETSCHOOL_HELPER_ARCHES: arch === 'x64' ? 'amd64' : arch,
+      },
+      stdio: 'inherit',
+    });
     const { downloadArtifact } = await import('@electron/get');
     return await pack({
       arch,
