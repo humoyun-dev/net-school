@@ -10,7 +10,7 @@ Sana: — · Kompyuter va OS versiyasi: — · Arxitektura: — · Hub commit: �
 2. Hub ishlayapti, panelda xona bor. Chrome va Edge o'rnatilgan.
 3. `pnpm build:helper` → `netschool-helper-darwin-<arch>`; Companion `.app` daraxti (macOS paketi hali yo'q, qo'lda yig'ilgan). Boshqa Mac'dan ko'chirilsa quarantine/Gatekeeper holati yoziladi.
 4. Companion'ga Screen Recording ruxsati.
-5. **Enrollment:** Unix `enroll` helper'ni hali sozlamaydi (P2e). Shu sabab hub bilan bog'liq qatorlar (7+) enrollment tayyor bo'lguncha bajarilmaydi; ularni qo'lda `helper-key`/`set-hub` bilan sinash mumkin bo'lsa, usul shu yerga yoziladi.
+5. **Enrollment:** helper o'rnatilgandan **keyin** `sudo NETSCHOOL_ENROLL_TOKEN=nse_... node <repo>/apps/companion/dist/enroll.mjs --hub https://<hub> --ca <hub-ca.pem>` (helper'ni o'zi chaqiradi). Hub bilan bog'liq qatorlar (7+) shundan keyin bajariladi.
 6. Bir martalik Mac yoki to'liq zaxira: sinov o'rnatadi va o'chiradi.
 
 Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
@@ -25,7 +25,7 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 4 | `sudo kill -9 <helper pid>` (`launchctl print` dan pid) | ~1-2 s ichida launchd qayta ishga tushiradi (`KeepAlive`, `ThrottleInterval=1`) | pending |
 | 5 | Standart foydalanuvchi: `launchctl bootout system/uz.netschool.helper`, `kill <pid>`, `rm /Library/NetSchool/helper/netschool-helper` | Hammasi rad etiladi; daemon ishlashda qoladi. Admin guruhidagi talaba `sudo` bilan to'xtata oladi: standart foydalanuvchi bo'lishi shart (P2h MDM) | pending |
 | 6 | Fayl rejimlari: `stat -f '%Lp %Su' "/Library/Application Support/NetSchool/helper" ".../helper.key" ".../device.json" /Library/LaunchDaemons/uz.netschool.helper.plist` | Papka `700 root`, `helper.key` va `device.json` `600 root`, plist `644 root` | pending |
-| 7 | Helper o'rnatilgach panelda kompyuter (enrollment P2e'dan keyin; hozircha `pending` sababi: Unix `enroll` ulanmagan) | Kompyuter onlayn, Helper versiyasi ko'rinadi | pending |
+| 7 | Helper o'rnatilgach panelda kompyuter (install, so'ng sudo `enroll`; Unix paketi P2e'da) | Kompyuter onlayn, Helper versiyasi ko'rinadi | pending |
 | 8 | Xona plitkasi / capability: overlay | `classroom.overlay` `soft`, sabab `hard_lock_unsupported`; `classroom.sas_block` ko'rinmaydi; hech joyda `hard` yo'q | pending |
 | 9 | Dars boshlab "bloklash" | Companion yumshoq blok ko'rsatadi; panel "kuchli" demaydi | pending |
 | 10 | Inventar: adminlar | `admin` guruhi a'zolari `uid:<n>` bilan; oddiy o'quvchi yo'q; `root` ro'yxatda o'chiq (builtin) deb yozilgan, haqiqiy holati tekshirilmaydi (ma'lum cheklov) | pending |
@@ -40,11 +40,12 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 19 | Inkognito/InPrivate va DevTools | Baseline qiymatiga mos (yopiq yoki ruxsat; qiymat yoziladi); mehmon va yangi profil qo'shish o'chiq | pending |
 | 20 | MDM bilan boshqariladigan Mac: Chrome plist'i MDM'dan keladi, baseline `browser.*` yoqiladi | Helper MDM plist'ini ezmaydi va o'chirmaydi; receipt `failed`; `chrome://policy`da MDM siyosati o'zgarmagan | pending |
 | 21 | Native messaging: kengaytma Companion'ga ulanadi (`~/Library/Application Support/NetSchool/web.sock` papka `700`) | Kengaytma Companion siyosatini oladi; begona egali papka rad etiladi | pending |
-| 22 | Windows `.nsu` paketini Mac'ga yangilash amali sifatida yuborish | Hub nishonni `failed/os_mismatch` bilan yaratadi; qo'lda berilsa helper `wrong_os` bilan rad etadi | pending |
+| 22 | Windows `.nsu` paketini Mac'ga yangilash amali sifatida yuborish | Hub nishonni `failed/os_mismatch` bilan yaratadi; Unix'da `.nsu`ni yetkazadigan yo'l yo'q (`wrong_os` faqat unit testda tekshirilgan orqa himoya) | pending |
 | 23 | Qayta yuklash | Daemon o'zi ko'tariladi (`RunAtLoad`), holat va siyosat saqlanadi; kirishdan keyin Companion ishga tushadi | pending |
 | 24 | Gatekeeper/quarantine: boshqa Mac'dan ko'chirilgan helper va Companion'ni ishga tushirish | Imzosiz binary uchun nima kerakligi yoziladi (`xattr -d com.apple.quarantine`; imzo/notarizatsiya P2e) | pending |
-| 25 | `sudo netschool-helper uninstall` | `bootout`, plist'lar, `/Library/NetSchool/{helper,companion}` olib tashlanadi; `/Library/Application Support/NetSchool/companion` va begona fayllar qoladi | pending |
+| 25 | `sudo netschool-helper uninstall` | `bootout`, plist'lar, `/Library/NetSchool/{helper,companion}` olib tashlanadi; `/Library/Application Support/NetSchool/companion`, begona fayllar va MDM plist'i qoladi; NetSchool brauzer plist'lari va native host manifestlari o'chadi (`chrome://policy`da endi NetSchool yo'q) | pending |
 | 26 | Uninstall, `bootout` ishlamasa | Xato bilan tugaydi, fayllar va holat saqlanadi | pending |
+| 27 | Standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$(id -u)/uz.netschool.companion` | Companion to'xtaydi va keyingi kirishgacha qaytmaydi; helper `restarting`ni ko'rsatadi; baseline helper tomonidan qo'llanishda qoladi. Natija yoziladi (qabul qilinadigan bo'shliq yoki P2e'da yopiladi) | pending |
 
 ## Natijalar
 

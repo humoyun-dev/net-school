@@ -267,6 +267,7 @@ describe('enroll', () => {
         NETSCHOOL_COMPANION_DIR: tempDir(),
       },
       { out: () => {}, err: () => {} },
+      { helper: () => null },
     );
     expect(cli).toBe(2);
     // Token sarflanmagan.
@@ -341,7 +342,12 @@ describe('enroll CLI', () => {
   const run = async (argv: string[], env: NodeJS.ProcessEnv) => {
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runEnrollCli(argv, env, { out: (s) => out.push(s), err: (s) => err.push(s) });
+    const code = await runEnrollCli(
+      argv,
+      env,
+      { out: (s) => out.push(s), err: (s) => err.push(s) },
+      { helper: () => null },
+    );
     return { code, text: [...out, ...err].join('\n') };
   };
 
@@ -421,6 +427,25 @@ describe('enroll CLI', () => {
     expect(late.code).toBe(3);
     expect(late.text).toMatch(/enrolled, but the helper/);
     expect(late.text).not.toContain(second);
+  });
+
+  // macOS/Linux: o'rnatilmagan helper bilan enroll claim'dan oldin to'xtaydi, token sarflanmaydi.
+  test.skipIf(
+    !['linux', 'darwin'].includes(process.platform) ||
+      existsSync('/opt/netschool/helper/netschool-helper') ||
+      existsSync('/Library/NetSchool/helper/netschool-helper'),
+  )('an uninstalled Unix helper fails with exit 2 before the token is spent', async () => {
+    const token = await newToken();
+    const err: string[] = [];
+    const code = await runEnrollCli(
+      ['--hub', app.origin, '--ca', caFile, '--token', token],
+      { NETSCHOOL_COMPANION_DIR: tempDir() },
+      { out: () => {}, err: (s) => err.push(s) },
+    );
+    expect(code).toBe(2);
+    expect(err.join('\n')).toMatch(/not installed/);
+    // Token sarflanmagan.
+    await enroll(input(token, tempDir()));
   });
 
   test('exit codes: usage 2, hub or TLS failure 3, rejection 4', async () => {

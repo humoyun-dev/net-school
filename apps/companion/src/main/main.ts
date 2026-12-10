@@ -194,6 +194,9 @@ async function main(): Promise<void> {
     const sessionId = process.platform === 'win32' ? currentSessionId() : null;
     const webPath =
       process.platform === 'win32' ? (sessionId === null ? null : webPipeName(sessionId)) : webSocketPath();
+    if (webPath === null && process.platform !== 'win32') {
+      console.error('web pipe: skipped (no XDG_RUNTIME_DIR), the browser extension will not connect');
+    }
     const webPipe =
       webPath === null
         ? null

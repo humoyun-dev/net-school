@@ -1,6 +1,6 @@
 # Linux kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
 
-Holat: **kod bor, haqiqiy Linux kompyuterda sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [runbook](../poc/results/linux-helper-manual.md): hamma qator `pending`). Imzolangan paket (deb/rpm) yo'q. **Unix uchun Companion paketi va enrollment hali tayyor emas (P2e)**: Companion `enroll` helper'ni faqat Windows'da sozlaydi, shuning uchun bugun helper daemon sifatida o'rnatiladi, lekin hub'ga ulana olmaydi (`device.json` va `helper.key` yo'q). Bu hujjat bugun mumkin bo'lgan qismni yozadi.
+Holat: **kod bor, haqiqiy Linux kompyuterda sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [runbook](../poc/results/linux-helper-manual.md): hamma qator `pending`). Imzolangan paket (deb/rpm) yo'q. **Unix uchun Companion paketi hali tayyor emas (P2e)**: tartib `install` → `enroll` (sudo bilan, repo'dan yig'ilgan `enroll.mjs`). Bu hujjat bugun mumkin bo'lgan qismni yozadi.
 
 ## 0. Kompyuterni tayyorlash
 
@@ -22,7 +22,13 @@ sudo ./netschool-helper-linux-amd64 install --companion-dir /path/to/companion-d
 
 `install` binary'ni `/opt/netschool/helper/netschool-helper`ga, Companion daraxtini `/opt/netschool/companion`ga nusxalaydi, systemd unit'ini va Companion avtostartini yozadi, `systemctl enable --now netschool-helper` qiladi. Root bo'lmasa chiqish kodi 5. Qayta o'rnatish xavfsiz: daemon `restart` qilinadi, holat saqlanadi.
 
-Enrollment (hub'ga ulash): Windows'dagi kabi `enroll` Companion paketi bilan keladi. **Unix'da u hali `helper-key` va `set-hub`ni chaqirmaydi**, shuning uchun hozir kompyuter hub'ga ulanmaydi va panelda ko'rinmaydi. `sudo netschool-helper helper-key --token-stdin` va `set-hub --origin <url> --device-id <id> [--ca-stdin]` buyruqlari bor (Windows bilan bir xil shartnoma), lekin hub'dan claim qiladigan qismi Unix'da yozilmagan. Yakuniy tartib P2e'dan keyin shu yerga yoziladi.
+Enrollment (hub'ga ulash): `install`dan **keyin**, administrator sifatida (`sudo`) Companion `enroll`ni ishga tushiring. U o'rnatilgan helper'ni (`/opt/netschool/helper/netschool-helper`) chaqiradi: `helper-key` (claim'dan oldin), hub'dan claim, so'ng `set-hub`. Helper o'rnatilmagan bo'lsa `enroll` token sarflamay chiqish kodi 2 bilan to'xtaydi.
+
+```bash
+sudo NETSCHOOL_ENROLL_TOKEN=nse_... node <companion>/dist/enroll.mjs --hub https://<hub> --ca <hub-ca.pem>
+```
+
+Bu qadam hozircha repo'dan yig'ilgan `apps/companion/dist/enroll.mjs` bilan bajariladi (`pnpm --filter @netschool/companion build`); Unix uchun tayyor Companion paketi P2e'da. Qayta ro'yxatdan o'tkazish: `--force`. Ishlayotgan daemon hub mijozini eslab qoladi: qayta enroll'dan keyin `systemctl restart netschool-helper` .
 
 ## 3. Fayllar qayerda
 
@@ -55,6 +61,8 @@ MeshAgent `meshagent.service` nomli unit bo'lsa kuzatiladi: to'xtasa helper uni 
 ```bash
 sudo /opt/netschool/helper/netschool-helper uninstall
 ```
+
+Brauzer siyosati fayllari (`/etc/opt/{chrome,edge}/policies/managed/netschool.json`) va native host manifestlari ham olib tashlanadi.
 
 Daemon to'xtatiladi, unit, avtostart, helper va Companion papkalari olib tashlanadi. Daemon to'xtamasa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/var/lib/netschool/companion`) o'chirilmaydi, xabar chiqadi. MeshAgent alohida olib tashlanadi, keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 

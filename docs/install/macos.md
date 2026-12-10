@@ -1,6 +1,6 @@
 # Mac kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
 
-Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [runbook](../poc/results/macos-helper-manual.md): hamma qator `pending`). Imzolangan va notarizatsiya qilingan paket (`.pkg`/`.app`) yo'q. **Unix uchun Companion paketi va enrollment hali tayyor emas (P2e)**: Companion `enroll` helper'ni faqat Windows'da sozlaydi, shuning uchun bugun helper daemon sifatida o'rnatiladi, lekin hub'ga ulana olmaydi (`device.json` va `helper.key` yo'q). Bu hujjat bugun mumkin bo'lgan qismni yozadi.
+Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [runbook](../poc/results/macos-helper-manual.md): hamma qator `pending`). Imzolangan va notarizatsiya qilingan paket (`.pkg`/`.app`) yo'q. **Unix uchun Companion paketi hali tayyor emas (P2e)**: tartib `install` → `enroll` (sudo bilan, repo'dan yig'ilgan `enroll.mjs`). Bu hujjat bugun mumkin bo'lgan qismni yozadi.
 
 ## 0. Kompyuterni tayyorlash
 
@@ -22,7 +22,13 @@ sudo ./netschool-helper-darwin-arm64 install --companion-dir /path/to/companion-
 
 `install` binary'ni `/Library/NetSchool/helper/netschool-helper`ga, Companion daraxtini (`.app`, symlink'lar saqlanadi) `/Library/NetSchool/companion`ga nusxalaydi, `/Library/LaunchDaemons/uz.netschool.helper.plist` va `/Library/LaunchAgents/uz.netschool.companion.plist`ni yozadi, daemon'ni `launchctl bootstrap system` bilan yuklaydi. Root bo'lmasa chiqish kodi 5. Companion agenti keyingi grafik kirishda ishga tushadi.
 
-Enrollment (hub'ga ulash): Windows'dagi kabi `enroll` Companion paketi bilan keladi. **Unix'da u hali `helper-key` va `set-hub`ni chaqirmaydi**, shuning uchun hozir kompyuter hub'ga ulanmaydi va panelda ko'rinmaydi. `sudo netschool-helper helper-key --token-stdin` va `set-hub --origin <url> --device-id <id> [--ca-stdin]` buyruqlari bor (Windows bilan bir xil shartnoma), lekin hub'dan claim qiladigan qismi Unix'da yozilmagan. Yakuniy tartib P2e'dan keyin shu yerga yoziladi.
+Enrollment (hub'ga ulash): `install`dan **keyin**, administrator sifatida (`sudo`) Companion `enroll`ni ishga tushiring. U o'rnatilgan helper'ni (`/Library/NetSchool/helper/netschool-helper`) chaqiradi: `helper-key` (claim'dan oldin), hub'dan claim, so'ng `set-hub`. Helper o'rnatilmagan bo'lsa `enroll` token sarflamay chiqish kodi 2 bilan to'xtaydi.
+
+```bash
+sudo NETSCHOOL_ENROLL_TOKEN=nse_... node <companion>/dist/enroll.mjs --hub https://<hub> --ca <hub-ca.pem>
+```
+
+Bu qadam hozircha repo'dan yig'ilgan `apps/companion/dist/enroll.mjs` bilan bajariladi (`pnpm --filter @netschool/companion build`); Unix uchun tayyor Companion paketi P2e'da. Qayta ro'yxatdan o'tkazish: `--force`. Ishlayotgan daemon hub mijozini eslab qoladi: qayta enroll'dan keyin `sudo launchctl kickstart -k system/uz.netschool.helper`.
 
 ## 3. Fayllar qayerda
 
@@ -55,8 +61,8 @@ MeshAgent `system/meshagent` label bilan yuklangan bo'lsa kuzatiladi: to'xtasa h
 sudo /Library/NetSchool/helper/netschool-helper uninstall
 ```
 
-Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari olib tashlanadi. Daemon yuklanib qolsa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/Library/Application Support/NetSchool/companion`) o'chirilmaydi, xabar chiqadi. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
+Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari, shuningdek NetSchool yozgan brauzer siyosati (`/Library/Managed Preferences/com.google.Chrome.plist`, `com.microsoft.Edge.plist`; faqat NetSchool belgisi bor bo'lsa, MDM plist'i tegilmaydi) va native host manifestlari olib tashlanadi. Daemon yuklanib qolsa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/Library/Application Support/NetSchool/companion`) o'chirilmaydi, xabar chiqadi. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
 ## 6. Hozircha yo'q
 
-Qattiq blok, dastur o'rnatish (`.pkg`, P2g; MDM bilan), `os.*` cheklovlari (P2h: MDM profili kerak), helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi (launchd `KeepAlive` o'zi qaytaradi).
+Qattiq blok, dastur o'rnatish (`.pkg`, P2g; MDM bilan), `os.*` cheklovlari (P2h: MDM profili kerak), helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).
