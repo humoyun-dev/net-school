@@ -104,6 +104,13 @@ describe('enrollment', () => {
     expect(fx.requests).toHaveLength(1);
     expect(fx.local.enrollError).toBe('unauthenticated');
 
+    // `conflict`ning aniq sababi kod sifatida saqlanadi; hisobdan chiqarilgan qurilma va token chegarasi o'tkinchi emas.
+    for (const reason of ['device_retired', 'token_device_limit']) {
+      fx = install({ managed: CONFIG, hub: () => json(409, { error: { code: 'conflict', reason } }) });
+      expect(await ensureEnrolled(REPORT, noSleep)).toEqual({ error: reason });
+      expect(fx.requests).toHaveLength(1);
+    }
+
     fx = install({ managed: CONFIG });
     expect(await ensureEnrolled(REPORT, noSleep)).toEqual({ error: 'network' });
   });

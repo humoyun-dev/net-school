@@ -16,7 +16,7 @@ Kengaytma sozlamani faqat `chrome.storage.managed`dan o'qiydi (sxema: `managed_s
 o'zgartira olmaydi, boshqa manbaga qaytilmaydi. Google Admin → Apps & extensions → kengaytma → Policy for extensions:
 
 ```json
-{ "hubOrigin": { "Value": "https://hub.maktab.uz" }, "enrollmentToken": { "Value": "nsc_..." } }
+{ "hubOrigin": { "Value": "https://hub.maktab.uz" }, "enrollmentToken": { "Value": "nsk_..." } }
 ```
 
 - `hubOrigin` — faqat `https://host[:port]` (yo'lsiz). Hub sertifikati Chrome ishonch omboridan tekshiriladi;
@@ -31,7 +31,10 @@ o'zgartira olmaydi, boshqa manbaga qaytilmaydi. Google Admin → Apps & extensio
 - Hostname: admin hostname siyosati, bo'lmasa asset id, seriya raqami, bo'lmasa `chromebook`.
 - So'rov imzosi ADR 0005 (`x-ns-device-id`, `x-ns-timestamp`, `x-ns-signature`); timestamp `chrome.storage.local`da
   saqlanadi va service worker qayta tug'ilsa ham qat'iy o'sadi.
-- Claim 409/429 da qisqa kutish bilan qayta urinadi; qolganini 30 s alarm davom ettiradi.
+- Claim o'tkinchi radda (`conflict`, `device_active`, `rate_limited`) qisqa kutish bilan qayta urinadi. Boshqa har
+  qanday rad (`not_configured` va `no_machine_id`dan tashqari) keyingi claim'ni kechiktiradi: 30 s dan ikki baravar,
+  10 daqiqagacha; `unauthenticated` (token muddati o'tgan yoki bekor qilingan) — 1 soatgacha. `device_retired`
+  (qurilma panelda hisobdan chiqarilgan) — shu profil uchun yakuniy, boshqa claim yuborilmaydi.
 
 ## Test build
 
@@ -39,7 +42,7 @@ Faqat qabul testi uchun: sozlama va qurilma id'si bundle'ga yoziladi (managed st
 natija `dist-test/`ga (yoki `NETSCHOOL_CHROMEOS_OUT`) chiqadi:
 
 ```bash
-NETSCHOOL_TEST_BUILD='{"hubOrigin":"https://127.0.0.1:8443","enrollmentToken":"nsc_...","machineId":"test-1"}' \
+NETSCHOOL_TEST_BUILD='{"hubOrigin":"https://127.0.0.1:8443","enrollmentToken":"nsk_...","machineId":"test-1"}' \
   pnpm build:extension:chromeos
 ```
 
@@ -58,7 +61,8 @@ Oddiy build'da bu yo'l bundle'da yo'q.
   tab esa statik id bilan ochiladi, blok tabi tanilmay qoladi. Lease (`until`) `chrome.storage.local`da:
   hub yo'qolsa lease tugagach blok o'zi ochiladi, SW qayta tug'ilsa qayta qo'llanadi.
 - Kalitni shu Chromebook'dagi boshqa profil almashtirsa (401), kengaytma o'z kaliti bilan qayta claim qiladi; kutish
-  30 s dan ikki baravar, 10 daqiqagacha.
+  30 s dan ikki baravar, 10 daqiqagacha. Hub onlayn qurilmaning (oxirgi 30 s da heartbeat) kalitini almashtirmaydi
+  (`409 device_active`): profil almashganda yangi profil eski profil to'xtagandan keyin kiradi.
 - Popup "Yordam so'rash" — so'rovni service worker imzolab yuboradi (popup imzolamaydi).
 
 ## Hujjatlar

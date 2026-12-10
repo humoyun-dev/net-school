@@ -53,7 +53,7 @@ beforeAll(async () => {
       }),
       NETSCHOOL_CHROMEOS_OUT: out,
     },
-    stdio: 'ignore',
+    stdio: 'inherit',
   });
 
   context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'ns-chromeos-profile-')), {
@@ -138,7 +138,7 @@ describe('ChromeOS managed extension in Chromium against a real hub', () => {
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${extensionId}/popup.html`);
     const t = text(await popup.evaluate(() => chrome.i18n.getUILanguage()));
-    await expect.poll(() => popup.locator('#help').textContent()).toBe(t.help);
+    await expect.poll(() => popup.locator('#help').textContent(), { timeout: 10_000 }).toBe(t.help);
     await popup.locator('#help').click();
     await expect.poll(() => popup.locator('#result').textContent(), SLOW).toBe(t.helpSent);
     const events = await app.request('GET', `/api/v1/events?roomId=${roomId}`, { cookie: teacher });

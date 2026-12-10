@@ -10,6 +10,7 @@ import {
   fakeDocument,
   fakeHub,
   install,
+  json,
   lesson,
   must,
   overlayCommand,
@@ -339,5 +340,59 @@ describe('chromeos service worker', () => {
     fx.chrome.alarms.fire('netschool-loop');
     await until(() => beats() === 3, 'heartbeat after second re-enroll');
     expect(claims()).toHaveLength(3);
+  });
+
+  // `n` marta alarm (soxta vaqt `stepMs` oldinga), har biridan keyin sikl tugashini kutadi. Haqiqiy alarm har 30 s;
+  // uzun kutishlar test tez bo'lishi uchun kattaroq qadam bilan.
+  async function alarms(fx: ReturnType<typeof setup>['fx'], n: number, stepMs = 30_000) {
+    for (let i = 0; i < n; i++) {
+      vi.advanceTimersByTime(stepMs);
+      fx.chrome.alarms.fire('netschool-loop');
+      await settle();
+    }
+  }
+
+  test('a rejected claim backs off instead of retrying every 30 s; an expired token waits up to an hour', async () => {
+    const { hub, fx, beats, claims } = setup();
+    // Token muddati o'tgan yoki bekor qilingan: har rad hub'da audit yozuvi, butun sinf bitta NAT throttle'ida.
+    hub.claimReject = () => json(401, { error: { code: 'unauthenticated' } });
+    await wake();
+    await until(() => claims().length === 1, 'first claim');
+    await settle();
+    expect(fx.local.enrollError).toBe('unauthenticated');
+    // Kutish 30 s, 1, 2, 4, 8, 16, 32 daqiqa, keyin soatiga bir marta.
+    await alarms(fx, 1);
+    expect(claims()).toHaveLength(2);
+    await alarms(fx, 1);
+    expect(claims()).toHaveLength(2); // 30 s o'tdi, kutish endi 1 daqiqa
+    await alarms(fx, 48, 300_000); // 4 soat
+    expect(claims().length).toBeGreaterThanOrEqual(8);
+    expect(claims().length).toBeLessThanOrEqual(12);
+    const before = claims().length;
+    await alarms(fx, 12, 300_000); // yana 1 soat
+    expect(claims().length - before).toBeLessThanOrEqual(1);
+
+    // Admin yangi token qo'ydi (hub qabul qiladi): kutish tugagach ro'yxatdan o'tadi.
+    hub.claimReject = null;
+    await alarms(fx, 12, 300_000);
+    await until(() => beats() >= 1, 'enrolled after the backoff');
+  });
+
+  test('a retired device stops claiming for this profile', async () => {
+    const { hub, fx, beats, claims } = setup();
+    await wake();
+    await until(() => beats() === 1, 'first heartbeat');
+    // Admin qurilmani hisobdan chiqardi: heartbeat 401, o'sha kalit bilan claim — `device_retired` (409, sabab bilan).
+    hub.key = 'retired';
+    hub.claimReject = () =>
+      json(409, { error: { code: 'conflict', message: 'Device is retired', reason: 'device_retired' } });
+    await scheduled();
+    vi.advanceTimersByTime(10_000);
+    await until(() => fx.local.enrollment === undefined, 'retired detected');
+    await alarms(fx, 3);
+    expect(claims()).toHaveLength(2); // bitta urinish, tez qayta urinishsiz
+    expect(fx.local.enrollError).toBe('device_retired');
+    await alarms(fx, 24, 300_000);
+    expect(claims()).toHaveLength(2); // yakuniy: shu profil boshqa claim qilmaydi
   });
 });

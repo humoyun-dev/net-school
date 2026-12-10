@@ -7,10 +7,11 @@ import { clearState, readState, writeState } from './state.ts';
 export type EnrollResult = { deviceId: string } | { error: string };
 
 const CLAIM_PATH = '/api/v1/enrollments/claim';
-// 409 — shu machineId bilan bir vaqtdagi birinchi claim'lar, 429 — IP bo'yicha throttle (butun sinf bitta NAT ortida).
+// `conflict` — shu machineId bilan bir vaqtdagi birinchi claim'lar, `device_active` — eski profil heartbeat'i hali
+// to'xtamagan (≤30 s), `rate_limited` — IP bo'yicha throttle (butun sinf bitta NAT ortida). Boshqa rad o'tkinchi emas.
 // SW `setTimeout` paytida o'ldirilishi mumkin: kutish qisqa (tasodifiy siljish bilan), qolganini alarm qayta urinadi.
 const RETRY_MS = [1_000, 3_000, 9_000];
-const RETRY_STATUSES = new Set([409, 429]);
+const RETRY_CODES = new Set(['conflict', 'device_active', 'rate_limited']);
 
 type Attribute = 'getDirectoryDeviceId' | 'getDeviceHostname' | 'getDeviceAssetId' | 'getDeviceSerialNumber';
 
@@ -40,7 +41,7 @@ async function claim(hub: Hub, body: ClaimRequest, sleep: (ms: number) => Promis
       return await hub.json('POST', CLAIM_PATH, body);
     } catch (err) {
       const wait = RETRY_MS[attempt];
-      if (!(err instanceof HubError) || !RETRY_STATUSES.has(err.status ?? 0) || wait === undefined) throw err;
+      if (!(err instanceof HubError) || !RETRY_CODES.has(err.code) || wait === undefined) throw err;
       await sleep(wait * (1 + Math.random() / 2));
     }
   }

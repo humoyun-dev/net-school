@@ -19,7 +19,9 @@ chrome.windows.onCreated.addListener(() => void reconcile());
 // Faqat o'z sahifalarimizdan (popup): boshqa kengaytma yoki sahifa yordam so'ray olmaydi.
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || (message as { type?: unknown } | null)?.type !== 'help') return false;
-  void raiseHelp().then(respond);
+  void raiseHelp()
+    .then(respond)
+    .catch(() => respond({ error: 'error' }));
   return true;
 });
 wake();

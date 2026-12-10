@@ -37,9 +37,11 @@ async function syncClock(hubTimeMs: number): Promise<void> {
   await writeState({ lastTs: Math.min(last, Math.round(Date.now() + offsetMs) - 1) });
 }
 
+// Hub xato kodi; `conflict`ning aniq sababi (`device_retired`, `device_active`, ...) bo'lsa — o'sha.
 function errorCode(text: string): string | null {
   try {
-    const code = (JSON.parse(text) as { error?: { code?: unknown } }).error?.code;
+    const error = (JSON.parse(text) as { error?: { code?: unknown; reason?: unknown } }).error;
+    const code = error?.reason ?? error?.code;
     return typeof code === 'string' ? code : null;
   } catch {
     return null;

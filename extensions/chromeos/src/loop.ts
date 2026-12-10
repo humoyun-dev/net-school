@@ -15,9 +15,13 @@ import { clearState, readState, type State, writeState } from './state.ts';
 // `chrome.storage`ga yozadi — kengaytma API chaqiruvi SW'ni tirik ushlaydi; SW baribir o'lsa 30 s alarm qayta boshlaydi.
 const HEARTBEAT_MS = 10_000;
 const COMMANDS_PATH = '/api/v1/device/commands';
-// Kalitimizni boshqa profil almashtirgan bo'lsa qayta claim oldidan kutish: 30 s, har safar ikki baravar, 10 daqiqagacha.
-const REKEY_BASE_MS = 30_000;
-const REKEY_MAX_MS = 600_000;
+// Qayta claim oldidan kutish (kalitimizni boshqa profil almashtirgan yoki claim rad etilgan): 30 s, har safar ikki
+// baravar, 10 daqiqagacha; token muddati o'tgan yoki bekor qilingan (401) bo'lsa — 1 soatgacha (admin yangi token qo'yadi).
+const BACKOFF_BASE_MS = 30_000;
+const BACKOFF_MAX_MS = 600_000;
+const BACKOFF_MAX_401_MS = 3_600_000;
+// Hub'ga so'rov ketmagan xatolar: kutish kerak emas (alarm har 30 s tekshiradi, tarmoq yuki yo'q).
+const LOCAL_ERRORS = new Set(['not_configured', 'no_machine_id']);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let running = false;
@@ -50,8 +54,19 @@ async function deviceHub(): Promise<{ hub: Hub; deviceId: string } | null> {
 
 // `false` — sikl to'xtaydi (ro'yxatdan o'tmagan yoki qayta claim kutilmoqda), keyingisini 30 s alarm boshlaydi.
 async function beat(): Promise<boolean> {
-  if (!(await readState('enrollment')) && rekeyWaiting(await readState('rekey'))) return false;
-  if ('error' in (await ensureEnrolled(REPORT))) return false;
+  if (!(await readState('enrollment'))) {
+    // Hub bu kalitning qurilmasini hisobdan chiqargan: shu profil boshqa claim qilmaydi (yangi profil — yangi kalit).
+    if ((await readState('enrollError')) === 'device_retired') return false;
+    if (backoffWaiting(await readState('rekey'))) return false;
+  }
+  const enrolled = await ensureEnrolled(REPORT);
+  if ('error' in enrolled) {
+    // Har rad audit yozuvi va IP throttle'idan joy oladi: rad etilgan claim 30 s da takrorlanmaydi.
+    if (!LOCAL_ERRORS.has(enrolled.error)) {
+      await backoff(enrolled.error === 'unauthenticated' ? BACKOFF_MAX_401_MS : BACKOFF_MAX_MS);
+    }
+    return false;
+  }
   const device = await deviceHub();
   if (!device) return false;
   let lesson: HeartbeatLesson | null;
@@ -74,20 +89,25 @@ async function beat(): Promise<boolean> {
   return true;
 }
 
-// Shu Chromebook'dagi boshqa profil (yoki qayta o'rnatish) shu machineId bilan claim qilgan: hub kalitni almashtirgan.
-// O'z kalitimiz bilan qayta claim qilinadi; ikki profil bir-birini to'xtovsiz almashtirmasligi uchun kutish o'sadi.
+// Shu Chromebook'dagi boshqa profil (yoki qayta o'rnatish) shu machineId bilan claim qilgan yoki qurilma hisobdan
+// chiqarilgan: o'z kalitimiz bilan qayta claim qilinadi; ikki profil bir-birini to'xtovsiz almashtirmasligi uchun kutish o'sadi.
 async function rekey(): Promise<void> {
-  const last = await readState('rekey');
-  const now = Date.now();
-  const recent = last !== undefined && now - last.at >= 0 && now - last.at < 2 * REKEY_MAX_MS;
-  await writeState({ rekey: { count: recent ? last.count + 1 : 1, at: now } });
+  await backoff(BACKOFF_MAX_MS);
   await clearState('enrollment');
 }
 
-function rekeyWaiting(rekey: State['rekey'] | undefined): boolean {
+// Ketma-ketlik oynasi chegaraga qarab: 1 soatlik kutishdan keyingi rad hisoblagichni nolga tushirmasin.
+async function backoff(maxMs: number): Promise<void> {
+  const last = await readState('rekey');
+  const now = Date.now();
+  const recent = last !== undefined && now - last.at >= 0 && now - last.at < 2 * maxMs;
+  await writeState({ rekey: { count: recent ? last.count + 1 : 1, at: now, maxMs } });
+}
+
+function backoffWaiting(rekey: State['rekey'] | undefined): boolean {
   if (!rekey) return false;
   const since = Date.now() - rekey.at;
-  return since >= 0 && since < Math.min(REKEY_BASE_MS * 2 ** (rekey.count - 1), REKEY_MAX_MS);
+  return since >= 0 && since < Math.min(BACKOFF_BASE_MS * 2 ** (rekey.count - 1), rekey.maxMs ?? BACKOFF_MAX_MS);
 }
 
 // 4xx — hub bu receipt'ni qabul qilmaydi (bekor qilingan/terminal): `false`. Tarmoq/5xx — xato, buyruq qayta keladi.

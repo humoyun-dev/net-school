@@ -1,7 +1,8 @@
 // Kengaytmaning doimiy holati `chrome.storage.local`da: service worker o'ldirilib qayta tug'ilsa ham qoladi.
 export interface State {
   enrollment: { deviceId: string; siteId: string; hubOrigin: string };
-  // Ro'yxatdan o'tmaganlik sababi (popup ko'rsatadi): `not_configured`, `no_machine_id` yoki hub xato kodi.
+  // Ro'yxatdan o'tmaganlik sababi: `not_configured`, `no_machine_id` yoki hub xato kodi (`device_retired` — shu profil
+  // uchun yakuniy).
   enrollError: string;
   // So'nggi imzo timestamp'i (ADR 0005: hub `ts > last_signed_ts` talab qiladi).
   lastTs: number;
@@ -18,8 +19,8 @@ export interface State {
   lockTabs: { created: number[]; previous: Record<string, number> };
   // Popup uchun oxirgi heartbeat natijasi.
   status: { online: boolean; help: boolean };
-  // 401 dan keyingi qayta claim (kalitni boshqa profil almashtirgan): ketma-ket soni va oxirgisi vaqti.
-  rekey: { count: number; at: number };
+  // Qayta claim oldidan kutish (heartbeat 401 yoki rad etilgan claim): ketma-ket soni, oxirgisi vaqti va kutish chegarasi.
+  rekey: { count: number; at: number; maxMs?: number };
   // Hub'ga yuborilgan capability hisoboti (`deviceId JSON`): faqat o'zgarganda qayta yuboriladi.
   capabilitiesSent: string;
 }
