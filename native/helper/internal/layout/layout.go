@@ -101,6 +101,8 @@ func ForOS(goos string) (Paths, error) {
 		PolicyJournal:    j(data, "policy-journal.json"),
 		BaselineCache:    j(data, "baseline.json"),
 		BrowserDir:       j(dataRoot, "browser"),
+		SoftwareJournal:  j(data, "software-journal.json"),
+		Packages:         j(data, "packages"),
 		UpdateDir:        j(data, "update"),
 		UpdatePending:    j(data, "update-pending.json"),
 		UpdateAlive:      j(data, "update-alive"),

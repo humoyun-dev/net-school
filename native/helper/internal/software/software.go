@@ -38,7 +38,9 @@ const (
 )
 
 type Package struct {
-	Type   string // install | uninstall
+	Type string // install | uninstall | update
+	// Format msi | nsu | deb | rpm | pkg; Windows'dagi Execute faqat MSI uchun (RefuseOnWindows oldindan tekshiradi).
+	Format string
 	SHA256 string
 	Size   int64
 	// Publishers ruxsat berilgan imzo sertifikatlari; bo'sh bo'lsa hech narsa o'rnatilmaydi.

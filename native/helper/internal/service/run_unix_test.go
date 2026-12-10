@@ -4,6 +4,10 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +16,7 @@ import (
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/software"
 )
 
 // bootClock lock.Clock: fakeClock'ga Now va BootID qo'shilgan.
@@ -25,6 +30,9 @@ type unixHub struct {
 	fakeHub
 	raw      []byte
 	receipts []hub.Receipt
+	action   *hub.SoftwareAction
+	body     []byte
+	results  []string
 }
 
 func (h *unixHub) BaselinePolicyRaw(context.Context) (hub.BaselinePolicy, []byte, error) {
@@ -45,13 +53,14 @@ type unixWorld struct {
 	logs  *logRecorder
 	proc  string
 	fs    string
+	pkgs  string
 	svc   *Service
 }
 
-func newUnixWorld(t *testing.T) *unixWorld {
+func newUnixWorld(t *testing.T, opts ...func(*unixEnv)) *unixWorld {
 	t.Helper()
 	dir, proc, fs := t.TempDir(), t.TempDir(), t.TempDir()
-	w := &unixWorld{t: t, clock: &fakeClock{t: time.Hour}, hub: &unixHub{raw: rawPolicy(1, true, "")}, logs: &logRecorder{}, proc: proc, fs: fs}
+	w := &unixWorld{t: t, clock: &fakeClock{t: time.Hour}, hub: &unixHub{raw: rawPolicy(1, true, "")}, logs: &logRecorder{}, proc: proc, fs: fs, pkgs: filepath.Join(dir, "packages")}
 	w.hub.state = hub.LockState{LeaseSeconds: 120}
 	writeFS(t, fs, "etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n")
 	writeFS(t, fs, "etc/group", "sudo:x:27:alice\n")
@@ -62,9 +71,12 @@ func newUnixWorld(t *testing.T) *unixWorld {
 		showCmdLinux: "LoadState=loaded\nActiveState=active\n",
 	}}
 	addProc(t, proc, 77, testCompanionExe, 1000, testCompanionExe+"\x00")
-	w.svc = newUnixService(unixEnv{
-		GOOS:      "linux",
-		Paths:     layout.Paths{CompanionExe: testCompanionExe, Lock: filepath.Join(dir, "lock.json"), BaselineCache: filepath.Join(dir, "baseline.json")},
+	env := unixEnv{
+		GOOS: "linux",
+		Paths: layout.Paths{
+			CompanionExe: testCompanionExe, Lock: filepath.Join(dir, "lock.json"), BaselineCache: filepath.Join(dir, "baseline.json"),
+			SoftwareJournal: filepath.Join(dir, "software-journal.json"), Packages: w.pkgs,
+		},
 		Run:       w.run.run,
 		ProcRoot:  proc,
 		FSRoot:    fs,
@@ -72,12 +84,27 @@ func newUnixWorld(t *testing.T) *unixWorld {
 		LoadHub:   func() (Hub, error) { return w.hub, nil },
 		VerifyDir: func() bool { return true },
 		Log:       w.logs.log,
-	})
+	}
+	for _, o := range opts {
+		o(&env)
+	}
+	w.svc = newUnixService(env)
 	w.svc.Start(context.Background())
 	return w
 }
 
 const showCmdLinux = "systemctl show meshagent.service -p LoadState -p ActiveState"
+
+// Dastur amali: unixHub dastur yo'llari (SoftwareHub) bilan.
+func (h *unixHub) SoftwareAction(context.Context) (*hub.SoftwareAction, error) { return h.action, nil }
+func (h *unixHub) ReportSoftwareResult(_ context.Context, id string, r any) error {
+	h.results = append(h.results, fmt.Sprintf("%s %+v", id, r))
+	return nil
+}
+func (h *unixHub) Download(_ context.Context, _ string, w io.Writer) error {
+	_, err := w.Write(h.body)
+	return err
+}
 
 func (w *unixWorld) steps(n int) {
 	for range n {
@@ -236,5 +263,87 @@ func TestHelperDataDirMustBeRootOnly(t *testing.T) {
 	}
 	if err := checkTrustedDir(link); err == nil {
 		t.Fatal("symlink ishonchli deb topildi")
+	}
+}
+
+// fakeUnixInstaller software.UnixInstaller: chaqirilgan amallarni yozadi.
+type fakeUnixInstaller struct {
+	refuse *software.Result
+	run    software.Result
+	ran    []string
+}
+
+func (f *fakeUnixInstaller) Refuse(software.Package) *software.Result { return f.refuse }
+func (f *fakeUnixInstaller) Run(_ context.Context, p software.Package, path string) (software.Result, error) {
+	f.ran = append(f.ran, p.Type+" "+p.Format+" "+filepath.Base(path))
+	return f.run, nil
+}
+
+// settleSoftware amal natijasi hub'ga yetguncha Step'larni aylantiradi (agent o'z worker'ida ishlaydi).
+func (w *unixWorld) settleSoftware() {
+	w.t.Helper()
+	for range 400 {
+		w.steps(1)
+		if len(w.hub.results) > 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	w.t.Fatal("dastur amali natijasi yuborilmadi")
+}
+
+func softwareAction(format string, body []byte) (*hub.SoftwareAction, *string) {
+	sum := sha256.Sum256(body)
+	id := "act1"
+	return &hub.SoftwareAction{ID: id, Type: "install", Format: format, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body))}, &id
+}
+
+// Unix helper o'rnatuvchi porti bilan `software`ni e'lon qiladi va hub amalini ExecuteUnix orqali bajaradi;
+// natija jurnalga yoziladi va qisqa kod bilan hub'ga ketadi.
+func TestUnixSoftwareActionIsInstalledAndReported(t *testing.T) {
+	ins := &fakeUnixInstaller{run: software.Result{Outcome: software.Done}}
+	w := newUnixWorld(t, func(e *unixEnv) { e.Installer = ins })
+	defer w.svc.d.Software.Stop()
+	w.hub.body = []byte("deb baytlari")
+	var id *string
+	w.hub.action, id = softwareAction("deb", w.hub.body)
+	w.hub.state.SoftwareAction = id
+	w.settleSoftware()
+	if len(ins.ran) != 1 || ins.ran[0] != "install deb "+w.hub.action.SHA256+".deb" {
+		t.Fatalf("ran=%q", ins.ran)
+	}
+	if len(w.hub.results) != 1 || !strings.Contains(w.hub.results[0], "act1 {Outcome:done") {
+		t.Fatalf("results=%q", w.hub.results)
+	}
+	if got := w.last().Features; len(got) != 1 || got[0] != "software" {
+		t.Fatalf("features = %v", got)
+	}
+	if left, _ := os.ReadDir(w.pkgs); len(left) != 0 {
+		t.Fatalf("yuklangan fayl qoldi: %v", left)
+	}
+}
+
+func TestUnixSoftwareHashMismatchAndRefusalNeverRun(t *testing.T) {
+	refused := software.Result{Outcome: software.Failed, Code: "unsupported_os"}
+	for name, c := range map[string]struct {
+		ins  *fakeUnixInstaller
+		body func(*unixHub)
+		want string
+	}{
+		"sha256 mos emas": {&fakeUnixInstaller{}, func(h *unixHub) { h.body = []byte("boshqa") }, "checksum_mismatch"},
+		"rad etildi":      {&fakeUnixInstaller{refuse: &refused}, func(*unixHub) {}, "unsupported_os"},
+	} {
+		w := newUnixWorld(t, func(e *unixEnv) { e.Installer = c.ins })
+		body := []byte("paket")
+		w.hub.body = body
+		var id *string
+		w.hub.action, id = softwareAction("pkg", body)
+		w.hub.state.SoftwareAction = id
+		c.body(w.hub)
+		w.settleSoftware()
+		w.svc.d.Software.Stop()
+		if len(c.ins.ran) != 0 || len(w.hub.results) != 1 || !strings.Contains(w.hub.results[0], "Code:"+c.want) {
+			t.Errorf("%s: ran=%q results=%q", name, c.ins.ran, w.hub.results)
+		}
 	}
 }

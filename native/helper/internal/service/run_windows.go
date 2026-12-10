@@ -277,6 +277,10 @@ func newSoftwareAgent(p paths, h SoftwareHub, warn func(string, ...any)) *Softwa
 			}
 		},
 		Run: func(ctx context.Context, a hub.SoftwareAction) (software.Result, error) {
+			// Unix paketi (deb, rpm, pkg) Windows'da yuklanmasdan rad etiladi.
+			if r := software.RefuseOnWindows(a.Format); r != nil {
+				return *r, nil
+			}
 			fetch := func(ctx context.Context, w io.Writer) error { return h.Download(ctx, a.SHA256, w) }
 			if a.Type == "update" {
 				return runUpdate(ctx, p, h, a, fetch)

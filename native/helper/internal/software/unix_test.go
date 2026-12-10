@@ -1,0 +1,371 @@
+package software
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// fakeRunner chaqirilgan buyruqlarni yozadi; javob kalit "nom arg arg" bo'yicha (nom — absolut yo'lning oxiri).
+type fakeRunner struct {
+	calls []string
+	envs  [][]string
+	out   map[string]string
+	exit  map[string]int
+	err   map[string]error
+	// have o'rnatilgan tizim buyruqlari.
+	have []string
+}
+
+func (f *fakeRunner) run(_ context.Context, env []string, name string, args ...string) (string, int, error) {
+	key := filepath.Base(name) + " " + strings.Join(args, " ")
+	f.calls = append(f.calls, key)
+	f.envs = append(f.envs, env)
+	return f.out[key], f.exit[key], f.err[key]
+}
+
+func (f *fakeRunner) lookup(name string) (string, error) {
+	if slices.Contains(f.have, name) {
+		return "/usr/bin/" + name, nil
+	}
+	return "", errors.New(name + " yo'q")
+}
+
+const pkgPath = "/var/lib/netschool/helper/packages/x.pkg"
+
+func linux(f *fakeRunner) UnixInstaller { return NewLinuxInstaller(f.run, f.lookup, nil) }
+
+func TestDebInstallsThroughAptNonInteractively(t *testing.T) {
+	f := &fakeRunner{have: []string{"apt-get"}}
+	r, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb")
+	if err != nil || r != (Result{Outcome: Done}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if !slices.Equal(f.calls, []string{"apt-get install -y /p/a.deb"}) {
+		t.Fatalf("calls=%q", f.calls)
+	}
+	if !slices.Contains(f.envs[0], "DEBIAN_FRONTEND=noninteractive") || !slices.Contains(f.envs[0], "PATH=/usr/sbin:/usr/bin:/sbin:/bin") {
+		t.Fatalf("env=%q", f.envs[0])
+	}
+}
+
+func TestRpmPrefersDnfThenZypperThenRpm(t *testing.T) {
+	for _, c := range []struct {
+		have []string
+		call string
+	}{
+		{[]string{"dnf", "zypper", "rpm"}, "dnf install -y /p/a.rpm"},
+		{[]string{"zypper", "rpm"}, "zypper --non-interactive install /p/a.rpm"},
+		{[]string{"rpm"}, "rpm -U /p/a.rpm"},
+	} {
+		f := &fakeRunner{have: c.have}
+		r, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "rpm"}, "/p/a.rpm")
+		if err != nil || r.Outcome != Done || !slices.Equal(f.calls, []string{c.call}) {
+			t.Errorf("%v: %+v %v calls=%q", c.have, r, err, f.calls)
+		}
+	}
+}
+
+// Mos menejer yo'q (rpm Debian'da, deb Fedora'da, MSI): yuklashdan oldin halol rad, hech narsa ishga tushmaydi.
+func TestUnsupportedFormatIsRefusedBeforeDownload(t *testing.T) {
+	want := Result{Outcome: Failed, Code: "format_unsupported"}
+	for name, c := range map[string]struct {
+		have   []string
+		format string
+	}{
+		"rpm Debian'da": {[]string{"apt-get", "dpkg-deb"}, "rpm"},
+		"deb Fedora'da": {[]string{"dnf", "rpm"}, "deb"},
+		"msi":           {[]string{"apt-get", "dnf"}, "msi"},
+		"nsu":           {[]string{"apt-get", "dnf"}, "nsu"},
+		"pkg Linux'da":  {[]string{"apt-get", "dnf"}, "pkg"},
+	} {
+		f := &fakeRunner{have: c.have}
+		for _, typ := range []string{"install", "uninstall"} {
+			if r := linux(f).Refuse(Package{Type: typ, Format: c.format}); r == nil || *r != want {
+				t.Errorf("%s %s: %+v", name, typ, r)
+			}
+		}
+	}
+	f := &fakeRunner{have: []string{"apt-get", "dnf"}}
+	for _, format := range []string{"deb", "rpm"} {
+		if r := linux(f).Refuse(Package{Type: "install", Format: format}); r != nil {
+			t.Errorf("%s: %+v", format, r)
+		}
+	}
+}
+
+func TestInstallFailureIsAShortCodeNotTheOutput(t *testing.T) {
+	var logged string
+	f := &fakeRunner{have: []string{"apt-get"},
+		out:  map[string]string{"apt-get install -y /p/a.deb": "E: unmet dependencies parol=hunter2"},
+		exit: map[string]int{"apt-get install -y /p/a.deb": 100}}
+	ins := NewLinuxInstaller(f.run, f.lookup, func(format string, args ...any) { logged = fmt.Sprintf(format, args...) })
+	r, err := ins.Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb")
+	if err != nil || r != (Result{Outcome: Failed, Code: "install_failed"}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if !strings.Contains(logged, "unmet dependencies") {
+		t.Fatalf("chiqish jurnalga yozilmadi: %q", logged)
+	}
+	// Timeout xato bo'lib qaytadi: Execute uni `timeout` natijasiga aylantiradi.
+	f = &fakeRunner{have: []string{"apt-get"}, err: map[string]error{"apt-get install -y /p/a.deb": context.DeadlineExceeded}}
+	if _, err := linux(f).Run(context.Background(), Package{Type: "install", Format: "deb"}, "/p/a.deb"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestDebUninstallUsesThePackageNameFromTheFile(t *testing.T) {
+	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb", "dpkg-query"},
+		out: map[string]string{"dpkg-deb -f /p/a.deb Package": "netschool-demo\n", "dpkg-query -W -f=${db:Status-Abbrev} netschool-demo": "ii "}}
+	r, err := linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "deb"}, "/p/a.deb")
+	if err != nil || r != (Result{Outcome: Done}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if got := f.calls[len(f.calls)-1]; got != "apt-get remove -y netschool-demo" {
+		t.Fatalf("calls=%q", f.calls)
+	}
+	if !slices.Contains(f.envs[len(f.envs)-1], "DEBIAN_FRONTEND=noninteractive") {
+		t.Fatal("remove noninteractive emas")
+	}
+}
+
+func TestRpmUninstallUsesThePackageNameFromTheFile(t *testing.T) {
+	for _, c := range []struct {
+		have []string
+		call string
+	}{
+		{[]string{"dnf", "rpm"}, "dnf remove -y demo-tool"},
+		{[]string{"zypper", "rpm"}, "zypper --non-interactive remove demo-tool"},
+		{[]string{"rpm"}, "rpm -e demo-tool"},
+	} {
+		f := &fakeRunner{have: c.have, out: map[string]string{"rpm -qp --qf %{NAME} /p/a.rpm": "demo-tool"}}
+		r, err := linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "rpm"}, "/p/a.rpm")
+		if err != nil || r != (Result{Outcome: Done}) || f.calls[len(f.calls)-1] != c.call {
+			t.Errorf("%v: %+v %v calls=%q", c.have, r, err, f.calls)
+		}
+	}
+}
+
+func TestUninstallOfAMissingPackageIsDoneAndNothingIsRemoved(t *testing.T) {
+	f := &fakeRunner{have: []string{"apt-get", "dpkg-deb", "dpkg-query"},
+		out:  map[string]string{"dpkg-deb -f /p/a.deb Package": "demo"},
+		exit: map[string]int{"dpkg-query -W -f=${db:Status-Abbrev} demo": 1}}
+	r, err := linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "deb"}, "/p/a.deb")
+	if err != nil || r != (Result{Outcome: Done, Code: "not_installed"}) || f.ran("remove") {
+		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
+	}
+	f = &fakeRunner{have: []string{"dnf", "rpm"}, out: map[string]string{"rpm -qp --qf %{NAME} /p/a.rpm": "demo"}, exit: map[string]int{"rpm -q demo": 1}}
+	r, err = linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "rpm"}, "/p/a.rpm")
+	if err != nil || r != (Result{Outcome: Done, Code: "not_installed"}) || f.ran("remove") {
+		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
+	}
+}
+
+func (f *fakeRunner) ran(sub string) bool {
+	for _, c := range f.calls {
+		if strings.Contains(c, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// Fayldan o'qilgan nom buyruq argumentiga boradi: `-` bilan boshlanuvchi yoki bo'sh/g'alati nom hech qachon yetmaydi.
+func TestHostilePackageNamesNeverReachTheRemoveCommand(t *testing.T) {
+	for _, name := range []string{"", "--purge", "-y", "a b", "a;b", "a\nb", strings.Repeat("a", 300)} {
+		f := &fakeRunner{have: []string{"apt-get", "dpkg-deb", "dpkg-query"}, out: map[string]string{"dpkg-deb -f /p/a.deb Package": name}}
+		r, err := linux(f).Run(context.Background(), Package{Type: "uninstall", Format: "deb"}, "/p/a.deb")
+		if err != nil || r != (Result{Outcome: Failed, Code: "package_unreadable"}) || f.ran("remove") || f.ran("dpkg-query") {
+			t.Errorf("%q: %+v %v calls=%q", name, r, err, f.calls)
+		}
+	}
+}
+
+// pkgutil --check-signature natijalari. Imzosiz — haqiqiy macOS 15 chiqishi; qolganlari hujjatlangan shakl.
+const (
+	sigNone        = "Package \"u.pkg\":\n   Status: no signature\n"
+	sigDeveloperID = `Package "app.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Notarization: trustworthy
+   Signed with a trusted timestamp on: 2026-01-02 03:04:05 +0000
+   Certificate Chain:
+    1. Developer ID Installer: Acme School (ABCDE12345)
+       Expires: 2031-01-01 00:00:00 +0000
+       SHA256 Fingerprint:
+           AA BB
+       ------------------------------------------------------------------------
+    2. Developer ID Certification Authority
+       Expires: 2031-01-01 00:00:00 +0000
+    3. Apple Root CA
+`
+	sigUntrusted = `Package "app.pkg":
+   Status: signed by a certificate that is not trusted
+   Certificate Chain:
+    1. Developer ID Installer: Acme School (ABCDE12345)
+`
+	sigSelfSigned = `Package "app.pkg":
+   Status: signed by untrusted certificate
+   Certificate Chain:
+    1. My Installer Cert
+`
+	// Imzo Apple'ga ishonadi, lekin Developer ID Installer emas (masalan, Developer ID Application).
+	sigWrongLeaf = `Package "app.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Certificate Chain:
+    1. Developer ID Application: Acme School (ABCDE12345)
+`
+)
+
+func darwin(f *fakeRunner) UnixInstaller { return NewDarwinInstaller(f.run, f.lookup, nil) }
+
+func TestPkgInstallsOnlyWithADeveloperIDInstallerSignature(t *testing.T) {
+	check := "pkgutil --check-signature " + pkgPath
+	install := "installer -pkg " + pkgPath + " -target /"
+	f := &fakeRunner{have: []string{"pkgutil", "installer"}, out: map[string]string{check: sigDeveloperID}}
+	r, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath)
+	if err != nil || r != (Result{Outcome: Done}) || !slices.Equal(f.calls, []string{check, install}) {
+		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
+	}
+	for name, c := range map[string]struct {
+		out  string
+		exit int
+		err  error
+	}{
+		"imzosiz":            {sigNone, 1, nil},
+		"ishonchsiz":         {sigUntrusted, 0, nil},
+		"o'zi imzolagan":     {sigSelfSigned, 0, nil},
+		"Application":        {sigWrongLeaf, 0, nil},
+		"bo'sh chiqish":      {"", 0, nil},
+		"pkgutil nol emas":   {sigDeveloperID, 1, nil},
+		"pkgutil ishlamadi":  {"", 0, errors.New("start")},
+		"Status satri soxta": {"Package \"a\":\n   Note: Status: signed by a developer certificate issued by Apple for distribution\n    1. Developer ID Installer: X\n", 0, nil},
+	} {
+		f := &fakeRunner{have: []string{"pkgutil", "installer"}, out: map[string]string{check: c.out}, exit: map[string]int{check: c.exit}, err: map[string]error{check: c.err}}
+		r, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath)
+		if err != nil || r != (Result{Outcome: Failed, Code: "untrusted_publisher"}) || f.ran("installer -pkg") {
+			t.Errorf("%s: %+v %v calls=%q", name, r, err, f.calls)
+		}
+	}
+}
+
+func TestPkgInstallerFailureAndTimeout(t *testing.T) {
+	check := "pkgutil --check-signature " + pkgPath
+	install := "installer -pkg " + pkgPath + " -target /"
+	f := &fakeRunner{have: []string{"pkgutil", "installer"}, out: map[string]string{check: sigDeveloperID}, exit: map[string]int{install: 1}}
+	if r, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath); err != nil || r != (Result{Outcome: Failed, Code: "install_failed"}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	f = &fakeRunner{have: []string{"pkgutil", "installer"}, out: map[string]string{check: sigDeveloperID}, err: map[string]error{install: context.DeadlineExceeded}}
+	if _, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestMacUninstallAndForeignFormatsAreRefusedBeforeDownload(t *testing.T) {
+	f := &fakeRunner{have: []string{"pkgutil", "installer"}}
+	if r := darwin(f).Refuse(Package{Type: "uninstall", Format: "pkg"}); r == nil || *r != (Result{Outcome: Failed, Code: "unsupported_os"}) {
+		t.Fatalf("%+v", r)
+	}
+	for _, format := range []string{"deb", "rpm", "msi", "nsu"} {
+		if r := darwin(f).Refuse(Package{Type: "install", Format: format}); r == nil || *r != (Result{Outcome: Failed, Code: "format_unsupported"}) {
+			t.Errorf("%s: %+v", format, r)
+		}
+	}
+	if r := darwin(f).Refuse(Package{Type: "install", Format: "pkg"}); r != nil {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func execUnix(t *testing.T, p Package, body []byte, ins UnixInstaller) (Result, error) {
+	t.Helper()
+	dir := t.TempDir()
+	p.SHA256, p.Size = sum(body), int64(len(body))
+	r, err := ExecuteUnix(context.Background(), p, dir, fetch(body), ins)
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("fayl qoldi: %v", left)
+	}
+	return r, err
+}
+
+// recorder Refuse/Run chaqiruvlarini yozadi.
+type recorder struct {
+	refuse *Result
+	run    Result
+	err    error
+	paths  []string
+}
+
+func (r *recorder) Refuse(Package) *Result { return r.refuse }
+func (r *recorder) Run(_ context.Context, _ Package, path string) (Result, error) {
+	r.paths = append(r.paths, filepath.Base(path))
+	return r.run, r.err
+}
+
+func TestExecuteUnixRunsTheVerifiedFileAndDeletesIt(t *testing.T) {
+	rec := &recorder{run: Result{Outcome: Done}}
+	r, err := execUnix(t, Package{Type: "install", Format: "deb"}, content, rec)
+	if err != nil || r != (Result{Outcome: Done}) || !slices.Equal(rec.paths, []string{sum(content) + ".deb"}) {
+		t.Fatalf("%+v %v paths=%v", r, err, rec.paths)
+	}
+}
+
+func TestExecuteUnixChecksTheHashBeforeAnythingRuns(t *testing.T) {
+	rec := &recorder{run: Result{Outcome: Done}}
+	dir := t.TempDir()
+	p := Package{Type: "install", Format: "deb", SHA256: sum(content), Size: int64(len(content))}
+	r, err := ExecuteUnix(context.Background(), p, dir, fetch([]byte("boshqa baytlar")), rec)
+	if err != nil || r != (Result{Outcome: Failed, Code: "checksum_mismatch"}) || len(rec.paths) != 0 {
+		t.Fatalf("%+v %v paths=%v", r, err, rec.paths)
+	}
+}
+
+func TestExecuteUnixRefusalSkipsTheDownload(t *testing.T) {
+	refused := Result{Outcome: Failed, Code: "unsupported_os"}
+	called := false
+	f := func(context.Context, io.Writer) error { called = true; return nil }
+	r, err := ExecuteUnix(context.Background(), Package{Type: "uninstall", Format: "pkg", SHA256: sum(content), Size: 1}, t.TempDir(), f, &recorder{refuse: &refused})
+	if err != nil || r != refused || called {
+		t.Fatalf("%+v %v called=%v", r, err, called)
+	}
+	// O'zini yangilash Unix'da yo'q: qayta urinishga olib kelmaydigan natija.
+	r, err = ExecuteUnix(context.Background(), Package{Type: "update", Format: "nsu", SHA256: sum(content), Size: 1}, t.TempDir(), f, &recorder{})
+	if err != nil || r != (Result{Outcome: Failed, Code: "not_supported"}) || called {
+		t.Fatalf("%+v %v called=%v", r, err, called)
+	}
+}
+
+func TestExecuteUnixTimeoutAndInvalidPackage(t *testing.T) {
+	r, err := execUnix(t, Package{Type: "install", Format: "deb"}, content, &recorder{err: context.DeadlineExceeded})
+	if err != nil || r != (Result{Outcome: Failed, Code: "timeout"}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for _, p := range []Package{
+		{Type: "run", Format: "deb", SHA256: sum(content), Size: 1},
+		{Type: "install", Format: "deb", SHA256: "../../evil", Size: 1},
+		{Type: "install", Format: "../deb", SHA256: sum(content), Size: 1},
+	} {
+		if r, err := ExecuteUnix(context.Background(), p, t.TempDir(), fetch(content), &recorder{}); err == nil && r.Outcome != Failed {
+			t.Errorf("%+v: %+v", p, r)
+		}
+	}
+}
+
+func TestWindowsRefusesNonWindowsFormats(t *testing.T) {
+	// Format yo'q — eski hub, MSI hisoblanadi.
+	for _, format := range []string{"msi", "nsu", ""} {
+		if r := RefuseOnWindows(format); r != nil {
+			t.Errorf("%s: %+v", format, r)
+		}
+	}
+	for _, format := range []string{"deb", "rpm", "pkg", "exe"} {
+		if r := RefuseOnWindows(format); r == nil || *r != (Result{Outcome: Failed, Code: "format_unsupported"}) {
+			t.Errorf("%q: %+v", format, r)
+		}
+	}
+}

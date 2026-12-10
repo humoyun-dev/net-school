@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -597,7 +598,8 @@ func (s *Service) status() hub.Status {
 	var features []string
 	if s.d.Software != nil {
 		features = []string{"software"}
-		if _, _, ok := update.Own(); ok {
+		// O'zini yangilash hozircha faqat Windows'da (Unix uchun P2e).
+		if _, _, ok := update.Own(); ok && runtime.GOOS == "windows" {
 			features = append(features, "update")
 		}
 	}

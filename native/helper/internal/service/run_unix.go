@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -18,6 +19,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/lock"
 	"github.com/humoyun-dev/net-school/native/helper/internal/meshwatch"
+	"github.com/humoyun-dev/net-school/native/helper/internal/software"
 	"github.com/humoyun-dev/net-school/native/helper/internal/version"
 )
 
@@ -30,8 +32,10 @@ type unixEnv struct {
 	ProcRoot     string
 	ConsoleOwner func() (uint32, error)
 	FSRoot       string
-	Clock        lock.Clock
-	LoadHub      func() (Hub, error)
+	// Installer paket o'rnatuvchisi (P2d); nil — dastur agenti yo'q, `features` bo'sh.
+	Installer software.UnixInstaller
+	Clock     lock.Clock
+	LoadHub   func() (Hub, error)
 	// VerifyDir helper katalogi ishonchlimi (DirGate): aks holda device.json, helper.key va lock.json o'qilmaydi.
 	VerifyDir func() bool
 	Log       Logger
@@ -48,6 +52,7 @@ func Run() error {
 	s := newUnixService(unixEnv{
 		GOOS: runtime.GOOS, Paths: p, Run: execRunner, ProcRoot: "/proc", ConsoleOwner: devConsoleOwner,
 		Clock:     newUnixClock(),
+		Installer: software.NewUnixInstaller(logf),
 		LoadHub:   func() (Hub, error) { return LoadHub(p.DeviceJSON, p.HubCA, p.HelperKey) },
 		VerifyDir: unixDataDirVerifier(p.HelperData, logf),
 		Log:       logf,
@@ -76,7 +81,7 @@ func runLoop(ctx context.Context, s *Service) {
 }
 
 // newUnixService orkestrni Unix portlari bilan yig'adi. Majburlash portlari (hook, process guard, CAD, reyestr
-// siyosati, dastur o'rnatish, hisob amallari) yo'q: holatda `off`, `os.*` receipt'da `unsupported`.
+// siyosati, hisob amallari) yo'q: holatda `off`, `os.*` receipt'da `unsupported`.
 func newUnixService(e unixEnv) *Service {
 	gate := NewDirGate(e.VerifyDir, e.Clock)
 	gate.Verified()
@@ -86,8 +91,13 @@ func newUnixService(e unixEnv) *Service {
 	if e.GOOS == "darwin" {
 		scan = scanPS(e.Run, e.Paths.CompanionExe)
 	}
+	var agent *SoftwareAgent
+	if e.Installer != nil {
+		agent = newUnixSoftwareAgent(e, hubClient.(SoftwareHub))
+	}
 	return New(Deps{
 		Hub:       hubClient,
+		Software:  agent,
 		Baseline:  newUnixBaseline(e, hubClient.(PolicyHub)),
 		Lock:      lock.New(e.Clock, GatedStore(gate, lock.NewFileStore(e.Paths.Lock))),
 		Policy:    noopPolicy{},
@@ -106,6 +116,25 @@ func newUnixService(e unixEnv) *Service {
 		Inventory: func(s Session, hasSession bool) (*hub.Inventory, error) {
 			return accounts.Collect(system, s.ID, hasSession)
 		},
+	})
+}
+
+// newUnixSoftwareAgent P2d dastur agenti: hub (helper kaliti), helper katalogidagi jurnal va yuklanmalar, Linux/macOS
+// o'rnatuvchisi. O'zini yangilash (P2e) yo'q: `update` amali `failed/not_supported`.
+func newUnixSoftwareAgent(e unixEnv, h SoftwareHub) *SoftwareAgent {
+	p := e.Paths
+	return NewSoftwareAgent(SoftwareDeps{
+		Fetch: h.SoftwareAction,
+		Report: func(ctx context.Context, id string, r software.Result) error {
+			return h.ReportSoftwareResult(ctx, id, r)
+		},
+		Open: func() (*software.Journal, error) { return software.OpenJournal(p.SoftwareJournal) },
+		Run: func(ctx context.Context, a hub.SoftwareAction) (software.Result, error) {
+			fetch := func(ctx context.Context, w io.Writer) error { return h.Download(ctx, a.SHA256, w) }
+			pkg := software.Package{Type: a.Type, Format: a.Format, SHA256: a.SHA256, Size: a.Size}
+			return software.ExecuteUnix(ctx, pkg, p.Packages, fetch, e.Installer)
+		},
+		Log: e.Log,
 	})
 }
 
