@@ -33,6 +33,13 @@ func wr(t *testing.T, root, rel, data string) {
 func haveAll(string) bool  { return true }
 func haveNone(string) bool { return false }
 
+// pkVer `pkaction --version` ga shu versiyani beradigan Runner.
+func pkVer(v string) Runner {
+	return func(string, ...string) (string, error) { return "pkaction version " + v + "\n", nil }
+}
+
+var pk124 = pkVer("124")
+
 func TestPolkitRuleExcludesRootAndBlocksPackageActions(t *testing.T) {
 	rootCheck := strings.Index(PolkitRule, `subject.user === "root"`)
 	no := strings.Index(PolkitRule, "polkit.Result.NO;")
@@ -48,7 +55,7 @@ func TestPolkitRuleExcludesRootAndBlocksPackageActions(t *testing.T) {
 
 func TestPolkitApplyWritesRuleReadsBackAndIsStable(t *testing.T) {
 	root := t.TempDir()
-	b := NewPolkitBlock(root, haveAll, nil)
+	b := NewPolkitBlock(root, haveAll, pk124, nil)
 	res, changed := b.Apply(nil)
 	if res != applied || !changed {
 		t.Fatalf("%+v %v", res, changed)
@@ -66,7 +73,7 @@ func TestPolkitApplyWritesRuleReadsBackAndIsStable(t *testing.T) {
 
 func TestPolkitMissingIsFailedAndWritesNothing(t *testing.T) {
 	root := t.TempDir()
-	res, _ := NewPolkitBlock(root, haveNone, nil).Apply(nil)
+	res, _ := NewPolkitBlock(root, haveNone, pk124, nil).Apply(nil)
 	if res.State != hub.RuleFailed || res.Code != "polkit_missing" {
 		t.Fatalf("%+v", res)
 	}
@@ -75,17 +82,37 @@ func TestPolkitMissingIsFailedAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestPolkitDetectedByDaemonPathWithoutPkaction(t *testing.T) {
+// pkaction yo'q: polkitd bor, lekin versiya noma'lum — fail-closed, fayl yozilmaydi.
+func TestPolkitDaemonWithoutPkactionIsUnknownVersionAndFailsClosed(t *testing.T) {
 	root := t.TempDir()
 	wr(t, root, "usr/lib/polkit-1/polkitd", "")
-	if res, _ := NewPolkitBlock(root, haveNone, nil).Apply(nil); res != applied {
+	res, _ := NewPolkitBlock(root, haveNone, pk124, nil).Apply(nil)
+	if res.State != hub.RuleFailed || res.Code != "polkit_too_old" || exists(root, polkitRulePath) {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestPolkitVersionGate(t *testing.T) {
+	for v, ok := range map[string]bool{"0.105": false, "0.106": true, "0.120": true, "0.99": false, "121": true, "124": true, "120": false, "1.5": false, "x": false} {
+		root := t.TempDir()
+		res, _ := NewPolkitBlock(root, haveAll, pkVer(v), nil).Apply(nil)
+		if (res == applied) != ok || (!ok && (res.Code != "polkit_too_old" || exists(root, polkitRulePath))) {
+			t.Errorf("%s: %+v (qoida yozildi=%v)", v, res, exists(root, polkitRulePath))
+		}
+	}
+}
+
+func TestPolkitUnreadableVersionFailsClosed(t *testing.T) {
+	bad := func(string, ...string) (string, error) { return "", errors.New("pkaction ishlamadi") }
+	res, _ := NewPolkitBlock(t.TempDir(), haveAll, bad, nil).Apply(nil)
+	if res.State != hub.RuleFailed || res.Code != "polkit_too_old" {
 		t.Fatalf("%+v", res)
 	}
 }
 
 func TestPolkitSuspendRemovesFileAndApplyReturnsIt(t *testing.T) {
 	root := t.TempDir()
-	b := NewPolkitBlock(root, haveAll, nil)
+	b := NewPolkitBlock(root, haveAll, pk124, nil)
 	b.Apply(nil)
 	if err := b.Suspend(); err != nil || exists(root, polkitRulePath) {
 		t.Fatalf("olib turish: %v, fayl bor=%v", err, exists(root, polkitRulePath))
@@ -103,7 +130,7 @@ func TestPolkitSuspendRemovesFileAndApplyReturnsIt(t *testing.T) {
 
 func TestDeletedPolkitFileIsRewrittenAndEngineReportsRepaired(t *testing.T) {
 	root := t.TempDir()
-	e := NewEngine(Deps{AppBlock: NewPolkitBlock(root, haveAll, nil)})
+	e := NewEngine(Deps{AppBlock: NewPolkitBlock(root, haveAll, pk124, nil)})
 	r := hub.OSRules{BlockAppInstall: true}
 	if _, repaired := e.Apply(r, student, false); len(repaired) != 1 {
 		t.Fatalf("birinchi qo'llash ham qayta yozish: %v", repaired)
@@ -122,7 +149,7 @@ func TestDeletedPolkitFileIsRewrittenAndEngineReportsRepaired(t *testing.T) {
 
 func TestSuspensionLiftRestoresPolkitRuleWithoutRepaired(t *testing.T) {
 	root := t.TempDir()
-	e := NewEngine(Deps{AppBlock: NewPolkitBlock(root, haveAll, nil)})
+	e := NewEngine(Deps{AppBlock: NewPolkitBlock(root, haveAll, pk124, nil)})
 	r := hub.OSRules{BlockAppInstall: true}
 	e.Apply(r, student, false)
 	if rules, _ := e.Apply(r, student, true); rules[keyBlockAppInstall].Code != "suspended" || exists(root, polkitRulePath) {
@@ -145,9 +172,10 @@ func (f *fakeDconf) run(name string, args ...string) (string, error) {
 	return "", f.err
 }
 
-// gnome GNOME sxemasi bor ildiz.
+// gnome GNOME Shell va sxemasi bor ildiz.
 func gnome(t *testing.T) string {
 	root := t.TempDir()
+	wr(t, root, "usr/bin/gnome-shell", "")
 	wr(t, root, "usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.xml", "")
 	return root
 }
@@ -208,6 +236,12 @@ func TestDconfMissingOrNotGnomeIsUnsupported(t *testing.T) {
 	if NewDconfWallpaper(t.TempDir(), (&fakeDconf{}).run, haveAll, nil) != nil {
 		t.Fatal("GNOME emas: nil")
 	}
+	// KDE/Cinnamon: sxema paketi (gsettings-desktop-schemas) bor, gnome-shell yo'q.
+	kde := t.TempDir()
+	wr(t, kde, "usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.xml", "")
+	if NewDconfWallpaper(kde, (&fakeDconf{}).run, haveAll, nil) != nil {
+		t.Fatal("gnome-shell yo'q: nil")
+	}
 	e := NewEngine(Deps{Wallpaper: NewDconfWallpaper(t.TempDir(), nil, haveNone, nil)})
 	rules, _ := e.Apply(hub.OSRules{LockWallpaper: true}, student, false)
 	if rules[keyLockWallpaper].State != hub.RuleUnsupported {
@@ -259,7 +293,7 @@ func TestEngineUsesCodedErrorForWallpaper(t *testing.T) {
 
 func TestLinuxStandardUserFollowsEngineSemantics(t *testing.T) {
 	root := t.TempDir()
-	e := NewEngine(Deps{AppBlock: NewPolkitBlock(root, haveAll, nil)})
+	e := NewEngine(Deps{AppBlock: NewPolkitBlock(root, haveAll, pk124, nil)})
 	unixAdmin := &hub.ConsoleUser{SID: "uid:1000", Name: "alice", Admin: true}
 	rules, _ := e.Apply(all, unixAdmin, false)
 	if rules[keyStandardUser] != isAdmin {
@@ -273,7 +307,7 @@ func TestLinuxStandardUserFollowsEngineSemantics(t *testing.T) {
 
 func TestRemoveLinuxDeletesBothFilesAndRecompilesOnce(t *testing.T) {
 	root, f := gnome(t), &fakeDconf{}
-	NewPolkitBlock(root, haveAll, nil).Apply(nil)
+	NewPolkitBlock(root, haveAll, pk124, nil).Apply(nil)
 	NewDconfWallpaper(root, f.run, haveAll, nil).Lock("uid:1")
 	f.calls = nil
 	if err := RemoveLinux(root, f.run, haveAll); err != nil {

@@ -71,7 +71,8 @@ func newUnixWorld(t *testing.T, opts ...func(*unixEnv)) *unixWorld {
 	w.run = &fakeRun{out: map[string]string{
 		"loginctl list-sessions --no-legend":                           "3 1000 alice seat0 tty2\n",
 		"loginctl show-session 3 -p User -p Active -p Class -p Remote": showSession("1000", "yes", "user", "no"),
-		showCmdLinux: "LoadState=loaded\nActiveState=active\n",
+		showCmdLinux:         "LoadState=loaded\nActiveState=active\n",
+		"pkaction --version": "pkaction version 124\n",
 	}}
 	addProc(t, proc, 77, testCompanionExe, 1000, testCompanionExe+"\x00")
 	env := unixEnv{
@@ -192,6 +193,7 @@ func haveTools(names ...string) func(string) bool {
 func TestUnixLinuxOSRulesAreEnforcedAndReportedTruthfully(t *testing.T) {
 	w := newUnixWorld(t, func(e *unixEnv) {
 		e.Have = haveTools("pkaction", "dconf")
+		writeFS(t, e.FSRoot, "usr/bin/gnome-shell", "")
 		writeFS(t, e.FSRoot, "usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.xml", "") // GNOME bor
 	})
 	w.hub.raw = osAll()
@@ -221,6 +223,27 @@ func TestUnixLinuxOSRulesAreEnforcedAndReportedTruthfully(t *testing.T) {
 	}
 	if rep := w.lastReceipt().Repaired; !slices.Contains(rep, "os.blockAppInstall") {
 		t.Fatalf("repaired = %v", rep)
+	}
+}
+
+func TestUnixLinuxOldPolkitIsNeverReportedApplied(t *testing.T) {
+	w := newUnixWorld(t, func(e *unixEnv) {
+		e.Have = haveTools("pkaction")
+		run := e.Run
+		e.Run = func(name string, args ...string) (string, error) {
+			if name == "pkaction" {
+				return "pkaction version 0.105\n", nil
+			}
+			return run(name, args...)
+		}
+	})
+	w.hub.raw = osAll()
+	w.steps(6)
+	if got := w.lastReceipt().Rules["os.blockAppInstall"]; got.State != hub.RuleFailed || got.Code != "polkit_too_old" {
+		t.Fatalf("os.blockAppInstall = %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(w.fs, "etc/polkit-1/rules.d/49-netschool.rules")); err == nil {
+		t.Fatal("eski polkit: fayl yozilmasligi kerak")
 	}
 }
 

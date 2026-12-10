@@ -161,7 +161,7 @@ func newUnixBaseline(e unixEnv, h PolicyHub, system unixSystem, worker *Worker) 
 			have = func(string) bool { return false }
 		}
 		d := osrules.Deps{
-			AppBlock:  osrules.NewPolkitBlock(e.FSRoot, have, e.Log),
+			AppBlock:  osrules.NewPolkitBlock(e.FSRoot, have, e.Run, e.Log),
 			Wallpaper: osrules.NewDconfWallpaper(e.FSRoot, e.Run, have, e.Log),
 			Log:       e.Log,
 		}

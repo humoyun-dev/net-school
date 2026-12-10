@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/browser"
@@ -17,10 +19,13 @@ const (
 	polkitRulePath   = "etc/polkit-1/rules.d/49-netschool.rules"
 	dconfProfilePath = "etc/dconf/profile/user"
 	dconfLockPath    = "etc/dconf/db/local.d/locks/netschool"
-	// gnomeSchema GNOME ish stoli o'rnatilganini bildiradi (KDE/boshqa muhitda oboi qulfi ta'sirsiz bo'lardi).
+	// gnomeShell GNOME ish stoli o'rnatilganini bildiradi: sxema fayli (gsettings-desktop-schemas) KDE/Cinnamon'da
+	// ham bor, shuning uchun u yolg'iz yetmaydi (oboi qulfi o'sha muhitlarda ta'sirsiz bo'lardi).
+	gnomeShell  = "usr/bin/gnome-shell"
 	gnomeSchema = "usr/share/glib-2.0/schemas/org.gnome.desktop.background.gschema.xml"
 
 	codePolkitMissing   = "polkit_missing"
+	codePolkitTooOld    = "polkit_too_old"
 	codeDconfConflict   = "dconf_profile_conflict"
 	dconfUserDB         = "user-db:user"
 	dconfLocalDB        = "system-db:local"
@@ -75,18 +80,46 @@ func exists(root, rel string) bool {
 }
 
 type polkitBlock struct {
-	root string
-	have func(name string) bool
-	log  func(format string, args ...any)
+	root   string
+	have   func(name string) bool
+	log    func(format string, args ...any)
+	modern bool // polkit JS qoidalarini o'qiydi (ishga tushganda bir marta aniqlanadi)
 }
 
-// NewPolkitBlock Linux dastur taqiqi porti. have — buyruq tizim papkalarida bormi (syscmd).
+var pkactionVersion = regexp.MustCompile(`(\d+)(?:\.(\d+))?\s*$`)
+
+// jsRulesSupported `pkaction --version` chiqishidan: 0.N (N >= 106) yoki butun son (>= 121). 0.105 va undan eski
+// polkit JS qoidalarini e'tiborsiz qoldiradi (faqat .pkla): taqiq "qo'llandi" deb yolg'on aytmasin. Noma'lum — eski.
+func jsRulesSupported(out string) bool {
+	m := pkactionVersion.FindStringSubmatch(strings.TrimSpace(out))
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	if m[2] == "" {
+		return major >= 121
+	}
+	minor, _ := strconv.Atoi(m[2])
+	return major == 0 && minor >= 106
+}
+
+// NewPolkitBlock Linux dastur taqiqi porti. have — buyruq tizim papkalarida bormi (syscmd), run — `pkaction --version`
+// uchun (bir marta, shu yerda). pkaction yo'q yoki versiya o'qilmasa — fail-closed (`polkit_too_old`).
 // `os.allowedApps` Linux'da ta'sirsiz: imzo modeli yo'q, istisnolar polkit qoidasiga kirmaydi.
-func NewPolkitBlock(root string, have func(name string) bool, log func(string, ...any)) AppBlock {
+// shortcut: versiya ishga tushganda bir marta o'qiladi; polkit keyin yangilansa helper qayta ishga tushguncha ko'rinmaydi.
+func NewPolkitBlock(root string, have func(name string) bool, run Runner, log func(string, ...any)) AppBlock {
 	if log == nil {
 		log = func(string, ...any) {}
 	}
-	return polkitBlock{root: root, have: have, log: log}
+	p := polkitBlock{root: root, have: have, log: log}
+	if have("pkaction") && run != nil {
+		out, err := run("pkaction", "--version")
+		p.modern = err == nil && jsRulesSupported(out)
+		if !p.modern {
+			log("polkit versiyasi JS qoidalari uchun yaroqsiz yoki o'qilmadi: %q %v", strings.TrimSpace(out), err)
+		}
+	}
+	return p
 }
 
 func (p polkitBlock) installed() bool {
@@ -101,10 +134,13 @@ func (p polkitBlock) installed() bool {
 	return false
 }
 
-// Apply faylni yozadi/qaytadan yozadi (changed — fayl yo'q yoki o'zgargan edi); polkit yo'q — `polkit_missing`.
+// Apply faylni yozadi/qaytadan yozadi (changed — fayl yo'q yoki o'zgargan edi); polkit yo'q — `polkit_missing`, eski/noma'lum — `polkit_too_old`.
 func (p polkitBlock) Apply([]hub.AllowedApp) (hub.RuleResult, bool) {
 	if !p.installed() {
 		return failed(codePolkitMissing), false
+	}
+	if !p.modern {
+		return failed(codePolkitTooOld), false
 	}
 	changed, err := put(p.root, polkitRulePath, []byte(PolkitRule))
 	if err != nil {
@@ -131,13 +167,14 @@ type dconfWallpaper struct {
 	log  func(format string, args ...any)
 }
 
-// NewDconfWallpaper GNOME oboi qulfi porti. dconf yoki GNOME sxemasi yo'q — nil (engine `unsupported` beradi).
+// NewDconfWallpaper GNOME oboi qulfi porti. dconf, GNOME Shell yoki GNOME sxemasi yo'q — nil (engine `unsupported` beradi).
+// shortcut: GNOME bilan birga boshqa ish stoli (KDE) o'rnatilgan mashinada qulf faqat GNOME seansiga ta'sir qiladi.
 // shortcut: bu tekshiruv ishga tushganda bir marta; keyin o'rnatilgan dconf helper qayta ishga tushguncha ko'rinmaydi.
 //
 // Qulf mashina darajasida (foydalanuvchi bo'yicha emas): engine'ning per-SID chaqiruvlari shu bitta qulfga
 // tushadi. Admin konsolda Unlock hech narsa qilmaydi (qulf turadi, spec), qoida o'chganda UnlockAll olib tashlaydi.
 func NewDconfWallpaper(root string, run Runner, have func(name string) bool, log func(string, ...any)) Wallpaper {
-	if !have("dconf") || !exists(root, gnomeSchema) {
+	if !have("dconf") || !exists(root, gnomeShell) || !exists(root, gnomeSchema) {
 		return nil
 	}
 	if log == nil {
