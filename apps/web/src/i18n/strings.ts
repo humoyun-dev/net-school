@@ -638,6 +638,15 @@ export const uz = {
   'campuses.actions.code.unsupported_action': 'kampus bu amalni tanimadi',
   'campuses.actions.code.expired': "kampusda amal muddati o'tgan",
   'campuses.actions.code.devices_failed': 'hamma kompyuterda xato',
+  'campuses.actions.software': 'Dastur',
+  'campuses.actions.software.label': 'Dastur: {name}',
+  'campuses.actions.stage': '{stage}: jami {total}, bajarildi {done}, xato {failed}, kutilmoqda {pending}',
+  'campuses.actions.stage.downloading': 'Paket yuklanmoqda',
+  'campuses.actions.stage.deploying': 'Tarqatilmoqda',
+  'campuses.actions.code.hash_mismatch': 'paket fayli markazdagi nusxaga mos kelmadi',
+  'campuses.actions.code.package_invalid': 'paket yaroqsiz',
+  'campuses.actions.code.download_denied': 'markaz paketni berishni rad etdi',
+  'campuses.actions.code.cancelled': 'bekor qilindi',
   'campuses.actions.cancel': 'Bekor qilish: {action}',
 };
 
@@ -1283,6 +1292,15 @@ const ru: Strings = {
   'campuses.actions.code.unsupported_action': 'кампус не распознал это действие',
   'campuses.actions.code.expired': 'срок действия истёк на кампусе',
   'campuses.actions.code.devices_failed': 'ошибка на всех компьютерах',
+  'campuses.actions.software': 'Программа',
+  'campuses.actions.software.label': 'Программа: {name}',
+  'campuses.actions.stage': '{stage}: всего {total}, выполнено {done}, ошибок {failed}, ожидает {pending}',
+  'campuses.actions.stage.downloading': 'Загрузка пакета',
+  'campuses.actions.stage.deploying': 'Установка',
+  'campuses.actions.code.hash_mismatch': 'файл пакета не совпал с копией на центральном хабе',
+  'campuses.actions.code.package_invalid': 'пакет недействителен',
+  'campuses.actions.code.download_denied': 'центральный хаб отказал в выдаче пакета',
+  'campuses.actions.code.cancelled': 'отменено',
   'campuses.actions.cancel': 'Отменить: {action}',
 };
 
@@ -1923,6 +1941,15 @@ const en: Strings = {
   'campuses.actions.code.unsupported_action': 'the campus did not recognize this action',
   'campuses.actions.code.expired': 'the action expired at the campus',
   'campuses.actions.code.devices_failed': 'failed on every computer',
+  'campuses.actions.software': 'Software',
+  'campuses.actions.software.label': 'Software: {name}',
+  'campuses.actions.stage': '{stage}: total {total}, done {done}, failed {failed}, pending {pending}',
+  'campuses.actions.stage.downloading': 'Downloading the package',
+  'campuses.actions.stage.deploying': 'Deploying',
+  'campuses.actions.code.hash_mismatch': 'the package file did not match the central hub copy',
+  'campuses.actions.code.package_invalid': 'the package is invalid',
+  'campuses.actions.code.download_denied': 'the central hub refused to serve the package',
+  'campuses.actions.code.cancelled': 'cancelled',
   'campuses.actions.cancel': 'Cancel: {action}',
 };
 
