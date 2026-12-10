@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"time"
@@ -216,7 +217,7 @@ func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool
 	a.nextApply = now + PolicyDriftInterval
 	changed, err := a.d.Apply(*a.current)
 	a.applyErr = err
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrUnsupported) {
 		a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
 	}
 	var repaired []string
@@ -249,7 +250,9 @@ func (a *PolicyAgent) applyBrowserWhilePending(now time.Duration) {
 	changed, err := a.d.Apply(*a.current)
 	a.applyErr = err
 	if err != nil {
-		a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
+		if !errors.Is(err, ErrUnsupported) {
+			a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
+		}
 		return
 	}
 	if a.appliedHash == a.current.Hash && len(changed) > 0 {
@@ -295,7 +298,11 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResult {
 	p := a.current
 	rules := map[string]hub.RuleResult{}
+	unsupported := errors.Is(a.applyErr, ErrUnsupported)
 	result := func() hub.RuleResult {
+		if unsupported {
+			return hub.RuleResult{State: hub.RuleUnsupported, Code: "unsupported_os"}
+		}
 		if a.applyErr != nil {
 			return hub.RuleResult{State: hub.RuleFailed, Code: "apply_failed"}
 		}
@@ -308,7 +315,9 @@ func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResul
 		}
 		rules["browser.managed"] = managed
 		only := hub.RuleResult{State: hub.RuleApplied}
-		if hasSession {
+		if unsupported {
+			only = result()
+		} else if hasSession {
 			names, err := a.d.Unmanaged(s.ID)
 			switch {
 			case err != nil:

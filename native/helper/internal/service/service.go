@@ -52,6 +52,10 @@ const (
 	StopTimeout = 30 * time.Second
 )
 
+// ErrUnsupported port bu OS'da hech narsa qo'llamaydi (Unix'da reyestr siyosati va brauzer siyosati hali yo'q):
+// bloklash holati `off`, receipt qoidalari `unsupported` (hech qachon `applied` emas).
+var ErrUnsupported = errors.New("bu OS'da qo'llab-quvvatlanmaydi")
+
 // Session faol konsol sessiyasi va unga kirgan foydalanuvchi (session.Session'ning toza nusxasi).
 type Session struct {
 	ID      uint32
@@ -481,6 +485,10 @@ func (s *Service) release(ctx context.Context) {
 // bo'lmaydi), shuning uchun holat `failed`, qolgan komponentlar yoqilgan qoladi.
 func (s *Service) applyPolicy() {
 	err := s.d.Policy.Apply(s.session.UserSID)
+	if errors.Is(err, ErrUnsupported) {
+		s.policyState = hub.ComponentOff
+		return
+	}
 	s.note("siyosat", err)
 	if err != nil {
 		s.policyState = hub.ComponentFailed

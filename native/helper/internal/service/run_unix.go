@@ -1,0 +1,177 @@
+//go:build linux || darwin
+
+package service
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os"
+	"os/signal"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
+	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
+	"github.com/humoyun-dev/net-school/native/helper/internal/lock"
+	"github.com/humoyun-dev/net-school/native/helper/internal/meshwatch"
+	"github.com/humoyun-dev/net-school/native/helper/internal/version"
+)
+
+// unixEnv Unix xizmatining tashqi dunyosi: yo'llar, buyruqlar, /proc va fayl tizimi ildizlari. Testlarda soxta.
+type unixEnv struct {
+	GOOS  string
+	Paths layout.Paths
+	Run   Runner
+	// ProcRoot Linux'da `/proc`; ConsoleOwner macOS'da `/dev/console` egasi; FSRoot `/etc` ildizi ("" — haqiqiy).
+	ProcRoot     string
+	ConsoleOwner func() (uint32, error)
+	FSRoot       string
+	Clock        lock.Clock
+	LoadHub      func() (Hub, error)
+	// VerifyDir helper katalogi ishonchlimi (DirGate): aks holda device.json, helper.key va lock.json o'qilmaydi.
+	VerifyDir func() bool
+	Log       Logger
+}
+
+// Run helper'ni systemd/launchd daemon'i sifatida ishga tushiradi; SIGTERM/SIGINT'da tozalab qaytadi (nil).
+func Run() error {
+	logger := log.New(os.Stderr, "netschool-helper: ", log.LstdFlags)
+	logf := func(format string, args ...any) { logger.Printf(format, args...) }
+	p, err := layout.ForOS(runtime.GOOS)
+	if err != nil {
+		return err
+	}
+	s := newUnixService(unixEnv{
+		GOOS: runtime.GOOS, Paths: p, Run: execRunner, ProcRoot: "/proc", ConsoleOwner: devConsoleOwner,
+		Clock:     newUnixClock(),
+		LoadHub:   func() (Hub, error) { return LoadHub(p.DeviceJSON, p.HubCA, p.HelperKey) },
+		VerifyDir: unixDataDirVerifier(p.HelperData, logf),
+		Log:       logf,
+	})
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	logf("NetSchool Helper %s ishga tushdi", version.Version)
+	runLoop(ctx, s)
+	logf("NetSchool Helper to'xtadi")
+	return nil
+}
+
+// runLoop Start, har StepInterval'da Step, ctx bekor bo'lganda Stop (Windows xizmat tsikli bilan bir xil tartib).
+func runLoop(ctx context.Context, s *Service) {
+	s.Start(ctx)
+	t := time.NewTicker(StepInterval)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		s.Step(ctx)
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+	s.Stop()
+}
+
+// newUnixService orkestrni Unix portlari bilan yig'adi. Majburlash portlari (hook, process guard, CAD, reyestr
+// siyosati, dastur o'rnatish, hisob amallari) yo'q: holatda `off`, receipt'da `unsupported`.
+func newUnixService(e unixEnv) *Service {
+	gate := NewDirGate(e.VerifyDir, e.Clock)
+	gate.Verified()
+	hubClient := NewLazyHub(GatedLoad(gate, e.LoadHub), e.Clock)
+	system := unixSystem{goos: e.GOOS, root: e.FSRoot, run: e.Run}
+	scan := scanProcFS(e.ProcRoot, e.Paths.CompanionExe)
+	if e.GOOS == "darwin" {
+		scan = scanPS(e.Run, e.Paths.CompanionExe)
+	}
+	return New(Deps{
+		Hub:       hubClient,
+		Baseline:  newUnixBaseline(e.Paths, hubClient.(PolicyHub), e.Log),
+		Lock:      lock.New(e.Clock, GatedStore(gate, lock.NewFileStore(e.Paths.Lock))),
+		Policy:    noopPolicy{},
+		Guard:     noopGuard{},
+		ProcGuard: noopProcGuard{},
+		CAD:       noopCAD{},
+		Companion: newCompanionWatch(scan, e.Clock),
+		GuardProc: noopChild{},
+		Mesh:      unixMesh{meshwatch.New(e.GOOS, e.Run)},
+		Sessions:  consoleSessions{goos: e.GOOS, run: e.Run, owner: e.ConsoleOwner},
+		Shell:     noopShell{},
+		Clock:     e.Clock,
+		Log:       e.Log,
+		Version:   version.Version,
+		DataDir:   gate,
+		Inventory: func(s Session, hasSession bool) (*hub.Inventory, error) {
+			return accounts.Collect(system, s.ID, hasSession)
+		},
+	})
+}
+
+// newUnixBaseline bazaviy siyosat agenti: siyosatni hub'dan oladi va keshlaydi, lekin brauzer siyosati (keyingi
+// bo'lak) va `os.*` qoidalari hali qo'llanmaydi: receipt'da hammasi `unsupported`.
+func newUnixBaseline(p layout.Paths, h PolicyHub, warn Logger) *PolicyAgent {
+	return NewPolicyAgent(PolicyDeps{
+		Fetch: func(ctx context.Context) ([]byte, error) {
+			_, raw, err := h.BaselinePolicyRaw(ctx)
+			return raw, err
+		},
+		Report:    h.ReportPolicyReceipt,
+		LoadCache: func() ([]byte, error) { return readOptional(p.BaselineCache) },
+		SaveCache: func(raw []byte) error { return writeReplace(p.BaselineCache, raw) },
+		Apply:     func(hub.BaselinePolicy) ([]string, error) { return nil, ErrUnsupported },
+		OS:        unsupportedOS,
+		Log:       warn,
+	})
+}
+
+// unixMesh meshwatch.Watcher: MeshAgent o'rnatilmagan bo'lsa Check buni jurnalga bir marta yozadi, Restart esa
+// sukut bilan hech narsa qilmaydi (hub oflayn deyishi o'rnatilmagan agentni "tiklash" urinishiga sabab emas).
+type unixMesh struct{ w *meshwatch.Watcher }
+
+func (m unixMesh) Check() (string, error) { return m.w.Check() }
+func (m unixMesh) Restart() error {
+	if err := m.w.Restart(); !errors.Is(err, meshwatch.ErrNotInstalled) {
+		return err
+	}
+	return nil
+}
+
+// unixDataDirVerifier helper katalogi: oddiy katalog (symlink emas), egasi root va guruh/boshqalarga yopiq (0700).
+// Yiqilish bir marta, tiklanish bir marta jurnalga yoziladi.
+func unixDataDirVerifier(dir string, log Logger) func() bool {
+	failedLogged := false
+	return func() bool {
+		err := checkTrustedDir(dir)
+		if err != nil {
+			if !failedLogged {
+				log("helper katalogi tekshiruvdan o'tmadi, konfiguratsiya o'qilmaydi (har %s qayta uriniladi): %v", VerifyRetry, err)
+				failedLogged = true
+			}
+			return false
+		}
+		if failedLogged {
+			log("helper katalogi tekshirildi, konfiguratsiya yuklanadi")
+		}
+		return true
+	}
+}
+
+func checkTrustedDir(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	switch {
+	case !ok:
+		return errors.New("katalog egasi o'qilmadi")
+	case !fi.IsDir():
+		return errors.New("oddiy katalog emas (symlink?)")
+	case st.Uid != 0:
+		return errors.New("egasi root emas")
+	case fi.Mode().Perm()&0o077 != 0:
+		return errors.New("guruh yoki boshqalar kira oladi (0700 kerak)")
+	}
+	return nil
+}

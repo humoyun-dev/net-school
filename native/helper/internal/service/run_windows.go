@@ -109,29 +109,6 @@ func resolvePaths() (paths, error) {
 	}, nil
 }
 
-// loadHub device.json, hub-ca.pem va helper.key'dan imzolangan hub mijozini yasaydi.
-func loadHub(p paths) (Hub, error) {
-	raw, err := os.ReadFile(p.deviceJSON)
-	if err != nil {
-		return nil, fmt.Errorf("helper device.json o'qilmadi (helper o'rnatilmagan yoki qurilma ro'yxatdan o'tmagan?): %w", err)
-	}
-	cfg, err := ParseDeviceConfig(raw)
-	if err != nil {
-		return nil, err
-	}
-	ca, err := os.ReadFile(p.hubCA)
-	if errors.Is(err, os.ErrNotExist) {
-		ca = nil
-	} else if err != nil {
-		return nil, fmt.Errorf("hub-ca.pem o'qilmadi: %w", err)
-	}
-	key, err := hub.LoadKey(p.helperKey)
-	if err != nil {
-		return nil, err
-	}
-	return hub.NewClient(cfg.HubOrigin, ca, hub.NewSigner(cfg.DeviceID, key, "helper", time.Now))
-}
-
 // Run helper'ni Windows xizmati sifatida ishga tushiradi (SCM'dan chaqirilganda). Xizmat to'xtaguncha qaytmaydi.
 func Run() error { return winsvc.Run(Name, &handler{}) }
 
@@ -182,7 +159,7 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 	if err := AllowInteractiveQuery(); err != nil {
 		log.Warn("xizmat jarayoni DACL'i yangilanmadi: %v", err)
 	}
-	hubClient := NewLazyHub(GatedLoad(gate, func() (Hub, error) { return loadHub(p) }), clock)
+	hubClient := NewLazyHub(GatedLoad(gate, func() (Hub, error) { return LoadHub(p.deviceJSON, p.hubCA, p.helperKey) }), clock)
 	system := accounts.NewSystem()
 	// Bitta worker: inventar, hisob amali va konsol tekshiruvi DC'ni kutsa ham Step (dars bloki) to'xtamaydi.
 	worker := NewWorker()
