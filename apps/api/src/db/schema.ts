@@ -1051,7 +1051,9 @@ export const softwarePackages = pgTable(
     // Paket mo'ljallangan OS (windows|linux|darwin); MSI doim windows.
     os: text('os').notNull().default('windows'),
     // Paket formati: msi | nsu | deb | rpm | pkg.
-    format: text('format').notNull().default('msi'),
+    format: text('format', { enum: ['msi', 'nsu', 'deb', 'rpm', 'pkg'] })
+      .notNull()
+      .default('msi'),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     retiredAt: timestamp('retired_at', { withTimezone: true }),

@@ -40,8 +40,14 @@ type PackageRow = typeof softwarePackages.$inferSelect;
 export const packageFormat = (fileName: string): PackageFormat =>
   (fileName.toLowerCase().match(/\.(msi|nsu|deb|rpm|pkg)$/)?.[1] as PackageFormat | undefined) ?? 'msi';
 
-export const packageKind = (format: string): SoftwarePackage['kind'] =>
-  format === 'nsu' ? 'netschool' : (format as SoftwarePackage['kind']);
+const KIND: Record<PackageFormat, SoftwarePackage['kind']> = {
+  msi: 'msi',
+  nsu: 'netschool',
+  deb: 'deb',
+  rpm: 'rpm',
+  pkg: 'pkg',
+};
+export const packageKind = (format: PackageFormat): SoftwarePackage['kind'] => KIND[format];
 
 export const presentPackage = (p: PackageRow): SoftwarePackage => ({
   id: p.id,

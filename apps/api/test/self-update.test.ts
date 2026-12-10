@@ -144,7 +144,7 @@ describe('update rollout', () => {
     const wrong = await call('POST', '/software/actions/preview', boss, body(pkg.id, { type: 'install' }));
     expect(wrong.json.error.reason).toBe('package_kind');
     expect((await deploy()).status).toBe(202);
-    expect((await helper('/software-action')).action).toMatchObject({ type: 'update', publishers: [] });
+    expect((await helper('/software-action')).action).toMatchObject({ type: 'update', format: 'nsu', publishers: [] });
   });
 
   test('a helper that cannot update itself is reported as outdated', async () => {
