@@ -140,12 +140,11 @@ export class RolloutService {
     // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
     const unable = [
       ...rows.filter((r) => !r.helperPublicKey).map((d) => ({ ...d, code: 'no_helper' })),
+      // os_mismatch oldin: Unix helper `features`i bo'sh (outdated), lekin Windows `.nsu` uchun haqiqiy sabab — OS.
+      ...rows.filter((r) => r.helperPublicKey && osDiffers(r.os, pkg.os)).map((d) => ({ ...d, code: 'os_mismatch' })),
       ...rows
-        .filter((r) => r.helperPublicKey && outdated(r.helperStatus, input.type))
+        .filter((r) => r.helperPublicKey && !osDiffers(r.os, pkg.os) && outdated(r.helperStatus, input.type))
         .map((d) => ({ ...d, code: 'outdated' })),
-      ...rows
-        .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type) && osDiffers(r.os, pkg.os))
-        .map((d) => ({ ...d, code: 'os_mismatch' })),
     ];
 
     return this.idempotency.run(ctx, route, key, input, 202, async (tx) => {

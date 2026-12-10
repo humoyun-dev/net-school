@@ -969,7 +969,7 @@ export const accountActionTargets = pgTable(
     check('account_action_targets_status', sql`${t.status} in ('pending', 'done', 'failed', 'expired')`),
     check(
       'account_action_targets_reason',
-      sql`${t.reason} is null or (${t.reason} = 'no_helper' and ${t.status} = 'failed')`,
+      sql`${t.reason} is null or (${t.reason} in ('no_helper', 'unsupported_os') and ${t.status} = 'failed')`,
     ),
     // lock-state har so'rovda qurilma bo'yicha qidiradi.
     index('account_action_targets_pending').on(t.deviceId).where(sql`${t.status} = 'pending'`),

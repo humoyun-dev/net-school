@@ -167,6 +167,28 @@ describe('update rollout', () => {
     expect((await call('GET', `/software/actions/${id}`, boss)).json.targets[0]).toMatchObject({ code: 'outdated' });
   });
 
+  // Unix helper'da `features` bo'sh (outdated), lekin Windows `.nsu` uchun haqiqiy sabab — OS.
+  test('a Windows package for a Unix device with an empty feature list is os_mismatch, not outdated', async () => {
+    await setCapabilities(app.db.db, orgId, pc.id, {}, 'linux');
+    await app.db.db
+      .update(devices)
+      .set({
+        helperStatus: {
+          version: '1',
+          hook: 'off',
+          policy: 'off',
+          cad: 'unavailable',
+          companion: 'running',
+          meshAgent: 'running',
+          processGuard: 'off',
+          features: [],
+        },
+      })
+      .where(eq(devices.id, pc.id));
+    const id = (await deploy()).json.id as string;
+    expect((await call('GET', `/software/actions/${id}`, boss)).json.targets[0]).toMatchObject({ code: 'os_mismatch' });
+  });
+
   // Yangilanish Companion'ni qayta ishga tushiradi: dars paytida bloklangan sinf ochilib qolmasin.
   test('waits while the computer is in a lesson, without pausing the rollout', async () => {
     await setHeartbeat(app.db.db, pc.id, now);

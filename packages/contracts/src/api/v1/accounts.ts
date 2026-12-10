@@ -89,7 +89,7 @@ export const accountTargetSchema = z.object({
   hostname: z.string(),
   siteId: z.uuid(),
   status: accountTargetStatusSchema,
-  reason: z.literal('no_helper').nullable(),
+  reason: z.enum(['no_helper', 'unsupported_os']).nullable(),
   results: z.array(accountResultSchema),
   finishedAt: timestamp.nullable(),
 });

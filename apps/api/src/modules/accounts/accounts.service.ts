@@ -23,7 +23,7 @@ import { ApiError } from '../../common/errors.ts';
 import { Idempotency } from '../../common/idempotency.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { accountActions, accountActionTargets, devices } from '../../db/schema.ts';
+import { accountActions, accountActionTargets, deviceCapabilities, devices } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import type { AuthenticatedDevice } from '../devices/device-auth.guard.ts';
 import { HELPER_STATUS_FRESH_MS } from '../devices/enforcement.ts';
@@ -178,21 +178,23 @@ export class AccountsService {
         })
         .returning();
       if (!action) throw new Error('account action insert failed');
-      const keyed = new Set(
-        (
-          await tx
-            .select({ id: devices.id, key: devices.helperPublicKey })
-            .from(devices)
-            .where(
-              inArray(
-                devices.id,
-                found.map((d) => d.id),
-              ),
-            )
-        )
-          .filter((d) => d.key !== null)
-          .map((d) => d.id),
-      );
+      // Hisob amallarini faqat Windows helper bajaradi: Unix qurilmaga (P2h gacha) target darhol `unsupported_os` bilan
+      // yakunlanadi, aks holda 24 soat `pending` turib `expired` ("oflayn") bo'lib qolardi. Hisobot yo'q — noma'lum OS.
+      const ids = found.map((d) => d.id);
+      const deviceRows = await tx
+        .select({
+          id: devices.id,
+          key: devices.helperPublicKey,
+          os: sql<string | null>`${deviceCapabilities.report} ->> 'os'`,
+        })
+        .from(devices)
+        .leftJoin(deviceCapabilities, eq(deviceCapabilities.deviceId, devices.id))
+        .where(inArray(devices.id, ids));
+      const failure = new Map<string, 'no_helper' | 'unsupported_os'>();
+      for (const r of deviceRows) {
+        if (r.key === null) failure.set(r.id, 'no_helper');
+        else if (r.os !== null && r.os !== 'windows') failure.set(r.id, 'unsupported_os');
+      }
       // Bo'laklab: PostgreSQL parametrlar chegarasi (power amallaridagi kabi).
       for (let i = 0; i < found.length; i += TARGET_INSERT_CHUNK) {
         await tx.insert(accountActionTargets).values(
@@ -201,9 +203,9 @@ export class AccountsService {
             deviceId: d.id,
             organizationId: actor.organizationId,
             siteId: d.siteId,
-            status: keyed.has(d.id) ? 'pending' : 'failed',
-            reason: keyed.has(d.id) ? null : 'no_helper',
-            finishedAt: keyed.has(d.id) ? null : at,
+            status: failure.has(d.id) ? 'failed' : 'pending',
+            reason: failure.get(d.id) ?? null,
+            finishedAt: failure.has(d.id) ? at : null,
             updatedAt: at,
           })),
         );
@@ -223,19 +225,20 @@ export class AccountsService {
             accounts: input.accounts,
             scope: scopeSummary(input.scope),
             deviceCount: found.length,
-            noHelper: found.length - keyed.size,
+            noHelper: [...failure.values()].filter((r) => r === 'no_helper').length,
+            unsupportedOs: [...failure.values()].filter((r) => r === 'unsupported_os').length,
           },
         },
         ctx.correlationId,
       );
       // Darhol yakunlangan target'lar ham qurilma natijasi: har biri auditda (dizayn §5.3).
-      for (const d of found.filter((x) => !keyed.has(x.id))) {
+      for (const d of found.filter((x) => failure.has(x.id))) {
         await this.#auditResult(
           tx,
           { organizationId: actor.organizationId, siteId: d.siteId, deviceId: d.id },
           'failed',
           ctx.correlationId,
-          { actionId: action.id, type: input.type, status: 'failed', reason: 'no_helper' },
+          { actionId: action.id, type: input.type, status: 'failed', reason: failure.get(d.id) },
         );
       }
       const [view] = await this.#summaries(tx, [action]);
