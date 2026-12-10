@@ -326,6 +326,41 @@ func TestPkgInstallsOnlyWithADeveloperIDInstallerSignature(t *testing.T) {
 	}
 }
 
+// sigRealNode — haqiqiy macOS 15.8 `pkgutil --check-signature` chiqishi (nodejs.org node-v22.12.0.pkg, Developer ID
+// Installer, notarizatsiyali), 2026-12-10 shu Mac'da olingan.
+const sigRealNode = `Package "node.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Notarization: trusted by the Apple notary service
+   Signed with a trusted timestamp on: 2024-12-02 08:12:09 +0000
+   Certificate Chain:
+    1. Developer ID Installer: Node.js Foundation (HX7739G8FX)
+       SHA256 Fingerprint:
+           12 88 B9 4D 11 C6 8D 19 9A 3B EC C6 CF 9D 68 8B EA D8 DD 48 05 74 
+           52 73 73 47 DE B8 6C BB 27 2F
+       ------------------------------------------------------------------------
+    2. Developer ID Certification Authority
+       Expires: 2027-02-01 22:12:15 +0000
+       SHA256 Fingerprint:
+           7A FC 9D 01 A6 2F 03 A2 DE 96 37 93 6D 4A FE 68 09 0D 2D E1 8D 03 
+           F2 9C 88 CF B0 B1 BA 63 58 7F
+       ------------------------------------------------------------------------
+    3. Apple Root CA
+       Expires: 2035-02-09 21:40:36 +0000
+       SHA256 Fingerprint:
+           B0 B1 73 0E CB C7 FF 45 05 14 2C 49 F1 29 5E 6E DA 6B CA ED 7E 2C 
+           68 C5 BE 91 B5 A1 10 01 F0 24
+
+`
+
+func TestPkgAcceptsRealDeveloperIDOutput(t *testing.T) {
+	check := "pkgutil --check-signature " + pkgPath
+	f := &fakeRunner{have: []string{"pkgutil", "installer"}, out: map[string]string{check: sigRealNode}}
+	r, err := darwin(f).Run(context.Background(), Package{Type: "install", Format: "pkg"}, pkgPath)
+	if err != nil || r != (Result{Outcome: Done}) || !f.ran("installer -pkg") {
+		t.Fatalf("%+v %v calls=%q", r, err, f.calls)
+	}
+}
+
 // pkgutil tugamasa (osilib qoldi yoki ishga tushmadi) bu imzo yomonligi emas: alohida kod, o'rnatilmaydi.
 func TestSignatureCheckThatDoesNotFinishHasItsOwnCode(t *testing.T) {
 	check := "pkgutil --check-signature " + pkgPath
