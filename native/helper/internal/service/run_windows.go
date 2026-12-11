@@ -163,12 +163,15 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 	system := accounts.NewSystem()
 	// Bitta worker: inventar, hisob amali va konsol tekshiruvi DC'ni kutsa ham Step (dars bloki) to'xtamaydi.
 	worker := NewWorker()
+	// Faqat shovqinli agent ogohlantirishlari (UnlockAll, hisob qayta urinishi) limiter ortida; Service.Log va
+	// dataDirVerifier to'g'ridan-to'g'ri yozadi (tiklanishdan keyingi xato yashirilmasin). Har agentga alohida limiter.
+	warnBaseline, warnAccounts, warnSoftware := new(logLimiter).wrap(log.Warn), new(logLimiter).wrap(log.Warn), new(logLimiter).wrap(log.Warn)
 	s := New(Deps{
 		Hub:       hubClient,
 		Worker:    worker,
-		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), system, worker, log.Warn),
-		Accounts:  newAccountAgent(p, hubClient.(AccountHub), system, worker, log.Warn),
-		Software:  newSoftwareAgent(p, hubClient.(SoftwareHub), log.Warn),
+		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), system, worker, warnBaseline),
+		Accounts:  newAccountAgent(p, hubClient.(AccountHub), system, worker, warnAccounts),
+		Software:  newSoftwareAgent(p, hubClient.(SoftwareHub), warnSoftware),
 		Lock:      lock.New(clock, GatedStore(gate, lock.NewFileStore(p.lock))),
 		Policy:    policy.NewPolicy(policy.NewRegistry(), p.policyJournal),
 		Guard:     link,

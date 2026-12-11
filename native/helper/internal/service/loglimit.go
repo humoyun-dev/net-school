@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -45,4 +46,13 @@ func (l *logLimiter) Allow(msg string) bool {
 	}
 	l.seen[msg] = now
 	return true
+}
+
+// wrap warn'ni limiter ortidan chaqiradi: bir xil xabar oyna ichida bir marta (shovqinli agent qayta urinishlari uchun).
+func (l *logLimiter) wrap(warn func(string, ...any)) func(string, ...any) {
+	return func(format string, args ...any) {
+		if msg := fmt.Sprintf(format, args...); l.Allow(msg) {
+			warn("%s", msg)
+		}
+	}
 }

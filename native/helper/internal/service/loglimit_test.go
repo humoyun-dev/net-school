@@ -39,3 +39,17 @@ func TestLogLimiterBoundedMemory(t *testing.T) {
 		t.Fatalf("seen = %d, chegara %d", len(l.seen), logLimiterMax)
 	}
 }
+
+func TestLogLimiterWrap(t *testing.T) {
+	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	var out []string
+	warn := (&logLimiter{now: func() time.Time { return now }}).wrap(func(f string, a ...any) { out = append(out, fmt.Sprintf(f, a...)) })
+	warn("xato: %d", 1)
+	warn("xato: %d", 1)
+	warn("xato: %d", 2)
+	now = now.Add(11 * time.Minute)
+	warn("xato: %d", 1)
+	if got := fmt.Sprint(out); got != "[xato: 1 xato: 2 xato: 1]" {
+		t.Fatalf("out = %v", got)
+	}
+}
