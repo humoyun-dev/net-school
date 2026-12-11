@@ -15,6 +15,7 @@ import { OverlayController } from '../core/overlay.ts';
 import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sync.ts';
 import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
+import { WallpaperGuard } from '../core/wallpaper-guard.ts';
 import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
 import { currentSessionId, platformFacts } from './platform.ts';
@@ -22,6 +23,7 @@ import { hardenSession } from './security.ts';
 import { createTray } from './tray.ts';
 import { startWebPipe, webPipeName, webSocketPath } from './web-pipe.ts';
 import { keyboardHookAvailable, WindowsKeyboardHook } from './win-keyboard-hook.ts';
+import { windowsWallpaper } from './win-wallpaper.ts';
 import { Windows } from './windows.ts';
 import { WindowsRegistry } from './windows-registry.ts';
 
@@ -189,6 +191,18 @@ async function main(): Promise<void> {
     await hardLock?.start();
     const restoreTimer = hardLock ? setInterval(() => void hardLock.reconcile(), 30_000) : null; // yo'qolgan hook va qolib ketgan siyosat
     restoreTimer?.unref();
+    // Oboi qulfi: Windows siyosati faqat Sozlamalarni to'sadi; boshqa yo'llar bilan o'zgargan oboi shu yerda qaytariladi.
+    let wallpaperTimer: NodeJS.Timeout | null = null;
+    if (process.platform === 'win32') {
+      try {
+        const { port, store } = windowsWallpaper(join(app.getPath('userData'), 'wallpaper'));
+        const guard = new WallpaperGuard(port, store, (message, err) => console.error(message, err));
+        wallpaperTimer = setInterval(() => guard.tick(policy.lockWallpaper()), 2000);
+        wallpaperTimer.unref();
+      } catch (err) {
+        console.error('wallpaper guard: skipped', err);
+      }
+    }
     await agent.start();
     // Web pipe: ochilmasa (koffi yo'q, nom band) extension ulanmaydi va panelda `extension_missing` ko'rinadi.
     const sessionId = process.platform === 'win32' ? currentSessionId() : null;
@@ -217,6 +231,7 @@ async function main(): Promise<void> {
       windows.allowClose();
       void agent.stop().finally(async () => {
         if (restoreTimer) clearInterval(restoreTimer);
+        if (wallpaperTimer) clearInterval(wallpaperTimer);
         await webPipe?.close();
         await hardLock?.dispose();
         cache.close();

@@ -111,6 +111,11 @@ export class PolicySync {
     };
   }
 
+  // Bazaviy siyosatda oboi qulfi yoqilganmi (oxirgi olingan yoki keshdagi).
+  lockWallpaper(): boolean {
+    return this.#baseline?.document.os.lockWallpaper ?? false;
+  }
+
   webFilterState(): 'available' | 'requires_setup' {
     return this.#fresh().length > 0 ? 'available' : 'requires_setup';
   }
