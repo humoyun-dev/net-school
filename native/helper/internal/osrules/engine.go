@@ -6,6 +6,7 @@ package osrules
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
@@ -190,6 +191,10 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 		if err != nil {
 			e.logError("oboi qulfi", err)
 			result = failed(codeApplyFailed)
+			var ce *CodedError
+			if errors.As(err, &ce) {
+				result = failed(ce.Code)
+			}
 		} else if changed {
 			repaired = append(repaired, keyLockWallpaper)
 		}

@@ -1,0 +1,2 @@
+ALTER TABLE "account_action_targets" DROP CONSTRAINT "account_action_targets_reason";--> statement-breakpoint
+ALTER TABLE "account_action_targets" ADD CONSTRAINT "account_action_targets_reason" CHECK ("account_action_targets"."reason" is null or ("account_action_targets"."reason" in ('no_helper', 'unsupported_os') and "account_action_targets"."status" = 'failed'));

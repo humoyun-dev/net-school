@@ -17,7 +17,7 @@ var thumb = strings.Repeat("c3", 20)
 func TestParseSoftwareAction(t *testing.T) {
 	good := `{"action":{"id":"` + actionID + `","type":"install","sha256":"` + sha + `","size":10,"publishers":["` + thumb + `"]}}`
 	a, err := ParseSoftwareAction([]byte(good))
-	if err != nil || !reflect.DeepEqual(*a, SoftwareAction{ID: actionID, Type: "install", SHA256: sha, Size: 10, Publishers: []string{thumb}}) {
+	if err != nil || !reflect.DeepEqual(*a, SoftwareAction{ID: actionID, Type: "install", Format: "msi", SHA256: sha, Size: 10, Publishers: []string{thumb}}) {
 		t.Fatalf("%+v %v", a, err)
 	}
 	if a, err := ParseSoftwareAction([]byte(`{"action":null}`)); err != nil || a != nil {
@@ -32,6 +32,25 @@ func TestParseSoftwareAction(t *testing.T) {
 	} {
 		if a, err := ParseSoftwareAction([]byte(bad)); err == nil || a != nil {
 			t.Errorf("qabul qilindi: %s", bad)
+		}
+	}
+}
+
+// format maydoni: eski hub yubormaydi (msi), noma'lum qiymat ham msi (Windows xatti-harakati o'zgarmaydi).
+func TestSoftwareActionFormat(t *testing.T) {
+	head := `{"action":{"id":"` + actionID + `","type":"install","sha256":"` + sha + `","size":10,"publishers":[]`
+	for raw, want := range map[string]string{
+		head + `}}`:                   "msi",
+		head + `,"format":"deb"}}`:    "deb",
+		head + `,"format":"rpm"}}`:    "rpm",
+		head + `,"format":"pkg"}}`:    "pkg",
+		head + `,"format":"nsu"}}`:    "nsu",
+		head + `,"format":"future"}}`: "msi",
+		head + `,"format":""}}`:       "msi",
+	} {
+		a, err := ParseSoftwareAction([]byte(raw))
+		if err != nil || a.Format != want {
+			t.Errorf("%s: format %v, xato %v (kutilgan %q)", raw, a, err, want)
 		}
 	}
 }

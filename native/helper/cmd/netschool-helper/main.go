@@ -18,8 +18,9 @@ import (
 // command — bitta subbuyruq. args subbuyruq nomidan keyingi argumentlar.
 type command func(args []string, stdout, stderr io.Writer) int
 
-// commands — subbuyruqlar jadvali. run (xizmat), guard, install, uninstall, applocker-restore, helper-key va set-hub
-// faqat Windows'da ishlaydi (*_windows.go), boshqa OS'da xato bilan chiqadi (*_other.go).
+// commands — subbuyruqlar jadvali. run (xizmat), install, uninstall, helper-key va set-hub Windows, Linux va macOS'da
+// ishlaydi (*_windows.go, *_unix.go); guard va applocker-restore faqat Windows'da, boshqa OS'da xato bilan chiqadi
+// (*_other.go); qolgan OS'larda hammasi xato bilan chiqadi.
 var commands = map[string]command{
 	"applocker-restore": runAppLockerRestore,
 	"guard":             runGuard,

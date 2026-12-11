@@ -1,0 +1,1 @@
+ALTER TABLE "software_packages" ADD COLUMN "os" text DEFAULT 'windows' NOT NULL;

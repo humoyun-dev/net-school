@@ -22,7 +22,14 @@ import { Idempotency } from '../../common/idempotency.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { devices, lessonDevices, softwareActions, softwareActionTargets, softwarePackages } from '../../db/schema.ts';
+import {
+  deviceCapabilities,
+  devices,
+  lessonDevices,
+  softwareActions,
+  softwareActionTargets,
+  softwarePackages,
+} from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import type { AuthenticatedDevice } from '../devices/device-auth.guard.ts';
 import { HELPER_STATUS_FRESH_MS } from '../devices/enforcement.ts';
@@ -47,6 +54,13 @@ const outdated = (helperStatus: unknown, type: string): boolean => {
   return parsed.success && !parsed.data.features?.includes(type === 'update' ? 'update' : 'software');
 };
 
+// Companion hisobotidagi OS -> paket OS'i. Hisobot yo'q yoki noma'lum OS: aniqlanmagan (helper o'zi ham tekshiradi).
+const PACKAGE_OS: Record<string, string> = { windows: 'windows', macos: 'darwin', linux: 'linux' };
+const osDiffers = (reportOs: string | null, packageOs: string): boolean => {
+  const device = reportOs === null ? undefined : PACKAGE_OS[reportOs];
+  return device !== undefined && device !== packageOs;
+};
+
 const emptySummary = () => Object.fromEntries(softwareTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
 
 type PendingSoftware = Omit<NonNullable<HelperSoftwareAction['action']>, 'publishers'>;
@@ -60,6 +74,7 @@ export async function pendingSoftwareOf(db: Db, deviceId: string): Promise<Pendi
     .select({
       id: softwareActions.id,
       type: softwareActions.type,
+      format: softwarePackages.format,
       sha256: softwarePackages.sha256,
       size: softwarePackages.size,
     })
@@ -121,13 +136,15 @@ export class RolloutService {
     const at = new Date(this.now());
     // Hozir yoqiq kompyuterlar oldin: birinchi partiya haqiqiy sinov bo'lsin.
     const keyed = rows
-      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type))
+      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type) && !osDiffers(r.os, pkg.os))
       .sort((a, b) => Number(this.#online(b.helperStatusAt)) - Number(this.#online(a.helperStatusAt)));
     // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
     const unable = [
       ...rows.filter((r) => !r.helperPublicKey).map((d) => ({ ...d, code: 'no_helper' })),
+      // os_mismatch oldin: Unix helper `features`i bo'sh (outdated), lekin Windows `.nsu` uchun haqiqiy sabab — OS.
+      ...rows.filter((r) => r.helperPublicKey && osDiffers(r.os, pkg.os)).map((d) => ({ ...d, code: 'os_mismatch' })),
       ...rows
-        .filter((r) => r.helperPublicKey && outdated(r.helperStatus, input.type))
+        .filter((r) => r.helperPublicKey && !osDiffers(r.os, pkg.os) && outdated(r.helperStatus, input.type))
         .map((d) => ({ ...d, code: 'outdated' })),
     ];
 
@@ -266,13 +283,15 @@ export class RolloutService {
         );
     }
     // Ro'yxat har gal sozlamadan: undan olib tashlangan noshir navbatdagi amallarda ham o'tmaydi.
-    return { action: action && { ...action, publishers: this.config.software?.publishers ?? [] } };
+    // Noshir ro'yxati faqat Windows (Authenticode); deb/rpm/pkg uchun bo'sh.
+    const publishers = action && ['msi', 'nsu'].includes(action.format) ? (this.config.software?.publishers ?? []) : [];
+    return { action: action && { ...action, publishers } };
   }
 
   // Faqat shu qurilmada kutilayotgan amalning paketi.
   async download(device: AuthenticatedDevice, sha256: string) {
     const [row] = await this.db
-      .select({ size: softwarePackages.size })
+      .select({ size: softwarePackages.size, format: softwarePackages.format })
       .from(softwareActionTargets)
       .innerJoin(softwareActions, eq(softwareActions.id, softwareActionTargets.actionId))
       .innerJoin(softwarePackages, eq(softwarePackages.id, softwareActions.packageId))
@@ -285,7 +304,7 @@ export class RolloutService {
       )
       .limit(1);
     if (!row || !this.config.software) throw new ApiError('scope_denied');
-    return { size: row.size, stream: createReadStream(packageFile(this.config.software.dir, sha256)) };
+    return { size: row.size, stream: createReadStream(packageFile(this.config.software.dir, sha256, row.format)) };
   }
 
   // Kech kelgan natija (bekor qilingan, muddati o'tgan) ham yoziladi: amal bajarib bo'lingan. Yakunlangani o'zgarmaydi.
@@ -545,10 +564,10 @@ export class RolloutService {
       );
     }
     const pkg = await this.#package(organizationId, input.packageId);
-    if ((input.type === 'update') !== (packageKind(pkg.fileName) === 'netschool')) {
+    if ((input.type === 'update') !== (packageKind(pkg.format) === 'netschool')) {
       throw new ApiError('conflict', 'This package cannot be used for this action', 'package_kind');
     }
-    if (input.type !== 'update') this.#requirePublishers();
+    if (input.type !== 'update' && pkg.format === 'msi') this.#requirePublishers();
     return pkg;
   }
 
@@ -582,6 +601,7 @@ export class RolloutService {
     const found = await resolveScope(this.db, organizationId, scope);
     return this.db
       .select({
+        os: sql<string | null>`${deviceCapabilities.report} ->> 'os'`,
         id: devices.id,
         siteId: devices.siteId,
         helperPublicKey: devices.helperPublicKey,
@@ -589,6 +609,7 @@ export class RolloutService {
         helperStatus: devices.helperStatus,
       })
       .from(devices)
+      .leftJoin(deviceCapabilities, eq(deviceCapabilities.deviceId, devices.id))
       .where(
         inArray(
           devices.id,

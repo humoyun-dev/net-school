@@ -48,6 +48,7 @@ export async function createWorld(): Promise<World> {
     ['--hub', app.origin, '--ca', caFile],
     { NETSCHOOL_COMPANION_DIR: machineDir, NETSCHOOL_ENROLL_TOKEN: token },
     { out: (l) => lines.push(l), err: (l) => lines.push(l) },
+    { helper: () => null },
   );
   if (code !== 0) throw new Error(`enroll failed (${code}): ${lines.join(' ')}`);
   const { deviceId } = JSON.parse(readFileSync(join(machineDir, 'device.json'), 'utf8')) as { deviceId: string };

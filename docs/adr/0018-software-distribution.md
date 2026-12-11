@@ -12,7 +12,7 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 
 ## Cheklovlar
 
-- winget, EXE, MSI parametrlari/transform'lari, macOS va Linux yo'q.
+- winget, EXE, MSI parametrlari/transform'lari yo'q. macOS (`.pkg`) va Linux (`.deb`/`.rpm`) qisman qamrab olindi: [ADR 0028](0028-unix-software-restrictions.md) (Linux'da sha256 + hub kanali, GPG yo'q; macOS'da Developer ID, Team ID pinlanmaydi; haqiqiy kompyuterda sinalmagan). Yuqoridagi Authenticode va noshirlar ro'yxati faqat Windows'ga tegishli.
 - Sertifikat bekor qilinganligi tarmoqsiz tekshirilmaydi (`WTD_REVOKE_NONE`).
 - O'rnatilgan dasturlar inventari yo'q: hub faqat o'z amallari natijasini biladi.
 - Paket fayllari avtomatik o'chirilmaydi; zaxira rejasiga `packages` volume'i qo'shilsin.

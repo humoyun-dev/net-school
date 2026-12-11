@@ -69,7 +69,9 @@ describe('software page', () => {
   test('the organization admin uploads an MSI with its name and version', async () => {
     const { sent } = renderPage(<SoftwarePage />, orgAdmin, fake);
     const file = new File(['x'], 'Chrome 139.msi');
-    fireEvent.change(await screen.findByLabelText('Paket fayli (.msi yoki .nsu)'), { target: { files: [file] } });
+    fireEvent.change(await screen.findByLabelText('Paket fayli (.msi, .deb, .rpm, .pkg yoki .nsu)'), {
+      target: { files: [file] },
+    });
     fireEvent.change(screen.getByLabelText('Nomi'), { target: { value: 'Chrome' } });
     fireEvent.change(screen.getByLabelText('Versiya'), { target: { value: '139' } });
     fireEvent.click(screen.getByRole('button', { name: 'Katalogga yuklash' }));
@@ -106,7 +108,9 @@ describe('software page', () => {
   test('a release is uploaded without typing its name or version', async () => {
     const { sent } = renderPage(<SoftwarePage />, orgAdmin, fake);
     const file = new File(['x'], 'netschool-abc1234.nsu');
-    fireEvent.change(await screen.findByLabelText('Paket fayli (.msi yoki .nsu)'), { target: { files: [file] } });
+    fireEvent.change(await screen.findByLabelText('Paket fayli (.msi, .deb, .rpm, .pkg yoki .nsu)'), {
+      target: { files: [file] },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Katalogga yuklash' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.path).toContain('fileName=netschool-abc1234.nsu');
@@ -115,7 +119,7 @@ describe('software page', () => {
   test('IT support deploys but cannot upload', async () => {
     renderPage(<SoftwarePage />, siteIt, fake);
     expect(await screen.findByRole('option', { name: '7-Zip 24.9' })).toBeTruthy();
-    expect(screen.queryByLabelText('Paket fayli (.msi yoki .nsu)')).toBeNull();
+    expect(screen.queryByLabelText('Paket fayli (.msi, .deb, .rpm, .pkg yoki .nsu)')).toBeNull();
   });
 
   test('a deployment shows the device count and needs it typed', async () => {
@@ -151,5 +155,33 @@ describe('software page', () => {
     expect(sent).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tasdiqlash' }));
     await waitFor(() => expect(sent[1]?.path).toBe(`/api/v1/software/actions/${ACTION}/cancel`));
+  });
+
+  test('every Unix result code reads as text, not as a raw code', async () => {
+    const codes = [
+      'format_unsupported',
+      'package_unreadable',
+      'signature_check_failed',
+      'untrusted_publisher',
+      'not_supported',
+      'uninstall_failed',
+      'unsupported_os',
+      'install_failed',
+    ];
+    const targets = codes.map((code, i) => ({
+      deviceId: id(100 + i),
+      hostname: `PC-${i}`,
+      siteId: id(2),
+      status: 'failed' as const,
+      code,
+      rebootRequired: false,
+      finishedAt: AT,
+    }));
+    const get = (p: string) => (p === `/api/v1/software/actions/${ACTION}` ? action({ targets }) : fake.get(p));
+    renderPage(<SoftwarePage />, orgAdmin, { ...fake, get });
+    fireEvent.click(await screen.findByRole('button', { name: /7-Zip 24\.9.*To'xtatilgan/ }));
+    await screen.findByText('PC-0');
+    for (const code of codes) expect(screen.queryByText(code), code).toBeNull();
+    expect(screen.getByText("O'rnatish bajarilmadi")).toBeTruthy();
   });
 });

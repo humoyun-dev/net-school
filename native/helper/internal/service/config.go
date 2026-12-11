@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"sync"
 	"time"
@@ -38,6 +40,30 @@ func ParseDeviceConfig(raw []byte) (DeviceConfig, error) {
 		return DeviceConfig{}, errors.New("device.json'da deviceId yaroqsiz")
 	}
 	return cfg, nil
+}
+
+// LoadHub device.json, hub-ca.pem va helper.key'dan imzolangan hub mijozini yasaydi (hub-ca.pem yo'q bo'lsa tizim
+// root'lari).
+func LoadHub(deviceJSON, hubCA, helperKey string) (Hub, error) {
+	raw, err := os.ReadFile(deviceJSON)
+	if err != nil {
+		return nil, fmt.Errorf("helper device.json o'qilmadi (helper o'rnatilmagan yoki qurilma ro'yxatdan o'tmagan?): %w", err)
+	}
+	cfg, err := ParseDeviceConfig(raw)
+	if err != nil {
+		return nil, err
+	}
+	ca, err := os.ReadFile(hubCA)
+	if errors.Is(err, os.ErrNotExist) {
+		ca = nil
+	} else if err != nil {
+		return nil, fmt.Errorf("hub-ca.pem o'qilmadi: %w", err)
+	}
+	key, err := hub.LoadKey(helperKey)
+	if err != nil {
+		return nil, err
+	}
+	return hub.NewClient(cfg.HubOrigin, ca, hub.NewSigner(cfg.DeviceID, key, "helper", time.Now))
 }
 
 // HubUnavailableError hub konfiguratsiyasi yuklanmadi (fayllar yo'q yoki yaroqsiz). Bu paytda xizmat ochiq

@@ -11,6 +11,7 @@ import { accountActions, accountActionTargets, auditEvents, devices, idempotency
 import { ACCOUNT_ACTION_TTL_MS, AccountsService } from '../src/modules/accounts/accounts.service.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
+import { setCapabilities } from './support/caps.ts';
 import { type DeviceKey, deviceRequest, helperRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { loginAs } from './support/login.ts';
 import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
@@ -298,6 +299,22 @@ describe('account actions: create', () => {
         details: { actionId: res.json.id, type: 'demote', status: 'failed', reason: 'no_helper' },
       });
     }
+  });
+
+  test('a device reporting a non-Windows OS fails with unsupported_os instead of waiting', async () => {
+    const mac = await pc(siteId, { hostname: 'pc-05' });
+    await setCapabilities(app.db.db, orgId, mac.id, {}, 'macos');
+    await setCapabilities(app.db.db, orgId, a.id, {}, 'windows');
+    const res = await create(demote({ kind: 'sites', siteIds: [siteId] }, { confirmDeviceCount: 2 }));
+    expect(res.status).toBe(202);
+    expect(res.json.summary).toEqual(counts({ pending: 1, failed: 1 }));
+    const { targets } = await getAction(res.json.id);
+    expect(accountActionSchema.safeParse(await getAction(res.json.id)).success).toBe(true);
+    expect(targets).toMatchObject([
+      { deviceId: a.id, status: 'pending', reason: null },
+      { deviceId: mac.id, status: 'failed', reason: 'unsupported_os' },
+    ]);
+    expect((await auditOf('account.result')).map((x) => x.details)).toMatchObject([{ reason: 'unsupported_os' }]);
   });
 
   test('a scope without devices is a conflict', async () => {

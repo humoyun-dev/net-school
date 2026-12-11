@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 )
 
 // Reliz skripti `-ldflags -X` bilan yozadi; bo'sh bo'lsa (dev build) o'zini yangilash o'chiq.
@@ -33,8 +35,6 @@ const (
 	magic = "NSUPDATE1"
 	// Purpose shu kalit bilan imzolangan boshqa narsa yangilanish sifatida o'tmasin.
 	Purpose = "netschool-companion-update"
-	// HelperExe paket ildizidagi o'rnatuvchi.
-	HelperExe = "netschool-helper.exe"
 
 	maxHeader = 4 << 10
 	maxFiles  = 5000
@@ -46,8 +46,10 @@ type Manifest struct {
 	Version  string `json:"version"`
 	Sequence int64  `json:"sequence"`
 	Arch     string `json:"arch"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
+	// OS windows|linux|darwin; yo'q bo'lsa windows (eski paketlar).
+	OS     string `json:"os,omitempty"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // Refused paket qabul qilinmadi; Code hub'ga natija kodi.
@@ -85,8 +87,9 @@ func Own() (key ed25519.PublicKey, sequence int64, ok bool) {
 	return key, sequence, err == nil && sequence > 0
 }
 
-// Verify imzo, maqsad, arxitektura, tartib raqami va zip'ning butunligini tekshiradi; offset — zip boshlanishi.
-func Verify(path string, key ed25519.PublicKey, own int64, arch string) (Manifest, int64, error) {
+// Verify imzo, maqsad, arxitektura, OS (goos — runtime.GOOS), tartib raqami va zip'ning butunligini tekshiradi;
+// offset — zip boshlanishi.
+func Verify(path string, key ed25519.PublicKey, own int64, arch, goos string) (Manifest, int64, error) {
 	var m Manifest
 	f, err := os.Open(path)
 	if err != nil {
@@ -114,6 +117,13 @@ func Verify(path string, key ed25519.PublicKey, own int64, arch string) (Manifes
 	}
 	if m.Arch != arch {
 		return m, 0, &Refused{"wrong_arch"}
+	}
+	packageOS := m.OS
+	if packageOS == "" {
+		packageOS = "windows"
+	}
+	if packageOS != goos || (goos != "windows" && goos != "linux" && goos != "darwin") {
+		return m, 0, &Refused{"wrong_os"}
 	}
 	// Eski (zaifligi bo'lgan) imzoli paketni qayta tarqatib bo'lmaydi.
 	if m.Sequence <= own {
@@ -232,6 +242,7 @@ type Deps struct {
 	Key  ed25519.PublicKey
 	Own  int64
 	Arch string
+	OS   string // runtime.GOOS
 	// Dir paket ochiladigan katalog, Pending yozuvi fayli (ikkalasi helper ma'lumot katalogida).
 	Dir, Pending string
 	// StillWanted o'rnatishdan bevosita oldin hub'dan qayta so'raydi (yuklash davomida dars boshlangan bo'lishi mumkin).
@@ -243,7 +254,7 @@ type Deps struct {
 
 // Apply yuklangan paketni o'rnatadi. Muvaffaqiyatda bu jarayon to'xtatiladi va natija qaytmaydi (ctx bekor).
 func Apply(ctx context.Context, id, path string, d Deps) (Result, error) {
-	m, offset, err := Verify(path, d.Key, d.Own, d.Arch)
+	m, offset, err := Verify(path, d.Key, d.Own, d.Arch, d.OS)
 	var refused *Refused
 	if errors.As(err, &refused) {
 		return failed(refused.Code), nil
@@ -254,7 +265,7 @@ func Apply(ctx context.Context, id, path string, d Deps) (Result, error) {
 	if err := Extract(path, offset, m.Size, d.Dir); err != nil {
 		return failed("bad_package"), nil
 	}
-	if _, err := os.Stat(filepath.Join(d.Dir, HelperExe)); err != nil {
+	if _, err := os.Stat(filepath.Join(d.Dir, layout.HelperExeName(d.OS))); err != nil {
 		return failed("bad_package"), nil
 	}
 	wanted, err := d.StillWanted(ctx)

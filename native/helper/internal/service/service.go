@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -51,6 +52,10 @@ const (
 	// StopTimeout to'xtatishda Ctrl+Alt+Del'ni qaytarish uchun yangi ctx muddati.
 	StopTimeout = 30 * time.Second
 )
+
+// ErrUnsupported port bu OS'da hech narsa qo'llamaydi (Unix'da reyestr siyosati va brauzer siyosati hali yo'q):
+// bloklash holati `off`, receipt qoidalari `unsupported` (hech qachon `applied` emas).
+var ErrUnsupported = errors.New("bu OS'da qo'llab-quvvatlanmaydi")
 
 // Session faol konsol sessiyasi va unga kirgan foydalanuvchi (session.Session'ning toza nusxasi).
 type Session struct {
@@ -481,6 +486,10 @@ func (s *Service) release(ctx context.Context) {
 // bo'lmaydi), shuning uchun holat `failed`, qolgan komponentlar yoqilgan qoladi.
 func (s *Service) applyPolicy() {
 	err := s.d.Policy.Apply(s.session.UserSID)
+	if errors.Is(err, ErrUnsupported) {
+		s.policyState = hub.ComponentOff
+		return
+	}
 	s.note("siyosat", err)
 	if err != nil {
 		s.policyState = hub.ComponentFailed
@@ -589,7 +598,8 @@ func (s *Service) status() hub.Status {
 	var features []string
 	if s.d.Software != nil {
 		features = []string{"software"}
-		if _, _, ok := update.Own(); ok {
+		// O'zini yangilash hozircha faqat Windows'da (Unix uchun P2e).
+		if _, _, ok := update.Own(); ok && runtime.GOOS == "windows" {
 			features = append(features, "update")
 		}
 	}

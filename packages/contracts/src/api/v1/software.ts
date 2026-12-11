@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { powerScopeSchema } from './power.ts';
 
-// P2g: markaziy dastur katalogi va bosqichma-bosqich o'rnatish. Faqat Windows MSI.
+// P2g: markaziy dastur katalogi va bosqichma-bosqich o'rnatish. Windows MSI, Linux deb/rpm, macOS pkg.
 const timestamp = z.iso.datetime({ offset: true });
 
 export const uploadPackageQuerySchema = z.object({
@@ -10,13 +10,13 @@ export const uploadPackageQuerySchema = z.object({
   fileName: z
     .string()
     .max(200)
-    .regex(/^[^/\\\p{Cc}]+\.(msi|nsu)$/iu),
+    .regex(/^[^/\\\p{Cc}]+\.(msi|nsu|deb|rpm|pkg)$/iu),
 });
 
 export const softwarePackageSchema = z.object({
   id: z.uuid(),
-  // `netschool` — imzoli yangilanish (.nsu), faqat `update` amali bilan tarqatiladi.
-  kind: z.enum(['msi', 'netschool']),
+  // Paket formati; `netschool` — imzoli yangilanish (.nsu), faqat `update` amali bilan tarqatiladi.
+  kind: z.enum(['msi', 'deb', 'rpm', 'pkg', 'netschool']),
   name: z.string(),
   version: z.string(),
   fileName: z.string(),
@@ -84,9 +84,11 @@ export const helperSoftwareActionSchema = z.object({
     .object({
       id: z.uuid(),
       type: softwareTypeSchema,
+      // Paket formati: helper mos o'rnatuvchini tanlaydi. Eski hub yubormaydi (helper msi deb oladi).
+      format: z.enum(['msi', 'nsu', 'deb', 'rpm', 'pkg']),
       sha256: z.string(),
       size: z.int().positive(),
-      // Ruxsat berilgan noshir sertifikatlari (Windows thumbprint, kichik harfda).
+      // Ruxsat berilgan noshir sertifikatlari (Windows thumbprint, kichik harfda); deb/rpm/pkg uchun bo'sh.
       publishers: z.array(z.string().regex(/^[0-9a-f]{40}$/)),
     })
     .nullable(),
@@ -95,7 +97,9 @@ export type HelperSoftwareAction = z.infer<typeof helperSoftwareActionSchema>;
 
 export const helperSoftwareResultSchema = z.strictObject({
   outcome: z.enum(['done', 'failed']),
-  // 'unsigned', 'publisher_not_allowed', 'checksum_mismatch', 'download_failed', 'timeout', 'msi_<exit>', 'not_installed'.
+  // Windows: 'unsigned', 'publisher_not_allowed', 'checksum_mismatch', 'download_failed', 'timeout', 'msi_<exit>', 'not_installed'.
+  // Unix: 'format_unsupported', 'package_unreadable', 'signature_check_failed', 'untrusted_publisher', 'not_supported',
+  // 'install_failed', 'uninstall_failed', 'unsupported_os'. Panel matni: apps/web `software.code.*`.
   code: z
     .string()
     .regex(/^[a-z0-9_]{1,40}$/)

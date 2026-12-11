@@ -232,6 +232,34 @@
       "when": 1796882194310,
       "tag": "0032_lucky_puff_adder",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796898247192,
+      "tag": "0033_kind_rocket_racer",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796901597710,
+      "tag": "0034_material_khan",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796902166465,
+      "tag": "0035_software_package_format",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796902167077,
+      "tag": "0036_software_package_format_backfill",
+      "breakpoints": true
     }
   ]
 }

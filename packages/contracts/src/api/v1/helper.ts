@@ -27,7 +27,8 @@ export type HelperComponent = z.infer<typeof helperComponentSchema>;
 
 // P2h: lokal Administrators a'zolari, konsol foydalanuvchisi va kompyuter haqida (status hisoboti ichida).
 export const adminMemberSchema = z.object({
-  sid: z.string().regex(/^S-1-[0-9-]{1,180}$/),
+  // Windows SID yoki macOS/Linux foydalanuvchi id'si (`uid:1000`).
+  sid: z.string().regex(/^(S-1-[0-9-]{1,180}|uid:[0-9]{1,10})$/),
   name: z.string().min(1).max(256),
   kind: z.enum(['local', 'domain', 'group']),
   enabled: z.boolean(),

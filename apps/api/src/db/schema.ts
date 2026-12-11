@@ -969,7 +969,7 @@ export const accountActionTargets = pgTable(
     check('account_action_targets_status', sql`${t.status} in ('pending', 'done', 'failed', 'expired')`),
     check(
       'account_action_targets_reason',
-      sql`${t.reason} is null or (${t.reason} = 'no_helper' and ${t.status} = 'failed')`,
+      sql`${t.reason} is null or (${t.reason} in ('no_helper', 'unsupported_os') and ${t.status} = 'failed')`,
     ),
     // lock-state har so'rovda qurilma bo'yicha qidiradi.
     index('account_action_targets_pending').on(t.deviceId).where(sql`${t.status} = 'pending'`),
@@ -1037,7 +1037,7 @@ export const appBlockSuspensionDevices = pgTable(
   ],
 );
 
-// P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.msi`; yozuv o'zgarmas, faqat olib tashlanadi.
+// P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.<kengaytma>` (msi/nsu — `.msi`); yozuv o'zgarmas, faqat olib tashlanadi.
 export const softwarePackages = pgTable(
   'software_packages',
   {
@@ -1048,6 +1048,12 @@ export const softwarePackages = pgTable(
     fileName: text('file_name').notNull(),
     size: integer('size').notNull(),
     sha256: text('sha256').notNull(),
+    // Paket mo'ljallangan OS (windows|linux|darwin); MSI doim windows.
+    os: text('os').notNull().default('windows'),
+    // Paket formati: msi | nsu | deb | rpm | pkg.
+    format: text('format', { enum: ['msi', 'nsu', 'deb', 'rpm', 'pkg'] })
+      .notNull()
+      .default('msi'),
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     retiredAt: timestamp('retired_at', { withTimezone: true }),

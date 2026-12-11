@@ -24,11 +24,25 @@ export function packagedHelperExe(moduleUrl: string): string {
 }
 
 export interface EnrollCliOptions {
-  // Windows'da helper (testlar soxta port beradi). null — helper yo'q (boshqa OS).
+  // OS helper (testlar soxta port beradi). null — helper yo'q (qo'llab-quvvatlanmagan OS yoki test).
   helper?: (opts: { ca: string | null; rotate: boolean }) => HelperPort | null;
 }
 
+// macOS va Linux'da helper o'rnatuvchi tomonidan qat'iy yo'lga qo'yiladi (native/helper/internal/layout `ForOS`).
+const UNIX_HELPER_EXE: Partial<Record<NodeJS.Platform, string>> = {
+  linux: '/opt/netschool/helper/netschool-helper',
+  darwin: '/Library/NetSchool/helper/netschool-helper',
+};
+
 function defaultHelper(opts: { ca: string | null; rotate: boolean }): HelperPort | null {
+  const unixExe = UNIX_HELPER_EXE[process.platform];
+  if (unixExe) {
+    // claim'dan oldin: helper yo'q bo'lsa token sarflanmaydi.
+    if (!existsSync(unixExe)) {
+      throw new Error(`netschool-helper is not installed (${unixExe}); run the helper install first, then enroll`);
+    }
+    return helperCli({ exe: unixExe, ...opts });
+  }
   if (process.platform !== 'win32') return null;
   const exe = packagedHelperExe(import.meta.url);
   if (!existsSync(exe)) throw new Error(`netschool-helper.exe was not found next to the package: ${exe}`);
@@ -126,7 +140,9 @@ export async function runEnrollCli(
   } catch (err) {
     if (err instanceof HelperError) {
       if (err.step === 'helper-key') {
-        io.err(`${err.message}${err.exitCode === 5 ? '; run enroll as an administrator' : ''}`);
+        io.err(
+          `${err.message}${err.exitCode === 5 ? `; run enroll as an administrator${process.platform === 'win32' ? '' : ' (sudo)'}` : ''}`,
+        );
         return 2;
       }
       io.err(`enrolled, but the helper hub settings were not written: ${err.message}`);
@@ -146,7 +162,9 @@ export async function runEnrollCli(
     }
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'EACCES' || code === 'EPERM') {
-      io.err('cannot write the machine directory; run enroll as an administrator');
+      io.err(
+        `cannot write the machine directory; run enroll as an administrator${process.platform === 'win32' ? '' : ' (sudo)'}`,
+      );
       return 2;
     }
     if (err instanceof Error && /bare https origin/.test(err.message)) {

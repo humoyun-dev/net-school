@@ -153,6 +153,21 @@ describe('campus software actions', () => {
     });
   });
 
+  test('a Unix package is queued with its kind and downloaded from its own file', async () => {
+    const c = await campus();
+    const file = Buffer.concat([Buffer.from('!<arch>\n'), randomBytes(500)]);
+    const pkg = await upload(file, 'tool.deb');
+    const res = await create(c, body(c, pkg.id));
+    expect(res.status).toBe(201);
+    expect(campusSoftwarePayloadSchema.parse(res.json.payload).package).toMatchObject({
+      kind: 'deb',
+      fileName: 'tool.deb',
+    });
+    const got = await download(c, pkg.sha256);
+    expect(got.status).toBe(200);
+    expect(got.bytes.equals(file)).toBe(true);
+  });
+
   test('a retired or missing package cannot be queued', async () => {
     const c = await campus();
     const pkg = await upload(msi());
@@ -169,6 +184,7 @@ describe('campus software actions', () => {
         name: 'NetSchool',
         version: '2.0.0',
         fileName: 'netschool.nsu',
+        format: 'nsu',
         size: 10,
         sha256: 'ab'.repeat(32),
         createdBy: orgAdminId,

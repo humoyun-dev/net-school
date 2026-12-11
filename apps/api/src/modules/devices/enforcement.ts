@@ -21,9 +21,12 @@ const COMPONENTS = [
 //     hammasi `active` bo'lsa `companion_down` (ekranni overlay yopadi, uni Companion ko'rsatadi: o'quvchi uni
 //     o'ldirib tursa yoki sessiyada yo'q bo'lsa daraja kuchli emas).
 // Helper hisoboti yo'q, eski yoki yaroqsiz: Companion hisoboti, lekin hech qachon `hard` emas (`helper_missing`).
-function overlay(entry: Capability, helper: HelperStatus | null, locked: boolean): Capability {
+// Windows bo'lmagan qurilmada yangi helper hisoboti ham `hard` bermaydi: `soft` + `hard_lock_unsupported`.
+function overlay(entry: Capability, helper: HelperStatus | null, locked: boolean, windows: boolean): Capability {
   if (entry.state !== 'available') return entry;
   const { reason: _reason, ...rest } = entry;
+  // macOS/Linux helper hook va process guard'siz: qattiq bloklash yo'q, sabab ochiq aytiladi.
+  if (helper && !windows) return { ...rest, enforcement: 'soft', reason: 'hard_lock_unsupported' };
   if (helper) {
     const weak = locked
       ? COMPONENTS.find(([key]) => helper[key] !== 'active')
@@ -80,10 +83,10 @@ export function effectiveCapabilities(
   const helper = parsed?.success ? parsed.data : null;
   const capabilities = { ...report.capabilities };
   const current = capabilities['classroom.overlay'];
-  if (current) capabilities['classroom.overlay'] = overlay(current, helper, locked);
-  // Bu kalit faqat hub'niki (Companion yuborgani hisobga olinmaydi). Helper faqat Windows'da; boshqa OS'larda yo'q.
+  if (current) capabilities['classroom.overlay'] = overlay(current, helper, locked, report.os === 'windows');
+  // Bu kalit faqat hub'niki (Companion yuborgani hisobga olinmaydi). Klaviatura filtri faqat Windows'da; boshqa OS'larda yo'q.
   delete capabilities['classroom.sas_block'];
-  if ((report.os === 'windows' || helper) && makeRoom(capabilities, 1)) {
+  if (report.os === 'windows' && makeRoom(capabilities, 1)) {
     capabilities['classroom.sas_block'] = sasBlock(helper);
   }
   return { ...report, capabilities };

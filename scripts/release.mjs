@@ -34,6 +34,7 @@ function build() {
   const version = `${commit}.${sequence}`;
   const env = {
     ...process.env,
+    NETSCHOOL_HELPER_OSES: 'windows',
     NETSCHOOL_HELPER_ARCHES: 'amd64',
     NETSCHOOL_HELPER_VERSION: version,
     NETSCHOOL_UPDATE_PUBLIC_KEY: rawPublicKey(key),

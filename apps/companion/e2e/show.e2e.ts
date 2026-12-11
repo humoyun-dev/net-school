@@ -76,6 +76,7 @@ describe.skipIf(!process.env.NETSCHOOL_LIVEKIT_E2E)('teacher screen reaches the 
       ['--hub', app.origin, '--ca', caFile],
       { NETSCHOOL_COMPANION_DIR: machineDir, NETSCHOOL_ENROLL_TOKEN: token },
       { out: () => {}, err: () => {} },
+      { helper: () => null },
     );
     expect(code).toBe(0);
     readFileSync(join(machineDir, 'device.json'));

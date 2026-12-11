@@ -61,7 +61,7 @@ func bundle(t *testing.T, key ed25519.PrivateKey, body []byte, edit func(*Manife
 
 func TestVerifyAcceptsOnlyOurNewerPackage(t *testing.T) {
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
-	if _, _, err := Verify(bundle(t, priv, good(t), nil), pub, target-1, "amd64"); err != nil {
+	if _, _, err := Verify(bundle(t, priv, good(t), nil), pub, target-1, "amd64", "windows"); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct {
@@ -77,9 +77,32 @@ func TestVerifyAcceptsOnlyOurNewerPackage(t *testing.T) {
 		"buzilgan zip":     {bundle(t, priv, good(t), func(m *Manifest) { m.SHA256 = strings.Repeat("0", 64) }), 1, "checksum_mismatch"},
 		"o'lcham mos emas": {bundle(t, priv, good(t), func(m *Manifest) { m.Size++ }), 1, "checksum_mismatch"},
 	} {
-		_, _, err := Verify(c.path, pub, c.own, "amd64")
+		_, _, err := Verify(c.path, pub, c.own, "amd64", "windows")
 		var refused *Refused
 		if !errors.As(err, &refused) || refused.Code != c.code {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Boshqa OS uchun paket (os maydonsiz — windows) qabul qilinmaydi.
+func TestVerifyRejectsOtherOS(t *testing.T) {
+	for name, c := range map[string]struct {
+		os, goos string
+		ok       bool
+	}{
+		"windows paket windows'da": {"windows", "windows", true},
+		"os yo'q windows'da":       {"", "windows", true},
+		"os yo'q linux'da":         {"", "linux", false},
+		"linux paket darwin'da":    {"linux", "darwin", false},
+		"darwin paket darwin'da":   {"darwin", "darwin", true},
+		"windows paket linux'da":   {"windows", "linux", false},
+		"noma'lum os":              {"plan9", "plan9", false},
+	} {
+		path := bundle(t, priv, good(t), func(m *Manifest) { m.OS = c.os })
+		_, _, err := Verify(path, pub, 1, "amd64", c.goos)
+		var refused *Refused
+		if c.ok != (err == nil) || (!c.ok && (!errors.As(err, &refused) || refused.Code != "wrong_os")) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -95,7 +118,7 @@ func TestVerifyReadsTheReleaseScriptFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, offset, err := Verify("testdata/js.nsu", key, 1, "amd64")
+	m, offset, err := Verify("testdata/js.nsu", key, 1, "amd64", "windows")
 	if err != nil || m.Version != "fixture" {
 		t.Fatalf("%+v %v", m, err)
 	}
@@ -111,7 +134,7 @@ func TestVerifyReadsTheReleaseScriptFormat(t *testing.T) {
 func TestExtractRefusesPathsOutsideTheFolder(t *testing.T) {
 	for _, name := range []string{"../evil.exe", "/abs.exe", `C:\evil.exe`, `a\..\..\evil`, "ok/stream:evil"} {
 		path := bundle(t, priv, zipOf(t, map[string]string{name: "x"}), nil)
-		m, offset, err := Verify(path, pub, 1, "amd64")
+		m, offset, err := Verify(path, pub, 1, "amd64", "windows")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +153,7 @@ func apply(t *testing.T, path string, edit func(*Deps)) (Result, error, *[]strin
 	root := t.TempDir()
 	var started []string
 	d := Deps{
-		Key: pub, Own: 1000, Arch: "amd64",
+		Key: pub, Own: 1000, Arch: "amd64", OS: "windows",
 		Dir: filepath.Join(root, "staged"), Pending: filepath.Join(root, "pending.json"),
 		StillWanted: func(context.Context) (bool, error) { return true, nil },
 		Install:     func(dir string) error { started = append(started, dir); return errors.New("o'rnatuvchi yiqildi") },
@@ -169,7 +192,7 @@ func TestApplyKeepsThePendingMarkerWhenTheServiceStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	root := t.TempDir()
 	d := Deps{
-		Key: pub, Own: 1000, Arch: "amd64", Dir: filepath.Join(root, "s"), Pending: filepath.Join(root, "p.json"),
+		Key: pub, Own: 1000, Arch: "amd64", OS: "windows", Dir: filepath.Join(root, "s"), Pending: filepath.Join(root, "p.json"),
 		StillWanted: func(context.Context) (bool, error) { return true, nil },
 		Install:     func(string) error { cancel(); return nil },
 	}

@@ -1,14 +1,15 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { makeBundle, rawPublicKey } from '../../companion/scripts/bundle.mjs';
 import { devices, softwareActions } from '../src/db/schema.ts';
+import { readBundle } from '../src/modules/software/bundle.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
-import { setHeartbeat } from './support/caps.ts';
+import { setCapabilities, setHeartbeat } from './support/caps.ts';
 import { type DeviceKey, helperRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { idem, startLesson } from './support/lesson.ts';
 import { loginAs } from './support/login.ts';
@@ -19,8 +20,8 @@ import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
 const dir = mkdtempSync(join(tmpdir(), 'ns-update-'));
 const release = generateKeyPairSync('ed25519');
 const stranger = generateKeyPairSync('ed25519');
-const bundle = (key = release.privateKey, version = 'v2') =>
-  makeBundle({ zip: randomBytes(500), privateKey: key, version, sequence: 1_800_000_000, arch: 'amd64' });
+const bundle = (key = release.privateKey, version = 'v2', os?: string) =>
+  makeBundle({ zip: randomBytes(500), privateKey: key, version, sequence: 1_800_000_000, arch: 'amd64', os });
 
 let now = 1_800_000_000_000;
 let app: TestApp;
@@ -96,6 +97,45 @@ describe('update packages', () => {
   });
 });
 
+describe('update package os', () => {
+  // Eski (os maydonisiz) paket: bundle.mjs hozir doim yozadi, shu sabab qo'lda yig'iladi.
+  test('an nsu without os is windows', async () => {
+    const zip = randomBytes(500);
+    const manifest = Buffer.from(
+      JSON.stringify({
+        purpose: 'netschool-companion-update',
+        version: 'old',
+        sequence: 1,
+        arch: 'amd64',
+        size: zip.length,
+        sha256: createHash('sha256').update(zip).digest('hex'),
+      }),
+    );
+    const signature = sign(null, manifest, release.privateKey).toString('base64');
+    const path = join(dir, 'old.nsu');
+    writeFileSync(path, Buffer.concat([Buffer.from('NSUPDATE1\n'), manifest, Buffer.from(`\n${signature}\n`), zip]));
+    expect((await readBundle(path, rawPublicKey(release.publicKey)))?.os).toBe('windows');
+    const written = join(dir, 'new.nsu');
+    writeFileSync(written, bundle(release.privateKey, 'new', 'darwin'));
+    expect((await readBundle(written, rawPublicKey(release.publicKey)))?.os).toBe('darwin');
+  });
+
+  test('an update action is not created for devices whose os differs from the bundle os', async () => {
+    const linux = (await upload(bundle(release.privateKey, 'lin', 'linux'))).json;
+    const windows = (await upload(bundle(release.privateKey, 'win'))).json;
+    const run = async (pkg: { id: string }, os: string) => {
+      await setCapabilities(app.db.db, orgId, pc.id, {}, os);
+      const res = await call('POST', '/software/actions', boss, { ...body(pkg.id), confirmDeviceCount: 1 }, idem());
+      expect(res.status).toBe(202);
+      return (await call('GET', `/software/actions/${res.json.id}`, boss)).json.targets[0];
+    };
+    expect(await run(linux, 'macos')).toMatchObject({ status: 'failed', code: 'os_mismatch' });
+    expect(await run(windows, 'linux')).toMatchObject({ status: 'failed', code: 'os_mismatch' });
+    expect(await run(windows, 'windows')).toMatchObject({ status: 'pending' });
+    expect(await run(linux, 'linux')).toMatchObject({ status: 'pending' });
+  });
+});
+
 describe('update rollout', () => {
   test('only the organization admin deploys it, and it needs no publisher list', async () => {
     const pkg = (await upload(bundle())).json;
@@ -104,7 +144,7 @@ describe('update rollout', () => {
     const wrong = await call('POST', '/software/actions/preview', boss, body(pkg.id, { type: 'install' }));
     expect(wrong.json.error.reason).toBe('package_kind');
     expect((await deploy()).status).toBe(202);
-    expect((await helper('/software-action')).action).toMatchObject({ type: 'update', publishers: [] });
+    expect((await helper('/software-action')).action).toMatchObject({ type: 'update', format: 'nsu', publishers: [] });
   });
 
   test('a helper that cannot update itself is reported as outdated', async () => {
@@ -125,6 +165,28 @@ describe('update rollout', () => {
       .where(eq(devices.id, pc.id));
     const id = (await deploy()).json.id as string;
     expect((await call('GET', `/software/actions/${id}`, boss)).json.targets[0]).toMatchObject({ code: 'outdated' });
+  });
+
+  // Unix helper'da `features` bo'sh (outdated), lekin Windows `.nsu` uchun haqiqiy sabab — OS.
+  test('a Windows package for a Unix device with an empty feature list is os_mismatch, not outdated', async () => {
+    await setCapabilities(app.db.db, orgId, pc.id, {}, 'linux');
+    await app.db.db
+      .update(devices)
+      .set({
+        helperStatus: {
+          version: '1',
+          hook: 'off',
+          policy: 'off',
+          cad: 'unavailable',
+          companion: 'running',
+          meshAgent: 'running',
+          processGuard: 'off',
+          features: [],
+        },
+      })
+      .where(eq(devices.id, pc.id));
+    const id = (await deploy()).json.id as string;
+    expect((await call('GET', `/software/actions/${id}`, boss)).json.targets[0]).toMatchObject({ code: 'os_mismatch' });
   });
 
   // Yangilanish Companion'ni qayta ishga tushiradi: dars paytida bloklangan sinf ochilib qolmasin.
