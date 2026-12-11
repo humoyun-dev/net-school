@@ -42,9 +42,14 @@ export function viewerApi(api: Api): ViewerApi {
   return {
     openSession: (lessonId, deviceId, mode, key) =>
       wrap(
-        api.send('POST', `/api/v1/lessons/${lessonId}/remote-sessions`, { deviceId, mode }, remoteSessionSchema, {
-          idempotencyKey: key,
-        }),
+        // Darssiz (admin) sessiya qurilma yo'li orqali ochiladi: dars yo'q, shuning uchun lessonId ham yo'q.
+        lessonId === null
+          ? api.send('POST', `/api/v1/devices/${deviceId}/remote-sessions`, { mode }, remoteSessionSchema, {
+              idempotencyKey: key,
+            })
+          : api.send('POST', `/api/v1/lessons/${lessonId}/remote-sessions`, { deviceId, mode }, remoteSessionSchema, {
+              idempotencyKey: key,
+            }),
       ),
     ticket: (sessionId) =>
       wrap(api.send('POST', `/api/v1/remote-sessions/${sessionId}/ticket`, undefined, remoteTicketSchema)),
@@ -67,7 +72,7 @@ const defaultTimer = (): RenewTimer =>
   workerRenewTimer(() => new Worker(new URL('./renew.worker.ts', import.meta.url), { type: 'module' }));
 
 export function RemotePanel(props: {
-  lessonId: string;
+  lessonId: string | null;
   deviceId: string;
   label: string;
   mode: ViewerMode;
@@ -264,13 +269,16 @@ export function RemotePanel(props: {
 
 // Sinf sahifasi uchun: plitka tugmalari va bitta ochiq panel.
 export function useRemoteViewer(timer?: () => RenewTimer): {
-  actions: (deviceId: string, lessonId: string, label: string) => ReactNode;
+  actions: (deviceId: string, lessonId: string | null, label: string) => ReactNode;
   panel: ReactNode;
 } {
   const t = useT();
-  const [open, setOpen] = useState<{ deviceId: string; lessonId: string; label: string; mode: ViewerMode } | null>(
-    null,
-  );
+  const [open, setOpen] = useState<{
+    deviceId: string;
+    lessonId: string | null;
+    label: string;
+    mode: ViewerMode;
+  } | null>(null);
   const close = useCallback(() => setOpen(null), []);
   return {
     actions: (deviceId, lessonId, label) => (

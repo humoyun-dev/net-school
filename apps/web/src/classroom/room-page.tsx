@@ -28,20 +28,20 @@ import { usePolicyStatus } from './use-policy-status.ts';
 import { WebPolicyControl } from './web-policy-control.tsx';
 
 export type FeedFactory = (
-  lessonId: string,
+  streamPath: string,
   onFrame: (deviceId: string, url: string) => void,
   accept: (deviceId: string) => boolean,
 ) => { close(): void };
 
-const defaultFeed: FeedFactory = (lessonId, onFrame, accept) =>
-  new ThumbnailFeed(`${location.origin.replace(/^http/, 'ws')}/api/v1/lessons/${lessonId}/thumbnails/stream`, onFrame, {
+const defaultFeed: FeedFactory = (streamPath, onFrame, accept) =>
+  new ThumbnailFeed(`${location.origin.replace(/^http/, 'ws')}${streamPath}`, onFrame, {
     accept,
     onUnauthenticated: () => location.assign(`/login?next=${encodeURIComponent(location.pathname)}`),
   });
 
 export function RoomPage(props: {
   createFeed?: FeedFactory;
-  renderActions?: (deviceId: string, lessonId: string, hostname: string) => ReactNode;
+  renderActions?: (deviceId: string, lessonId: string | null, hostname: string) => ReactNode;
 }) {
   const { roomId = '' } = useParams();
   const roomName = (useLocation().state as { name?: string } | null)?.name;
@@ -72,21 +72,32 @@ export function RoomPage(props: {
     !!lesson &&
     (lesson.teacherUserId === me.user.id ||
       me.assignments.some((a) => a.role === 'school_admin' && (a.siteId === null || a.siteId === lesson.siteId)));
+  // Xona site'i ro'yxatdan olinadi: boshqa site'ning admini jonli ko'rinishga ega emas (server ham rad etadi).
+  const roomSiteId = rooms.data?.find((s) => s.rooms.some((r) => r.id === roomId))?.site.id;
+  const isAdmin = me.assignments.some(
+    (a) => a.role === 'school_admin' && (a.siteId === null || a.siteId === roomSiteId),
+  );
   const createFeed = props.createFeed ?? defaultFeed;
 
   const lessonId = lesson?.id ?? null;
+  // Admin: dars bo'lsa ham bo'lmasa ham xona oqimi (xonadagi hamma qurilma); o'qituvchi: faqat dars oqimi.
+  const streamPath = isAdmin
+    ? `/api/v1/rooms/${roomId}/thumbnails/stream`
+    : lessonId && canCommand
+      ? `/api/v1/lessons/${lessonId}/thumbnails/stream`
+      : null;
   useEffect(() => {
-    if (!lessonId || !canCommand) return;
+    if (!streamPath) return;
     const feed = createFeed(
-      lessonId,
+      streamPath,
       (deviceId, url) => setFrames((f) => ({ ...f, [deviceId]: url })),
-      (deviceId) => membersRef.current.has(deviceId),
+      isAdmin ? () => true : (deviceId) => membersRef.current.has(deviceId),
     );
     return () => {
       feed.close();
       setFrames({});
     };
-  }, [lessonId, canCommand, createFeed]);
+  }, [streamPath, isAdmin, createFeed]);
 
   const start = useIntent(async (key) => {
     const body = { ...(title.trim() ? { title: title.trim() } : {}), durationMinutes: duration };
@@ -227,7 +238,7 @@ export function RoomPage(props: {
         <div
           className={cn(
             'grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-7',
-            !lesson && 'opacity-55',
+            !lesson && !isAdmin && 'opacity-55',
           )}
         >
           {shown.map((d) => {
@@ -247,7 +258,7 @@ export function RoomPage(props: {
                 actions={
                   lesson && canCommand ? (
                     <>
-                      {props.renderActions?.(d.id, lesson.id, d.hostname)}
+                      {props.renderActions?.(d.id, isAdmin ? null : lesson.id, d.hostname)}
                       {media.data?.enabled && !showingMine && !presenting && (
                         <Button
                           variant="ghost"
@@ -260,6 +271,8 @@ export function RoomPage(props: {
                         </Button>
                       )}
                     </>
+                  ) : isAdmin ? (
+                    props.renderActions?.(d.id, null, d.hostname)
                   ) : null
                 }
               />
