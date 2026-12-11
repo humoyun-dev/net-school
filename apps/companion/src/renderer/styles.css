@@ -121,3 +121,18 @@ body.show p {
   text-align: center;
   color: #fff;
 }
+
+body.present {
+  margin: 0;
+  padding: 0;
+  background: #b91c1c;
+  overflow: hidden;
+}
+
+body.present p {
+  margin: 0;
+  line-height: 32px;
+  text-align: center;
+  color: #fff;
+  font-weight: 600;
+}

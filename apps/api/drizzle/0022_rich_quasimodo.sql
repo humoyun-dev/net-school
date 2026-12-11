@@ -1,0 +1,1 @@
+ALTER TABLE "lessons" ADD COLUMN "show_device_id" uuid;

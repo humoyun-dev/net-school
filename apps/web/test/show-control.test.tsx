@@ -7,7 +7,7 @@ import { id, orgAdmin, renderPage } from './support/admin.tsx';
 afterEach(cleanup);
 
 const LESSON = id(21);
-const access = { url: 'wss://hub', token: 't' };
+const access = { url: 'wss://hub', token: 't', role: 'publish' };
 
 function screenStream() {
   const track = { stop: vi.fn(), onended: null as null | (() => void) };

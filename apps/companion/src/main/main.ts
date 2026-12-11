@@ -138,10 +138,14 @@ async function main(): Promise<void> {
     const origin = enrollment.config.hubOrigin;
     const show: ShowController = new ShowController({
       hub,
-      open: (access) =>
-        windows.showScreen({ ...access, connecting: text.showConnecting }, origin, join(here, 'show-preload.cjs'), () =>
-          show.windowGone(),
-        ),
+      open: ({ url, token, role }) => {
+        const preload = join(here, 'show-preload.cjs');
+        const gone = () => show.windowGone();
+        // publish — o'qituvchi shu kompyuter ekranini sinfga ko'rsatyapti.
+        if (role === 'publish') {
+          windows.presentScreen({ url, token, connecting: text.showPresenting }, origin, preload, gone);
+        } else windows.showScreen({ url, token, connecting: text.showConnecting }, origin, preload, gone);
+      },
       close: () => windows.hideShow(),
       locked: () => overlay.view().locked,
     });

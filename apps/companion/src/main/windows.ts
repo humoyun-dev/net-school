@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { BrowserWindow, screen, session } from 'electron';
+import { BrowserWindow, desktopCapturer, screen, session } from 'electron';
 import type { AgentStatus } from '../core/agent.ts';
 import { onOverlayGone, ReloadBudget } from '../core/reload-budget.ts';
 import { allowedShowUrl } from '../core/show.ts';
@@ -174,6 +174,68 @@ export class Windows {
       onGone();
     });
     void win.loadFile(join(this.#rendererDir, 'show.html'));
+    this.#showWindow = win;
+  }
+
+  // Shu kompyuter ekranini sinfga uzatuvchi kichik oyna: bosishni ushlamaydi, fokus olmaydi, o'quvchi yopa olmaydi.
+  presentScreen(message: ShowMessage, hubOrigin: string, preload: string, onGone: () => void): void {
+    this.hideShow();
+    const presenter = session.fromPartition('netschool-present');
+    // Faqat ekran olish uchun `media`; manba tanlash oynasi yo'q.
+    presenter.setPermissionRequestHandler((_c, permission, callback) => callback(permission === 'media'));
+    presenter.setPermissionCheckHandler((_c, permission) => permission === 'media');
+    presenter.webRequest.onBeforeRequest((details, callback) =>
+      callback({ cancel: !allowedShowUrl(details.url, hubOrigin) }),
+    );
+    const display = screen.getPrimaryDisplay();
+    const width = 360;
+    const win = new BrowserWindow({
+      show: false,
+      width,
+      height: 32,
+      x: display.workArea.x + Math.round((display.workArea.width - width) / 2),
+      y: display.workArea.y,
+      frame: false,
+      focusable: false,
+      resizable: false,
+      movable: false,
+      closable: false,
+      minimizable: false,
+      skipTaskbar: true,
+      // Yashirin (orqa fon) oyna sekinlashtirilsa media ulanishi uziladi.
+      webPreferences: { ...windowPreferences(preload), session: presenter, backgroundThrottling: false },
+    });
+    hardenContents(win.webContents);
+    win.setMenu(null);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setIgnoreMouseEvents(true);
+    win.webContents.once('did-finish-load', () => {
+      // Sinov rejimida haqiqiy ekran olinmaydi.
+      const source = this.#hidden
+        ? Promise.resolve(null)
+        : desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((all) => {
+            const found = all.find((s) => s.display_id === String(display.id)) ?? all[0];
+            if (!found) throw new Error('no screen');
+            return found.id;
+          });
+      source.then(
+        (sourceId) => {
+          if (!win.isDestroyed()) win.webContents.send('show:access', { ...message, sourceId });
+        },
+        () => {
+          this.hideShow();
+          onGone();
+        },
+      );
+    });
+    win.once('ready-to-show', () => {
+      if (!this.#hidden) win.showInactive();
+    });
+    win.webContents.on('render-process-gone', () => {
+      this.hideShow();
+      onGone();
+    });
+    void win.loadFile(join(this.#rendererDir, 'present.html'));
     this.#showWindow = win;
   }
 

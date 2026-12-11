@@ -136,4 +136,26 @@ describe.skipIf(!process.env.NETSCHOOL_LIVEKIT_E2E)('teacher screen reaches the 
     await panel.getByRole('button', { name: "Ko'rsatishni to'xtatish" }).click();
     await eventually(() => windowsOf(electron, 'show.html').length === 0, 30_000);
   }, 90_000);
+
+  // O'quvchi taqdimoti: Companion uzatadi (sinov build'ida ekran o'rniga rasm), o'qituvchi panelda ko'radi.
+  test("the teacher shows the student's screen and sees it in the panel", async () => {
+    await panel.getByRole('button', { name: /^Sinfga ko'rsatish:/ }).click();
+    const presenter = await eventually(() => windowsOf(electron, 'present.html')[0], 30_000);
+    await eventually(
+      () => presenter.evaluate(() => document.getElementById('state')?.textContent?.includes('sinfga')),
+      10_000,
+    );
+    await panel.waitForFunction(
+      () => {
+        const video = document.querySelector('[role="dialog"] video') as HTMLVideoElement | null;
+        return video !== null && video.videoWidth === 640 && video.currentTime > 0.5;
+      },
+      undefined,
+      { timeout: 40_000 },
+    );
+    // Taqdim etuvchida o'z ekranini tomosha qiladigan butun ekranli oyna ochilmaydi.
+    expect(windowsOf(electron, 'show.html')).toHaveLength(0);
+    await panel.getByRole('dialog').getByRole('button', { name: "Ko'rsatishni to'xtatish" }).click();
+    await eventually(() => windowsOf(electron, 'present.html').length === 0, 30_000);
+  }, 120_000);
 });
