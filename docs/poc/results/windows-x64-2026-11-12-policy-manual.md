@@ -18,12 +18,14 @@ Sana: — · Kompyuter: — · Windows nashri: — · Chrome versiyasi: — · E
 
 - Sinov **standart (admin emas) o'quvchi hisobida** (risk #17). Admin amallari alohida hisobdan; har qatorda kim bajargani yoziladi.
 - Helper va Companion P2d1 runbook'i bo'yicha o'rnatilgan va ishlaydi.
-- Bazaviy siyosat (panel → Siyosat, tashkilot): bloklangan `example.org`, "Brauzerlarni boshqarish", "Incognito/InPrivate rejimini o'chirish", "Dasturchi asboblarini o'chirish" yoqilgan.
+- Bazaviy siyosat (panel → Siyosat, tashkilot): bloklangan `*.example.org`, "Brauzerlarni boshqarish", "Incognito/InPrivate rejimini o'chirish", "Dasturchi asboblarini o'chirish" yoqilgan.
 - Holat: panelda kompyuter kartochkasidagi siyosat belgisi yoki `GET /api/v1/policies/status?roomId=<id>` (DevTools Console, P2d1 runbook'idagi kabi).
 
 ## Natijalar
 
 Holat ustuni: `pending` | `ha` | `yo'q` | `qisman`. Hozir hammasi `pending`.
+
+> IT admin/o'qituvchi uchun: saytni `www.` bilan birga to'liq bloklash uchun `*.youtube.com` deb yozing; yalang'och `youtube.com` faqat shu aniq xostni bloklaydi.
 
 | # | Tekshiruv | Kutilgan | Holat | Izoh |
 |---|---|---|---|---|
@@ -31,14 +33,14 @@ Holat ustuni: `pending` | `ha` | `yo'q` | `qisman`. Hozir hammasi `pending`.
 | 2 | `chrome://extensions` | NetSchool o'rnatilgan, "Administrator o'rnatgan", o'chirish/olib tashlash yo'q | pending | |
 | 3 | Boshqa extension o'rnatishga urinish | Bloklangan | pending | |
 | 4 | Incognito (Ctrl+Shift+N), mehmon profil, yangi profil | Hammasi yo'q | pending | |
-| 5 | `https://example.org` va `https://www.example.org/a` | Bloklangan sahifa (o'zbekcha) | pending | |
-| 6 | Dars boshlanadi, Web → "Faqat shu saytlar": `wikipedia.org`, `example.org` | `wikipedia.org` ochiladi; boshqa saytlar bloklangan; `example.org` bloklangan qoladi (bazaviy ustun) | pending | |
+| 5 | `https://example.org` va `https://www.example.org/a` (bazaviy blok `*.example.org`; yalang'och `example.org` faqat shu xostni bloklaydi, `www.` ni emas) | Bloklangan sahifa (o'zbekcha) | pending | |
+| 6 | Dars boshlanadi, Web → "Faqat shu saytlar": `*.wikipedia.org`, `*.example.org` | `wikipedia.org` ochiladi; boshqa saytlar bloklangan; `example.org` bloklangan qoladi (bazaviy ustun) | pending | |
 | 7 | Ekran qulfsiz holatda (6-qator davomida) | Allowlist ishlaydi (qulfga bog'liq emas) | pending | |
 | 8 | Hub'ni o'chirish (dars davomida), telefon soati bilan | ≤ 120 s ichida dars cheklovi tushadi, `example.org` bloklangan qoladi | pending | |
 | 9 | Dars allowlist'i paytida brauzerni yopib qayta ochish | Dars qoidalari keyingi push'gacha yo'q (Companion tirik bo'lsa ≤ 10 s ichida qaytadi) | pending | |
 | 10 | Admin hisobidan `reg delete "HKLM\SOFTWARE\Policies\Google\Chrome" /v IncognitoModeAvailability /f` | ≤ 60 s ichida qaytadi; audit'da `policy.drift_repaired` | pending | |
 | 11 | Firefox (yoki Yandex Browser) ishga tushirish | Panelda `Siyosat qisman`, sabab `unmanaged_browser` | pending | |
-| 12 | Tarmoqni uzib kompyuterni qayta yuklash | Bazaviy blok (`example.org`) ishlaydi | pending | |
+| 12 | Tarmoqni uzib kompyuterni qayta yuklash | Bazaviy blok (`*.example.org`) ishlaydi | pending | |
 | 13 | Companion'ni yopib (admin, `taskkill`) — Helper qayta ishga tushirguncha | Extension `unavailable`; bazaviy qoidalar qoladi; ≤ 60 s'dan keyin panelda `extension_missing` emas (Companion qaytadi) | pending | |
 | 14 | O'quvchi `NetSchool Companion.exe`ni `ELECTRON_RUN_AS_NODE=1` bilan o'zi ishga tushirib pipe ochishga urinadi | Host unga ulanmaydi (haqiqiy Companion ishlayotgan bo'lsa nom band; bo'lmasa host rad etadi) | pending | |
 | 15 | Edge'da 5–6-qatorlar | Chrome bilan bir xil | pending | |

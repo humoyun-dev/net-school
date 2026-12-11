@@ -200,7 +200,7 @@ func parseLesson(raw json.RawMessage) (*LessonPolicy, bool) {
 	}
 	web := l.Document.Web
 	if !actionIDPattern.MatchString(l.LessonID) || l.Version < 1 || !contentHash.MatchString(l.Hash) ||
-		(web.Mode != "off" && web.Mode != "allowlist" && web.Mode != "blocklist") || !validWebPatterns(web.Patterns) ||
+		(web.Mode != "off" && web.Mode != "allowlist" && web.Mode != "blocklist") || !validWebPatterns(web.Patterns, maxLessonPatterns) ||
 		l.LeaseSeconds < 1 || l.LeaseSeconds > maxSuspensionSeconds {
 		return nil, false
 	}
@@ -208,18 +208,21 @@ func parseLesson(raw json.RawMessage) (*LessonPolicy, bool) {
 		Patterns: web.Patterns, LeaseSeconds: l.LeaseSeconds}, true
 }
 
-// maxWebPatterns contracts MAX_POLICY_PATTERNS bilan bir xil; maxPatternLength domain MAX_PATTERN_LENGTH.
+// maxLessonPatterns contracts MAX_POLICY_PATTERNS bilan bir xil; samarali bazaviy `blocked` tashkilot va site ro'yxatlari
+// birlashmasi (har biri <= 500), shuning uchun 1000: yuqori chegara butun bazaviy siyosatni (AppLocker, oboi) to'xtatmasin.
+// maxPatternLength domain MAX_PATTERN_LENGTH.
 const (
-	maxWebPatterns   = 500
-	maxPatternLength = 300
+	maxLessonPatterns   = 500
+	maxBaselinePatterns = 2 * maxLessonPatterns
+	maxPatternLength    = 300
 )
 
 // webPattern domain normalizePattern chiqishi: `host[/yo'l]` yoki `*.host[/yo'l]`. Qiymat registrga/siyosat fayliga
 // yoziladi, shuning uchun sxema, port, `*`, `%` va bo'shliqlar bo'lmasligi shart.
 var webPattern = regexp.MustCompile(`^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(/[A-Za-z0-9._~/-]*)?$`)
 
-func validWebPatterns(list []string) bool {
-	if len(list) > maxWebPatterns {
+func validWebPatterns(list []string, max int) bool {
+	if len(list) > max {
 		return false
 	}
 	for _, p := range list {
@@ -263,7 +266,7 @@ func ParseBaselinePolicy(raw []byte) (BaselinePolicy, error) {
 		s.RemainingSeconds < 1 || s.RemainingSeconds > maxSuspensionSeconds) {
 		return BaselinePolicy{}, errors.New("siyosat javobida dastur taqiqi istisnosi yaroqsiz")
 	}
-	if !validWebPatterns(b.Document.Web.Blocked) {
+	if !validWebPatterns(b.Document.Web.Blocked, maxBaselinePatterns) {
 		return BaselinePolicy{}, errors.New("siyosat javobida bloklangan sayt ro'yxati yaroqsiz")
 	}
 	var lesson *LessonPolicy

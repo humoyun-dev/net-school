@@ -180,6 +180,35 @@ describe('policies page', () => {
     expect(uploads).toEqual([]);
   });
 
+  test('a corrupt image that browser cannot decode is not uploaded', async () => {
+    const decode = vi.fn().mockRejectedValue(new Error('corrupt'));
+    vi.stubGlobal('createImageBitmap', decode);
+    try {
+      const { uploads } = setup();
+      const input = await screen.findByLabelText('Rasm tanlash');
+      fireEvent.change(input, { target: { files: [new File(['x'], 'fon.png', { type: 'image/png' })] } });
+      expect(await screen.findByText('Faqat JPG yoki PNG, 10 MB gacha.')).toBeTruthy();
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect(uploads).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('a decodable image is uploaded after the decode check', async () => {
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ close }));
+    try {
+      const { uploads } = setup();
+      const input = await screen.findByLabelText('Rasm tanlash');
+      fireEvent.change(input, { target: { files: [new File(['x'], 'fon.png', { type: 'image/png' })] } });
+      await waitFor(() => expect(uploads).toEqual(['/api/v1/policies/wallpaper-image']));
+      expect(close).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('removing the image clears it', async () => {
     const { sent } = setup({ current: version(1, { schemaVersion: 1, os: { wallpaperImage: IMAGE } }) });
     const preview = (await screen.findByAltText("Oboi rasmi ko'rinishi")) as HTMLImageElement;

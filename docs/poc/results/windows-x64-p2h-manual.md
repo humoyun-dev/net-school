@@ -125,22 +125,23 @@ Taqiq yoqilgan, standart o'quvchi va admin hisobida. Telegram Desktop `%APPDATA%
 
 ## I. Saytlarni bloklash brauzer siyosati bilan (2026-12-11, [ADR 0015](../../adr/0015-policy.md))
 
-Extension kerak emas: helper `URLBlocklist` / `URLAllowlist` ni HKLM'ga yozadi. Standart o'quvchi hisobida, Chrome va Edge'da alohida. Tayyorgarlik: bazaviy siyosatda bloklangan `example.org`; dars uchun ikki sinov sayti (`wikipedia.org`, `example.com`). Har qatorda `chrome://policy` / `edge://policy` da `URLBlocklist` va `URLAllowlist` qiymatlarini ham yozing.
+Extension kerak emas: helper `URLBlocklist` / `URLAllowlist` ni HKLM'ga yozadi. Standart o'quvchi hisobida, Chrome va Edge'da alohida. Tayyorgarlik: bazaviy siyosatda bloklangan `*.example.org`; dars uchun ikki sinov sayti (`*.wikipedia.org`, `example.com`). IT admin/o'qituvchi uchun: saytni `www.` bilan birga to'liq bloklash uchun `*.youtube.com` deb yozing; yalang'och `youtube.com` faqat shu aniq xostni bloklaydi (`www.youtube.com` ochiq qoladi). Har qatorda `chrome://policy` / `edge://policy` da `URLBlocklist` va `URLAllowlist` qiymatlarini ham yozing.
 
 | # | Tekshiruv | Kutilgan | Chrome | Edge |
 |---|---|---|---|---|
-| I1 | Bazaviy `example.org` bloki saqlangach <= 30 s; `https://example.org` va `https://www.example.org/a` | bloklangan sahifa; `chrome://policy`da `URLBlocklist` bor; panelda `web.blocked` `applied` | pending | pending |
-| I2 | Dars boshlanadi, Web -> "Faqat shu saytlar": `wikipedia.org`, `example.org` | faqat `wikipedia.org` ochiladi; boshqa saytlar bloklangan; `example.org` dars allow'ida bo'lsa ham bloklangan qoladi (bazaviy ustun) | pending | pending |
+| I1 | Bazaviy `*.example.org` bloki saqlangach <= 30 s; `https://example.org` va `https://www.example.org/a` | bloklangan sahifa; `chrome://policy`da `URLBlocklist` bor; panelda `web.blocked` `applied` | pending | pending |
+| I2 | Dars boshlanadi, Web -> "Faqat shu saytlar": `*.wikipedia.org`, `*.example.org` | faqat `wikipedia.org` va `www.wikipedia.org` ochiladi (`*.` shakli ikkalasini qamraydi); boshqa saytlar bloklangan; `example.org` dars allow'ida bo'lsa ham bloklangan qoladi (bazaviy ustun) | pending | pending |
 | I3 | I2 paytida `chrome://settings`, `chrome://policy`, `edge://policy`, `chrome-extension://...`, yangi tab sahifasi ochiladimi | **natijani yozing** (ochiladi / bloklanadi); ochiq xavfsizlik oqibati bo'lsa Topilmalarga | pending | pending |
-| I4 | I2 paytida baza bloki bilan tengma-teng holat: bazaviy `docs.example.org`, dars allow `*.example.org` (kengroq) | `docs.example.org` bloklangan qoladi (Chrome aniq xostni ustun qo'yadi; ADR 0015 risk #2) | pending | pending |
-| I5 | Yo'l registri: bazaviy `example.org/docs` bloki; `/docs` va `/Docs` ochish | `/docs` bloklanadi; `/Docs` ochilishi mumkin (Chrome yo'li registrga sezgir, ADR 0015 risk #1): natijani yozing | pending | pending |
-| I6 | Dars "Bloklash" rejimida `wikipedia.org` | `wikipedia.org` bloklanadi, qolganlari ochiladi; `example.org` bloklangan | pending | pending |
+| I4 | I2 paytida baza bloki bilan tengma-teng holat: bazaviy `docs.example.org` (aniq xost), dars allow `*.example.org` (kengroq) | `docs.example.org` bloklangan qoladi (aniq xost filtri subdomen filtridan ustun; ADR 0015 risk #2) | pending | pending |
+| I5 | Yo'l registri: bazaviy `*.example.org/docs` bloki; `/docs` va `/Docs` ochish | `/docs` bloklanadi; `/Docs` ochilishi mumkin (Chrome yo'li registrga sezgir, ADR 0015 risk #1): natijani yozing | pending | pending |
+| I6 | Dars "Bloklash" rejimida `*.wikipedia.org` | `wikipedia.org` va `www.wikipedia.org` bloklanadi, qolganlari ochiladi; `example.org` bloklangan | pending | pending |
 | I7 | Darsni tugatish; sekundomer bilan | dars qoidalari <= bir necha soniyada olib tashlanadi (`URLAllowlist` yo'qoladi, `URLBlocklist`da faqat bazaviy), `example.org` bloklangan qoladi; panelda `web.lesson` receipt'i yo'qoladi | pending | pending |
 | I8 | Dars davomida hub'ni o'chirish (Docker stop), telefon soati bilan | <= 120 s (lease) ichida dars qoidalari tushadi, bazaviy blok qoladi | pending | pending |
 | I9 | Hub o'chiq holda kompyuterni qayta yuklash | bazaviy blok ishlaydi; dars qoidalari qaytmaydi (keshdan tiklanmaydi) | pending | pending |
-| I10 | Admin hisobidan `reg delete "HKLM\SOFTWARE\Policies\Google\Chrome" /v URLBlocklist /f` (Edge: `...\Microsoft\Edge`) | <= 60 s ichida qaytadi; audit'da `policy.drift_repaired` | pending | pending |
+| I10 | Admin hisobidan `reg delete "HKLM\SOFTWARE\Policies\Google\Chrome\URLBlocklist" /f` (Edge: `reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f`; URLBlocklist — kichik kalit, qiymat emas) | <= 60 s ichida qaytadi; audit'da `policy.drift_repaired` | pending | pending |
 | I11 | Mavjud (begona) `URLBlocklist` / `URLAllowlist` qiymatini qo'lda yozib, 60 s kutish | begona qiymatlar o'chiriladi (ADR 0015 risk #3); domen GPO'li kompyuterda GPO bilan to'qnashuvni yozing | pending | pending |
 | I12 | Brauzer yopilmagan holda qoida o'zgarishi | ochiq tab'da yangi navigatsiya <= bir necha soniyada yangi qoidaga bo'ysunadi | pending | pending |
+| I13 | Dars "Faqat shu saytlar" rejimida bazaviy `*.example.org/admin` bloki bor; dars allow'iga `example.org` va `example.org/ad` qo'shilgan | `https://example.org/admin` bloklangan qoladi: aniq xost allow'i subdomen blokidan ustun keladi, shuning uchun helper bu ikki allow yozuvini tashlaydi (`chrome://policy`da `URLAllowlist`da ular yo'q); natijada `https://example.org/` ham bloklanadi (konservativ) | pending | pending |
 
 ## J. Oboi rasmi (2026-12-11, [ADR 0022](../../adr/0022-os-restrictions.md))
 

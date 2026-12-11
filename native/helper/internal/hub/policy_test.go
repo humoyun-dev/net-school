@@ -208,9 +208,8 @@ func TestBaselinePolicyCarriesWebAndLesson(t *testing.T) {
 }
 
 func TestPolicyRejectsBadBaselineWebPatterns(t *testing.T) {
-	many := `["` + strings.Repeat(`a.com","`, 500) + `a.com"]`
 	long := `["` + strings.Repeat("a", 301) + `.com"]`
-	for _, patterns := range []string{`[1]`, `["http://a.com"]`, `["a.com/%2f"]`, `["a b.com"]`, `["*"]`, `[""]`, `["a.com/x*"]`, long, many} {
+	for _, patterns := range []string{`[1]`, `["http://a.com"]`, `["a.com/%2f"]`, `["a b.com"]`, `["*"]`, `[""]`, `["a.com/x*"]`, long} {
 		if p, err := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", patterns, 120))); err != nil || p.Lesson != nil || !p.LessonDropped {
 			t.Fatalf("yaroqsiz dars patterns: lesson=%+v err=%v: %.60s", p.Lesson, err, patterns)
 		}
@@ -218,6 +217,25 @@ func TestPolicyRejectsBadBaselineWebPatterns(t *testing.T) {
 		if _, err := ParseBaselinePolicy([]byte(raw)); err == nil {
 			t.Fatalf("bazaviy blocked qabul qilindi: %.60s", patterns)
 		}
+	}
+}
+
+// Samarali bazaviy `blocked` tashkilot va site birlashmasi: 1000 gacha qabul, 1001 rad; dars 500 gacha.
+func TestWebPatternCaps(t *testing.T) {
+	list := func(n int) string {
+		return `[` + strings.TrimSuffix(strings.Repeat(`"a.com",`, n), ",") + `]`
+	}
+	if p, err := ParseBaselinePolicy([]byte(strings.Replace(policyJSON, `["bad.com"]`, list(1000), 1))); err != nil || len(p.Web.Blocked) != 1000 {
+		t.Fatalf("1000 ta bazaviy: %v", err)
+	}
+	if _, err := ParseBaselinePolicy([]byte(strings.Replace(policyJSON, `["bad.com"]`, list(1001), 1))); err == nil {
+		t.Fatal("1001 ta bazaviy qabul qilindi")
+	}
+	if p, err := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", list(500), 120))); err != nil || p.Lesson == nil {
+		t.Fatalf("500 ta dars: %v", err)
+	}
+	if p, err := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", list(501), 120))); err != nil || p.Lesson != nil || !p.LessonDropped {
+		t.Fatalf("501 ta dars tashlanmadi: %+v %v", p.Lesson, err)
 	}
 }
 

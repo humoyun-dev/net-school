@@ -28,6 +28,15 @@ export function WallpaperImageField(props: {
       setError(t('policy.wallpaper.invalid'));
       return;
     }
+    // Sarlavhasi to'g'ri, lekin buzuq fayl hub orqali kompyuterlarga tarqalmasin: brauzer uni dekodlay olishi shart.
+    if (typeof createImageBitmap === 'function') {
+      try {
+        (await createImageBitmap(file)).close();
+      } catch {
+        setError(t('policy.wallpaper.invalid'));
+        return;
+      }
+    }
     setBusy(true);
     try {
       const image = await api.upload(`/api/v1/policies/wallpaper-image${query}`, file, wallpaperImageSchema);
