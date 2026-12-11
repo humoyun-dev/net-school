@@ -295,7 +295,7 @@ func (s *Service) Step(ctx context.Context) {
 		if err == nil {
 			s.d.Lock.Apply(state)
 			if s.d.Baseline != nil {
-				s.d.Baseline.Hint(state.Baseline)
+				s.d.Baseline.Hint(state.Baseline, state.AppBlockSuspension)
 			}
 			if s.d.Accounts != nil {
 				s.d.Accounts.Hint(state.AccountAction)

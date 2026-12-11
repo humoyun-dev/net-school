@@ -26,6 +26,15 @@ func runUninstall(args []string, _, stderr io.Writer) int {
 	return 2
 }
 
+func runAppLockerRestore(args []string, _, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "usage: netschool-helper applocker-restore")
+		return 2
+	}
+	fmt.Fprintln(stderr, "applocker-restore faqat Windows'da ishlaydi")
+	return 2
+}
+
 func runHelperKey(args []string, _, stderr io.Writer) int {
 	if _, err := parseHelperKeyArgs(args); err != nil {
 		fmt.Fprintln(stderr, err)

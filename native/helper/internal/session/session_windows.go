@@ -399,6 +399,16 @@ func NewJob() (*Job, error) {
 	return &Job{h: h}, nil
 }
 
+// AddProcess os/exec bilan boshlangan bola jarayonni (pid) Job'ga qo'shadi; Start'dan keyin darhol chaqiriladi.
+func (j *Job) AddProcess(pid int) error {
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		return fmt.Errorf("jarayon ochilmadi: %w", err)
+	}
+	defer windows.CloseHandle(h)
+	return windows.AssignProcessToJobObject(j.h, h)
+}
+
 // StartAsUser — session.StartAsUser, jarayon Job ichida.
 func (j *Job) StartAsUser(s Session, exe string, args []string, opts LaunchOptions) (supervise.Proc, error) {
 	return startAsUser(s, exe, args, opts, j.h)

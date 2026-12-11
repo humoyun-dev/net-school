@@ -36,8 +36,8 @@ type PolicyDeps struct {
 	// OS `os.*` qoidalarini qo'llaydi: yoqilganlarining natijasi, qayta yozilgan kalitlar, konsol foydalanuvchisi
 	// tekshirilgani (false — aniqlash xatosi, foydalanuvchi hive'iga tegilmagan) va ready (false — tekshiruv hali
 	// worker'da, hech narsa qo'llanmagan: keyingi Step'da qayta chaqiriladi). known false — faol sessiya hali bir
-	// marta ham aniqlanmagan.
-	OS  func(r hub.OSRules, s Session, hasSession, known bool) (rules map[string]hub.RuleResult, repaired []string, verified, ready bool)
+	// marta ham aniqlanmagan; suspended — dastur taqiqi istisnosi amalda.
+	OS  func(r hub.OSRules, s Session, hasSession, known, suspended bool) (rules map[string]hub.RuleResult, repaired []string, verified, ready bool)
 	Log func(format string, args ...any)
 }
 
@@ -48,7 +48,7 @@ const unknownSID = "?"
 // aniqlanadi; natija kelguncha ready false. Aniqlanmasa yoki sessiya noma'lum bo'lsa `detect_failed`. Holat (gen,
 // got) faqat Step goroutine'ida: finish ham u yerda bajariladi.
 func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, error), w *Worker,
-	log func(string, ...any)) func(hub.OSRules, Session, bool, bool) (map[string]hub.RuleResult, []string, bool, bool) {
+	log func(string, ...any)) func(hub.OSRules, Session, bool, bool, bool) (map[string]hub.RuleResult, []string, bool, bool) {
 	type result struct {
 		s   Session
 		u   hub.ConsoleUser
@@ -57,14 +57,14 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 	// gen oshsa worker'dagi eski so'rov natijasi tashlanadi; got — so'nggi so'rov natijasi, bir marta ishlatiladi.
 	var gen int
 	var got *result
-	return func(r hub.OSRules, s Session, hasSession, known bool) (map[string]hub.RuleResult, []string, bool, bool) {
+	return func(r hub.OSRules, s Session, hasSession, known, suspended bool) (map[string]hub.RuleResult, []string, bool, bool) {
 		if !known || !hasSession {
 			gen, got = gen+1, nil
 			if !known {
-				rules, repaired := e.DetectFailed("", r, false)
+				rules, repaired := e.DetectFailed("", r, suspended)
 				return rules, repaired, false, true
 			}
-			rules, repaired := e.Apply(r, nil, false)
+			rules, repaired := e.Apply(r, nil, suspended)
 			return rules, repaired, true, true
 		}
 		if got == nil || got.s != s {
@@ -85,10 +85,10 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 		got = nil
 		if res.err != nil {
 			log("konsol foydalanuvchisi aniqlanmadi: %v", res.err)
-			rules, repaired := e.DetectFailed(s.UserSID, r, false)
+			rules, repaired := e.DetectFailed(s.UserSID, r, suspended)
 			return rules, repaired, false, true
 		}
-		rules, repaired := e.Apply(r, &res.u, false)
+		rules, repaired := e.Apply(r, &res.u, suspended)
 		return rules, repaired, true, true
 	}
 }
@@ -113,6 +113,11 @@ type PolicyAgent struct {
 	osHash, osSID string
 	// osVerified shu siyosat va foydalanuvchi kamida bir marta tekshirib qo'llangan.
 	osVerified bool
+	// osSuspended oxirgi OS qo'llash istisno bilan bo'lgan.
+	osSuspended bool
+	// suspension — hub jonli javobda bergan istisno ID'si ("" — yo'q), suspendUntil — uning tugashi (uptime).
+	suspension   string
+	suspendUntil time.Duration
 }
 
 func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
@@ -122,8 +127,15 @@ func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
 	return &PolicyAgent{d: d}
 }
 
-// Hint lock-state'dagi revision: farq qilsa keyingi Step to'liq siyosatni oladi.
-func (a *PolicyAgent) Hint(rev *hub.Revision) {
+// Hint lock-state'dagi revision va faol istisno ID'si. Revision farq qilsa yoki istisno yangi bo'lsa keyingi Step
+// to'liq siyosatni oladi; istisno nil bo'lsa u darhol bekor (siyosat kutilmaydi). Muddati o'tgan istisno ID'si
+// saqlanadi: hub'dagi eski ishora uni qayta olib tiriltirmaydi.
+func (a *PolicyAgent) Hint(rev *hub.Revision, suspension *string) {
+	if suspension == nil {
+		a.suspension = ""
+	} else if *suspension != a.suspension {
+		a.needFetch = true
+	}
 	if rev == nil {
 		return
 	}
@@ -160,12 +172,14 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 	case hasSession:
 		sid = s.UserSID
 	}
-	// Konsol foydalanuvchisi almashdi: os.* natijasi eskisiniki, drift oralig'i kutilmaydi.
-	if sid != a.osSID {
+	suspended := a.suspension != "" && now < a.suspendUntil
+	// Konsol foydalanuvchisi almashdi yoki istisno boshlandi/tugadi: os.* natijasi eskirgan, drift oralig'i
+	// kutilmaydi.
+	if sid != a.osSID || suspended != a.osSuspended {
 		a.nextApply = now
 	}
 	if now >= a.nextApply {
-		a.apply(now, s, hasSession, known, sid)
+		a.apply(now, s, hasSession, known, sid, suspended)
 	}
 	// Qo'llash navbati keldi-yu konsol tekshiruvi hali worker'da (yangi foydalanuvchi yoki yangi revision):
 	// qo'llanmagan siyosat yoki boshqa foydalanuvchining natijasi `applied` deb yuborilmaydi.
@@ -177,8 +191,8 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 
 // apply brauzer siyosatini va os.* qoidalarini qo'llaydi. Konsol tekshiruvi worker'da bo'lsa hech narsa
 // qilinmaydi (nextApply surilmaydi: keyingi Step'da qayta).
-func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool, sid string) {
-	osRules, osChanged, verified, ready := a.d.OS(a.current.OS, s, hasSession, known)
+func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool, sid string, suspended bool) {
+	osRules, osChanged, verified, ready := a.d.OS(a.current.OS, s, hasSession, known, suspended)
 	if !ready {
 		return
 	}
@@ -201,7 +215,7 @@ func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool
 		repaired = append(repaired, osChanged...)
 	}
 	a.osVerified = verified || same && a.osVerified
-	a.osRules, a.osHash, a.osSID = osRules, a.current.Hash, sid
+	a.osRules, a.osHash, a.osSID, a.osSuspended = osRules, a.current.Hash, sid, suspended
 	if len(repaired) > 0 {
 		a.repaired = repaired
 		a.d.Log("siyosat drift'i tuzatildi: %v", repaired)
@@ -221,6 +235,12 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	}
 	a.needFetch = false
 	a.refreshAt = now + PolicyRefreshInterval
+	// Istisno faqat jonli javobdan, so'rov boshlangan paytdan sanaladi (tarmoq kechikishi muddatni uzaytirmaydi):
+	// keshdagisi restartdan keyin tiklanmaydi, hub qayta tasdiqlamaguncha taqiq amalda.
+	a.suspension = ""
+	if sus := p.Suspension; sus != nil {
+		a.suspension, a.suspendUntil = sus.ID, now+time.Duration(sus.RemainingSeconds)*time.Second
+	}
 	if err := a.d.SaveCache(raw); err != nil {
 		a.d.Log("bazaviy siyosat keshlanmadi: %v", err)
 	}

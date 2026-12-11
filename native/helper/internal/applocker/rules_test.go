@@ -1,0 +1,136 @@
+package applocker
+
+import (
+	"encoding/xml"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// spikeRules — qoidalarning asl manbai (spike skriptlari shuni qo'llagan).
+const spikeRules = "../../../../scripts/poc/applocker/rules.xml"
+
+type xmlCond struct {
+	Path      string `xml:"Path,attr"`
+	Publisher string `xml:"PublisherName,attr"`
+	Product   string `xml:"ProductName,attr"`
+}
+
+type xmlRule struct {
+	XMLName    xml.Name
+	ID         string    `xml:"Id,attr"`
+	SID        string    `xml:"UserOrGroupSid,attr"`
+	Paths      []xmlCond `xml:"Conditions>FilePathCondition"`
+	Publishers []xmlCond `xml:"Conditions>FilePublisherCondition"`
+}
+
+type xmlCollection struct {
+	Type  string    `xml:"Type,attr"`
+	Mode  string    `xml:"EnforcementMode,attr"`
+	Rules []xmlRule `xml:",any"`
+}
+
+func parseCollection(t *testing.T, s string) xmlCollection {
+	t.Helper()
+	var c xmlCollection
+	if err := xml.Unmarshal([]byte(s), &c); err != nil {
+		t.Fatalf("XML yaroqsiz: %v\n%s", err, s)
+	}
+	return c
+}
+
+// Paket ichidagi nusxa spike sinagan rules.xml bilan bir xil bo'lishi shart (GUID'lar "bizniki"ni taniydi).
+func TestRulesMatchSpikeSource(t *testing.T) {
+	want, err := os.ReadFile(spikeRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rulesXML != string(want) {
+		t.Fatalf("internal/applocker/rules.xml %s dan farq qiladi: nusxani yangilang", spikeRules)
+	}
+}
+
+func TestCollections(t *testing.T) {
+	src, err := os.ReadFile(spikeRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		pubA = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+		pubB = `CN=A & B "Q" <x>`
+	)
+	appx := []Package{{pubA, "Microsoft.WindowsCalculator"}, {pubB, "Vendor.App"}, {pubA, "Microsoft.WindowsCalculator"},
+		{"", "Bo'sh.Publisher"}, {pubA, ""}}
+	got := Collections(appx)
+
+	types := map[string]string{"EXE": "Exe", "MSI": "Msi", "Script": "Script", "StoreApps": "Appx"}
+	if !slices.Equal(slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(types))) {
+		t.Fatalf("kolleksiyalar: %v", slices.Sorted(maps.Keys(got)))
+	}
+	ids := map[string]bool{}
+	for id, typ := range types {
+		c := parseCollection(t, got[id])
+		if c.Type != typ || c.Mode != "Enabled" {
+			t.Fatalf("%s: Type=%q EnforcementMode=%q", id, c.Type, c.Mode)
+		}
+		// rules.xml'dagi kolleksiya (har istisno va GUID) o'zgarmasdan, baytma-bayt.
+		start := strings.Index(string(src), `<RuleCollection Type="`+typ+`"`)
+		body := string(src)[start:]
+		body = body[:strings.Index(body, "</RuleCollection>")]
+		if !strings.HasPrefix(got[id], body) || !strings.HasSuffix(got[id], "</RuleCollection>") {
+			t.Fatalf("%s rules.xml'dagidek emas:\n%s", id, got[id])
+		}
+		for _, r := range c.Rules {
+			if ids[r.ID] {
+				t.Fatalf("takror qoida Id: %s", r.ID)
+			}
+			ids[r.ID] = true
+		}
+	}
+	for _, exception := range []string{`%WINDIR%\Temp\*`, `%SYSTEM32%\com\dmp\*`, `%SYSTEM32%\FxsTmp\*`,
+		`%SYSTEM32%\Tasks_Migrated\*`} {
+		for _, id := range []string{"EXE", "Script"} {
+			if !strings.Contains(got[id], `Path="`+exception+`"`) {
+				t.Fatalf("%s: %s istisnosi yo'q", id, exception)
+			}
+		}
+	}
+
+	// Msi: Everyone uchun faqat Windows Installer keshi.
+	var msi []string
+	for _, r := range parseCollection(t, got["MSI"]).Rules {
+		if r.SID == "S-1-1-0" {
+			for _, p := range r.Paths {
+				msi = append(msi, p.Path)
+			}
+		}
+	}
+	if !slices.Equal(msi, []string{`%WINDIR%\Installer\*`}) {
+		t.Fatalf("Msi Everyone yo'llari: %v", msi)
+	}
+
+	// StoreApps: bo'sh va takror paketlarsiz, har paketga Everyone publisher+name qoidasi.
+	var store []xmlCond
+	for _, r := range parseCollection(t, got["StoreApps"]).Rules {
+		if r.SID == "S-1-1-0" {
+			store = append(store, r.Publishers...)
+		}
+	}
+	// Publisher, keyin Name bo'yicha saralangan: "CN=A" < "CN=M".
+	want := []xmlCond{{Publisher: pubB, Product: "Vendor.App"}, {Publisher: pubA, Product: "Microsoft.WindowsCalculator"}}
+	if !slices.Equal(store, want) {
+		t.Fatalf("StoreApps Everyone qoidalari: %+v", store)
+	}
+	if !strings.Contains(got["StoreApps"], `PublisherName="CN=A &amp; B &#34;Q&#34; &lt;x&gt;"`) {
+		t.Fatalf("publisher XML-escape qilinmadi:\n%s", got["StoreApps"])
+	}
+
+	// Bir xil paketlar (boshqa tartibda) — bir xil XML: aks holda drift har safar qayta yozardi.
+	reversed := slices.Clone(appx)
+	slices.Reverse(reversed)
+	if !maps.Equal(Collections(reversed), got) {
+		t.Fatal("Collections deterministik emas")
+	}
+}

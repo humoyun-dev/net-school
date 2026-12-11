@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,7 +21,8 @@ const policyJSON = `{
       "future": 1
     }
   },
-  "extensions": {"chrome": "` + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + `", "edge": null}
+  "extensions": {"chrome": "` + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + `", "edge": null},
+  "appBlockSuspension": {"id": "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f", "remainingSeconds": 600}
 }`
 
 func TestBaselinePolicyClient(t *testing.T) {
@@ -52,6 +54,27 @@ func TestBaselinePolicyClient(t *testing.T) {
 	if p.Extensions.Chrome != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" || p.Extensions.Edge != "" {
 		t.Fatalf("extensions = %+v", p.Extensions)
 	}
+	if p.Suspension == nil || *p.Suspension != (Suspension{ID: "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f", RemainingSeconds: 600}) {
+		t.Fatalf("suspension = %+v", p.Suspension)
+	}
+}
+
+func TestRemainingOutOfRangeRejected(t *testing.T) {
+	for _, bad := range []string{
+		`{"id":"0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f","remainingSeconds":0}`,
+		`{"id":"0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f","remainingSeconds":43201}`,
+		`{"id":"x","remainingSeconds":60}`,
+	} {
+		raw := strings.Replace(policyJSON, `{"id": "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f", "remainingSeconds": 600}`, bad, 1)
+		if _, err := ParseBaselinePolicy([]byte(raw)); err == nil {
+			t.Fatalf("yaroqsiz istisno qabul qilindi: %s", bad)
+		}
+	}
+	p, err := ParseBaselinePolicy([]byte(strings.Replace(policyJSON,
+		`{"id": "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f", "remainingSeconds": 600}`, "null", 1)))
+	if err != nil || p.Suspension != nil {
+		t.Fatalf("istisnosiz siyosat: %+v %v", p.Suspension, err)
+	}
 }
 
 func TestBaselinePolicyRejectsBadExtensionID(t *testing.T) {
@@ -66,7 +89,8 @@ func TestBaselinePolicyRejectsBadExtensionID(t *testing.T) {
 func TestLockStateCarriesBaselineRevision(t *testing.T) {
 	pki := loopbackPKI(t)
 	signer, _ := helperSigner(t, time.Now)
-	body := `{"locked":false,"sequence":null,"leaseSeconds":120,"baseline":{"org":3,"site":0}}`
+	body := `{"locked":false,"sequence":null,"leaseSeconds":120,"baseline":{"org":3,"site":0},` +
+		`"appBlockSuspension":"0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f"}`
 	srv := startHub(t, pki, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
 	state, err := newTestClient(t, srv, pki.caPEM, signer).LockState(context.Background())
 	if err != nil {
@@ -74,6 +98,9 @@ func TestLockStateCarriesBaselineRevision(t *testing.T) {
 	}
 	if state.Baseline == nil || *state.Baseline != (Revision{Org: 3}) {
 		t.Fatalf("baseline = %+v", state.Baseline)
+	}
+	if state.AppBlockSuspension == nil || *state.AppBlockSuspension != "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f" {
+		t.Fatalf("appBlockSuspension = %v", state.AppBlockSuspension)
 	}
 }
 

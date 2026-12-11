@@ -16,7 +16,8 @@ const HelperExe = "netschool-helper.exe"
 //   - `%ProgramFiles%\NetSchool\{helper,companion}` — o'rnatilgan dasturlar (faqat SYSTEM/Administrators yozadi);
 //   - `%ProgramData%\NetSchool\helper\` — helper ma'lumoti (faqat SYSTEM/Administrators, o'qish ham): device.json,
 //     hub-ca.pem, helper.key, lock.json, policy-journal.json, cad-journal.json, baseline.json, os-state.json,
-//     wallpaper-<SID>.json, accounts-journal.json;
+//     wallpaper-<SID>.json, accounts-journal.json, applocker-journal.json, appx-snapshot.json,
+//     applocker-restore.txt;
 //   - `%ProgramData%\NetSchool\companion\` — Companion `enroll` yozadigan katalog (install undan nusxa oladi).
 type Paths struct {
 	InstallRoot, HelperDir, HelperExe, CompanionDir, CompanionExe string
@@ -27,6 +28,9 @@ type Paths struct {
 	BaselineCache, BrowserDir string
 	// P2h: OS cheklovlarining oxirgi tekshirilgan holati.
 	OSState string
+	// P2h: AppLocker jurnali (AppIDSvc avvalgi start turi, yozilgan kolleksiyalar), birinchi qo'llashdagi paketli
+	// ilovalar ro'yxati va uninstall'ning SYSTEM vazifasi (`applocker-restore`) natijasi.
+	AppLockerJournal, AppxSnapshot, AppLockerRestoreResult string
 	// P2h: o'tkazilgan hisoblar va bajarilgan hisob amallari jurnali; uninstall'dan keyin ham qoladi.
 	AccountsJournal string
 	// P2g: bajarilgan dastur amallari jurnali va vaqtinchalik yuklanmalar (faqat SYSTEM/Administrators).
@@ -53,31 +57,34 @@ func New(programFiles, programData, windowsDir string) Paths {
 	dataRoot := join(programData, "NetSchool")
 	data := join(dataRoot, "helper")
 	return Paths{
-		InstallRoot:      root,
-		HelperDir:        join(root, "helper"),
-		HelperExe:        join(root, "helper", HelperExe),
-		CompanionDir:     join(root, "companion"),
-		CompanionExe:     join(root, "companion", CompanionExe),
-		DataRoot:         dataRoot,
-		HelperData:       data,
-		DeviceJSON:       join(data, "device.json"),
-		HubCA:            join(data, "hub-ca.pem"),
-		HelperKey:        join(data, "helper.key"),
-		HelperKeyPending: join(data, "helper.key.pending"),
-		Lock:             join(data, "lock.json"),
-		PolicyJournal:    join(data, "policy-journal.json"),
-		CADJournal:       join(data, "cad-journal.json"),
-		BaselineCache:    join(data, "baseline.json"),
-		BrowserDir:       join(dataRoot, "browser"),
-		OSState:          join(data, "os-state.json"),
-		AccountsJournal:  join(data, "accounts-journal.json"),
-		SoftwareJournal:  join(data, "software-journal.json"),
-		Packages:         join(data, "packages"),
-		UpdateDir:        join(data, "update"),
-		UpdatePending:    join(data, "update-pending.json"),
-		UpdateAlive:      join(data, "update-alive"),
-		UpdateLog:        join(data, "update.log"),
-		EnrollDir:        join(dataRoot, "companion"),
-		Explorer:         join(windowsDir, "explorer.exe"),
+		InstallRoot:            root,
+		HelperDir:              join(root, "helper"),
+		HelperExe:              join(root, "helper", HelperExe),
+		CompanionDir:           join(root, "companion"),
+		CompanionExe:           join(root, "companion", CompanionExe),
+		DataRoot:               dataRoot,
+		HelperData:             data,
+		DeviceJSON:             join(data, "device.json"),
+		HubCA:                  join(data, "hub-ca.pem"),
+		HelperKey:              join(data, "helper.key"),
+		HelperKeyPending:       join(data, "helper.key.pending"),
+		Lock:                   join(data, "lock.json"),
+		PolicyJournal:          join(data, "policy-journal.json"),
+		CADJournal:             join(data, "cad-journal.json"),
+		BaselineCache:          join(data, "baseline.json"),
+		BrowserDir:             join(dataRoot, "browser"),
+		OSState:                join(data, "os-state.json"),
+		AppLockerJournal:       join(data, "applocker-journal.json"),
+		AppxSnapshot:           join(data, "appx-snapshot.json"),
+		AppLockerRestoreResult: join(data, "applocker-restore.txt"),
+		AccountsJournal:        join(data, "accounts-journal.json"),
+		SoftwareJournal:        join(data, "software-journal.json"),
+		Packages:               join(data, "packages"),
+		UpdateDir:              join(data, "update"),
+		UpdatePending:          join(data, "update-pending.json"),
+		UpdateAlive:            join(data, "update-alive"),
+		UpdateLog:              join(data, "update.log"),
+		EnrollDir:              join(dataRoot, "companion"),
+		Explorer:               join(windowsDir, "explorer.exe"),
 	}
 }

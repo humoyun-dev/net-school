@@ -61,6 +61,7 @@ type paths struct {
 	deviceJSON, hubCA                                string
 	helperKey, lock, policyJournal, cadJournal       string
 	baselineCache, browserDir, osState               string
+	appLockerJournal, appxSnapshot                   string
 	accountsJournal                                  string
 	softwareJournal, packages                        string
 	updateDir, updatePending, updateAlive, updateLog string
@@ -82,27 +83,29 @@ func resolvePaths() (paths, error) {
 	}
 	l := layout.New(pf, data, root)
 	return paths{
-		accountsJournal: l.AccountsJournal,
-		softwareJournal: l.SoftwareJournal,
-		packages:        l.Packages,
-		updateDir:       l.UpdateDir,
-		updatePending:   l.UpdatePending,
-		updateAlive:     l.UpdateAlive,
-		updateLog:       l.UpdateLog,
-		dataRoot:        l.DataRoot,
-		helperData:      l.HelperData,
-		deviceJSON:      l.DeviceJSON,
-		hubCA:           l.HubCA,
-		helperKey:       l.HelperKey,
-		lock:            l.Lock,
-		policyJournal:   l.PolicyJournal,
-		cadJournal:      l.CADJournal,
-		baselineCache:   l.BaselineCache,
-		browserDir:      l.BrowserDir,
-		osState:         l.OSState,
-		helperExe:       l.HelperExe,
-		companionExe:    l.CompanionExe,
-		explorerExe:     l.Explorer,
+		accountsJournal:  l.AccountsJournal,
+		softwareJournal:  l.SoftwareJournal,
+		packages:         l.Packages,
+		updateDir:        l.UpdateDir,
+		updatePending:    l.UpdatePending,
+		updateAlive:      l.UpdateAlive,
+		updateLog:        l.UpdateLog,
+		dataRoot:         l.DataRoot,
+		helperData:       l.HelperData,
+		deviceJSON:       l.DeviceJSON,
+		hubCA:            l.HubCA,
+		helperKey:        l.HelperKey,
+		lock:             l.Lock,
+		policyJournal:    l.PolicyJournal,
+		cadJournal:       l.CADJournal,
+		baselineCache:    l.BaselineCache,
+		browserDir:       l.BrowserDir,
+		osState:          l.OSState,
+		appLockerJournal: l.AppLockerJournal,
+		appxSnapshot:     l.AppxSnapshot,
+		helperExe:        l.HelperExe,
+		companionExe:     l.CompanionExe,
+		explorerExe:      l.Explorer,
 	}, nil
 }
 

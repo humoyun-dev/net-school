@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Global, type INestApplication, Module, type Type } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import { CLOCK } from './common/clock.ts';
 import { correlationMiddleware } from './common/correlation.ts';
 import { ErrorFilter } from './common/error-filter.ts';
@@ -12,6 +13,8 @@ import { API_CONFIG, type ApiConfig } from './config/config.ts';
 import { DB, type Db } from './db/client.ts';
 import { AccountsModule } from './modules/accounts/accounts.module.ts';
 import { AuditModule } from './modules/audit/audit.module.ts';
+import { CampusModule } from './modules/campus/campus.module.ts';
+import { CampusVerifier } from './modules/campus/campus-verifier.ts';
 import { CommandsModule } from './modules/commands/commands.module.ts';
 import { DeviceVerifier } from './modules/devices/device-verifier.ts';
 import { DevicesModule } from './modules/devices/devices.module.ts';
@@ -101,6 +104,7 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       SoftwareModule,
       LessonFilesModule,
       MediaModule,
+      CampusModule,
       WorkersModule,
       EventsApiModule,
     ],
@@ -120,6 +124,22 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
   });
   app.disable('x-powered-by');
   app.use(correlationMiddleware);
+  // Kampus snapshot'i (≤ 5000 kompyuter) uchun 8 MiB faqat shu yo'lda va faqat bekor qilinmagan hub ID'si va oynadagi
+  // vaqt bilan (tana imzodan oldin o'qiladi); qolgani umumiy 64 KB parserga. Birinchi o'qigan parser oqimni oladi,
+  // umumiy parser keyin o'tkazib yuboradi. rawBody — imzo aynan kelgan baytlar ustida.
+  const campus = app.get(CampusVerifier);
+  const largeJson = json({
+    limit: '8mb',
+    verify: (req, _res, buf) => {
+      (req as { rawBody?: Buffer }).rawBody = buf;
+    },
+  });
+  app.use('/api/v1/campus/sync', (req: Request, res: Response, next: NextFunction) => {
+    campus.mayCarryLargeBody(req.headers).then(
+      (large) => (large ? largeJson(req, res, next) : next()),
+      () => next(),
+    );
+  });
   app.useBodyParser('json', { limit: '64kb' });
   if (config.webDistDir)
     mountStaticWeb(app, { dir: config.webDistDir, gatewayOrigin: config.gateway?.publicOrigin ?? null });

@@ -17,12 +17,19 @@ interface Item {
 }
 
 // Ko'lam: butun universitet (faqat org admin), binolar, bitta binodagi xonalar yoki kompyuterlar.
-export function ScopePicker(props: { orgWide: boolean; onChange: (scope: PowerScope | null) => void }) {
+// kinds — taklif qilinadigan ko'lamlar (berilmasa orgWide bo'yicha); site — bino tayyor bo'lsa tanlagich ko'rsatilmaydi.
+export function ScopePicker(props: {
+  orgWide: boolean;
+  onChange: (scope: PowerScope | null) => void;
+  kinds?: Kind[];
+  site?: string;
+}) {
   const api = useApi();
   const t = useT();
-  const [kind, setKind] = useState<Kind>('sites');
+  const [kind, setKind] = useState<Kind>(props.kinds?.[0] ?? 'sites');
   const [sites, setSites] = useState<Item[]>([]);
-  const [site, setSite] = useState<string>('');
+  const [pickedSite, setSite] = useState<string>('');
+  const site = props.site ?? pickedSite;
   const [items, setItems] = useState<Item[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
   const { onChange } = props;
@@ -61,7 +68,8 @@ export function ScopePicker(props: { orgWide: boolean; onChange: (scope: PowerSc
     else onChange({ kind, deviceIds: chosen });
   }, [kind, chosen, onChange]);
 
-  const kinds: Kind[] = props.orgWide ? ['organization', 'sites', 'rooms', 'devices'] : ['sites', 'rooms', 'devices'];
+  const kinds: Kind[] =
+    props.kinds ?? (props.orgWide ? ['organization', 'sites', 'rooms', 'devices'] : ['sites', 'rooms', 'devices']);
   const list = kind === 'sites' ? sites : items;
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   return (
@@ -87,7 +95,7 @@ export function ScopePicker(props: { orgWide: boolean; onChange: (scope: PowerSc
           </ChoiceRow>
         ))}
       </Section>
-      {(kind === 'rooms' || kind === 'devices') && (
+      {props.site === undefined && (kind === 'rooms' || kind === 'devices') && (
         <Field label={t('power.site')} className="px-3.5">
           <Select
             value={site}

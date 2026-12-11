@@ -26,6 +26,14 @@ export interface ApiConfig {
   files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
   // P2a: media server (LiveKit) — ichki HTTP manzili va API kaliti; null — o'qituvchi ekranini uzatish o'chiq.
   media?: { url: string; apiKey: string; apiSecret: string } | null;
+  // P3c: kampus hub'i — markaz manzili, markaz CA'si (pin) va maxfiy kalit fayli; null — standalone.
+  campus?: CampusConfig | null;
+}
+
+export interface CampusConfig {
+  centralUrl: string;
+  centralCa: string;
+  keyFile: string;
 }
 
 export interface GatewayConfig {
@@ -154,6 +162,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
   if (updateKey !== null && !/^[A-Za-z0-9+/]{43}=$/.test(updateKey))
     problems.push('UPDATE_PUBLIC_KEY must be a base64 Ed25519 public key');
 
+  const campus = loadCampusConfig(env, problems);
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -172,7 +182,21 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
       : null,
     files: filesDir ? { dir: filesDir, ...fileLimits } : null,
     media,
+    campus,
   };
+}
+
+// CENTRAL_URL berilsa uchala qiymat majburiy (API va CLI uchun umumiy). CAMPUS_KEY_FILE — yoziladigan fayl yo'li,
+// uning mazmuni o'qilmaydi (read() emas).
+export function loadCampusConfig(env: NodeJS.ProcessEnv, problems: string[]): CampusConfig | null {
+  const centralUrl = read(env, 'CENTRAL_URL');
+  if (!centralUrl) return null;
+  if (!originSchema.safeParse(centralUrl).success) problems.push('CENTRAL_URL must be an https origin without a path');
+  const centralCa = read(env, 'CENTRAL_CA');
+  if (!centralCa) problems.push('CENTRAL_CA_FILE is required when CENTRAL_URL is set');
+  const keyFile = env.CAMPUS_KEY_FILE;
+  if (!keyFile) problems.push('CAMPUS_KEY_FILE is required when CENTRAL_URL is set');
+  return { centralUrl, centralCa: centralCa ?? '', keyFile: keyFile ?? '' };
 }
 
 function isPort(value: number): boolean {

@@ -3,6 +3,7 @@ import { createServer } from 'node:net';
 import type { INestApplication, Type } from '@nestjs/common';
 import { makeCert } from '@netschool/test-support';
 import { createApp } from '../../src/app.ts';
+import type { CampusConfig } from '../../src/config/config.ts';
 import type { DeviceManagementFactory } from '../../src/modules/devices/mesh.ts';
 import type { MeshLink } from '../../src/modules/health/health.controller.ts';
 import type { RemoteUpstream } from '../../src/modules/remote-sessions/remote-gateway.ts';
@@ -68,6 +69,8 @@ export async function startTestApp(
     files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number };
     // Gateway public origin'i (CSP frame-src); remote berilmasa ham config'ga yoziladi.
     gatewayOrigin?: string;
+    // P3c: kampus hub'i (markaz manzili, CA pin, kalit fayli); berilmasa standalone.
+    campus?: CampusConfig;
   } = {},
 ): Promise<TestApp> {
   const db = opts.db ?? (await createTestDb());
@@ -97,6 +100,7 @@ export async function startTestApp(
       software: opts.software ?? null,
       files: opts.files ?? null,
       media: opts.media ?? null,
+      campus: opts.campus ?? null,
     },
     {
       db: db.db,

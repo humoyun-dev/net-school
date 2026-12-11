@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { loadCampusConfig } from '../config/config.ts';
 import { connectPg } from '../db/client.ts';
 import { meshAgentSource } from './mesh-source.ts';
 import { run } from './run.ts';
@@ -23,6 +24,13 @@ const mesh =
         ca: file('MESHCENTRAL_CA') as string,
       })
     : null;
+// Kampus (campus-join uchun): API bilan bir xil CENTRAL_URL, CENTRAL_CA_FILE, CAMPUS_KEY_FILE.
+const problems: string[] = [];
+const campus = loadCampusConfig(process.env, problems);
+if (problems.length > 0) {
+  process.stderr.write(`Invalid configuration: ${problems.join('; ')}\n`);
+  process.exit(1);
+}
 const conn = connectPg(url);
 try {
   process.exitCode = await run(process.argv.slice(2), {
@@ -30,6 +38,7 @@ try {
     driver: 'pg',
     stdout: process.stdout,
     meshAgents: mesh,
+    campus,
   });
 } catch (err) {
   process.stderr.write(`netschool-admin: ${err instanceof Error ? err.message : String(err)}\n`);

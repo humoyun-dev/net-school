@@ -931,6 +931,67 @@ export const accountActionTargets = pgTable(
   ],
 );
 
+// P2h (dizayn §5.5): dastur taqiqini vaqtincha olib turish. Qurilmalar yaratilganda materializatsiya qilinadi.
+// expiry_audited_at — tugash auditi bir marta yozilishi uchun (worker shartli update bilan egallaydi).
+export const appBlockSuspensions = pgTable(
+  'app_block_suspensions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    scope: jsonb('scope').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledBy: uuid('cancelled_by'),
+    expiryAuditedAt: timestamp('expiry_audited_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'app_block_suspensions_site_fk',
+      columns: [t.organizationId, t.siteId],
+      foreignColumns: [sites.organizationId, sites.id],
+    }),
+    foreignKey({
+      name: 'app_block_suspensions_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    unique('app_block_suspensions_site_id').on(t.siteId, t.id),
+    index('app_block_suspensions_site_ends').on(t.siteId, t.endsAt.desc()),
+    // Worker har soniyada tugaganlarni qidiradi.
+    index('app_block_suspensions_unaudited')
+      .on(t.endsAt)
+      .where(sql`${t.cancelledAt} is null and ${t.expiryAuditedAt} is null`),
+  ],
+);
+
+export const appBlockSuspensionDevices = pgTable(
+  'app_block_suspension_devices',
+  {
+    suspensionId: uuid('suspension_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'app_block_suspension_devices_pk', columns: [t.suspensionId, t.deviceId] }),
+    foreignKey({
+      name: 'app_block_suspension_devices_suspension_fk',
+      columns: [t.siteId, t.suspensionId],
+      foreignColumns: [appBlockSuspensions.siteId, appBlockSuspensions.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'app_block_suspension_devices_device_fk',
+      columns: [t.siteId, t.deviceId],
+      foreignColumns: [devices.siteId, devices.id],
+    }),
+    // helper lock-state har so'rovda qurilma bo'yicha qidiradi.
+    index('app_block_suspension_devices_device').on(t.deviceId),
+  ],
+);
+
 // P2g: markaziy dastur katalogi. Fayl diskda `<sha256>.msi`; yozuv o'zgarmas, faqat olib tashlanadi.
 export const softwarePackages = pgTable(
   'software_packages',
@@ -1056,4 +1117,115 @@ export const lessonFiles = pgTable(
     index('lesson_files_org').on(t.organizationId),
     index('lesson_files_created').on(t.createdAt),
   ],
+);
+
+// P3c: markaz kampus hub'ini juftlash tokeni orqali qabul qiladi (token faqat hash ko'rinishida).
+export const campusPairings = pgTable(
+  'campus_pairings',
+  {
+    id: id(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    tokenHash: bytea('token_hash').notNull().unique('campus_pairings_token_hash'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    hubId: uuid('hub_id'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campus_pairings_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+  ],
+);
+
+export const campusHubs = pgTable(
+  'campus_hubs',
+  {
+    id: id(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    // Kanonik Ed25519 SPKI DER.
+    publicKey: bytea('public_key').notNull().unique('campus_hubs_public_key'),
+    lastSignedTs: bigint('last_signed_ts', { mode: 'number' }),
+    createdBy: uuid('created_by').notNull(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: uuid('revoked_by'),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    // Eng so'nggi snapshot (media kadrlarsiz); Task 2 yozadi.
+    snapshot: jsonb('snapshot'),
+    snapshotAt: timestamp('snapshot_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campus_hubs_creator_fk',
+      columns: [t.organizationId, t.createdBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+  ],
+);
+
+// Bitta writer: kampus binosi faqat bitta hub'niki (hub snapshot'idagi binolar to'plami).
+export const campusSites = pgTable('campus_sites', {
+  siteId: uuid('site_id').primaryKey(),
+  hubId: uuid('hub_id')
+    .notNull()
+    .references(() => campusHubs.id),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+});
+
+// Kampus audit nusxasi (o'zgarmas). organization_id — markazning o'z tashkiloti; site/aktor — kampus ID'lari.
+// `at` kampus yuborgan aniqlikda (mikrosekund) saqlanadi: kursor qator tashlab ketmasin.
+export const campusAuditEvents = pgTable(
+  'campus_audit_events',
+  {
+    hubId: uuid('hub_id')
+      .notNull()
+      .references(() => campusHubs.id),
+    id: uuid('id').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    siteId: uuid('site_id'),
+    actorUserId: uuid('actor_user_id'),
+    action: text('action').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    result: text('result').notNull(),
+    correlationId: text('correlation_id').notNull(),
+    details: jsonb('details').notNull(),
+    at: timestamp('at', { withTimezone: true, mode: 'string' }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.hubId, t.id] }),
+    check('campus_audit_events_result', sql`${t.result} in ('allowed', 'denied', 'failed', 'succeeded')`),
+    index('campus_audit_events_hub_at').on(t.hubId, t.at.desc(), t.id.desc()),
+  ],
+);
+
+// P3c kampus tomoni: markaz bilan bog' (yagona qator, id = 1). Maxfiy kalit bu yerda emas — faqat CAMPUS_KEY_FILE'da.
+// Audit kursori (at, id): `at` mikrosekund aniqligida saqlanadi, aks holda chegaradagi yozuvlar qayta tanlanadi.
+export const centralLink = pgTable(
+  'central_link',
+  {
+    id: integer('id').primaryKey().default(1),
+    hubId: uuid('hub_id').notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+    auditCursorAt: timestamp('audit_cursor_at', { withTimezone: true, mode: 'string' }),
+    auditCursorId: uuid('audit_cursor_id'),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    lastError: text('last_error'),
+  },
+  (t) => [check('central_link_single_row', sql`${t.id} = 1`)],
 );

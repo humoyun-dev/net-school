@@ -43,6 +43,7 @@ const v1 = version(1, { schemaVersion: 1, web: { blocked: ['bad.com'] }, browser
 function setup(
   h: {
     put?: (body: unknown, headers: Record<string, string>) => unknown;
+    impact?: number;
     current?: unknown;
     versions?: unknown[];
   } = {},
@@ -52,15 +53,16 @@ function setup(
     get: vi.fn(async (path: string) => {
       if (path === '/api/v1/sites') return { sites: [{ id: SITE, name: 'Bosh bino' }] };
       if (path === '/api/v1/policies/baseline') return { current: h.current ?? v1, effective };
+      if (path === '/api/v1/policies/baseline/impact') return { deviceCount: h.impact ?? 0 };
       if (path === '/api/v1/policies/baseline/versions') return { versions: h.versions ?? [v1] };
       throw new Error(`unexpected GET ${path}`);
     }),
     send: vi.fn(
       async (method: string, path: string, body: unknown, _s: unknown, opts?: { headers?: Record<string, string> }) => {
         sent.push({ method, path, body, headers: opts?.headers });
-        if (method === 'PUT' && path === '/api/v1/policies/baseline')
+        if (method === 'PUT' && path.startsWith('/api/v1/policies/baseline'))
           return h.put?.(body, opts?.headers ?? {}) ?? version(2, body);
-        if (path.endsWith('/restore')) return version(2, v1.document, { restoredFrom: v1.id });
+        if (path.includes('/restore')) return version(2, v1.document, { restoredFrom: v1.id });
         return null;
       },
     ),
@@ -127,5 +129,20 @@ describe('policies page', () => {
     expect(post).toMatchObject({ method: 'POST', path: `/api/v1/policies/baseline/versions/${v1.id}/restore` });
     expect(post?.headers).toEqual({ 'if-match': '2' });
     expect(screen.queryByRole('button', { name: 'Tiklash v2' })).toBeNull();
+  });
+
+  test('saving with app blocking asks to confirm the device count', async () => {
+    const { sent } = setup({ impact: 3 });
+    fireEvent.click(await screen.findByLabelText("Dastur o'rnatish va o'chirishni taqiqlash"));
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    expect(await screen.findByText('3 ta kompyuter')).toBeTruthy();
+    expect(sent.filter((s) => s.method === 'PUT')).toHaveLength(0);
+    const ok = screen.getByRole('button', { name: 'Tasdiqlash' }) as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Qurilmalar sonini yozing'), { target: { value: '3' } });
+    fireEvent.click(ok);
+    await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));
+    expect(sent.find((s) => s.method === 'PUT')?.path).toBe('/api/v1/policies/baseline?confirmDeviceCount=3');
+    expect(await screen.findByText('Saqlandi: versiya 2')).toBeTruthy();
   });
 });

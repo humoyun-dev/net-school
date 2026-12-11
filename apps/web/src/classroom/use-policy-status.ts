@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import { useApi } from '../api/api-context.tsx';
 
 export interface TilePolicy {
-  status: 'pending' | 'partial' | 'failed';
+  status: 'pending' | 'partial' | 'failed' | 'suspended';
   reasons: string[];
+  // Dastur taqiqi vaqtincha olib turilgan bo'lsa — tugash vaqti (ISO).
+  until?: string;
 }
 
 const POLL_MS = 10_000;
@@ -29,14 +31,26 @@ export function usePolicyStatus(roomId: string): Map<string, TilePolicy> {
           const next = new Map<string, TilePolicy>();
           for (const d of r.devices) {
             const statuses = [d.baseline.status, ...(d.lesson ? [d.lesson.status] : [])];
-            const status = ORDER.find((s) => statuses.includes(s)) ?? 'applied';
+            let status = ORDER.find((s) => statuses.includes(s)) ?? 'applied';
+            const helperRules = d.baseline.helper?.rules as Rules | undefined;
+            const block = helperRules?.['os.blockAppInstall'];
+            // Spec 5.5: "vaqtincha olib turilgan" faqat qurilmaning o'z receipt'i `failed/suspended` bo'lsa. Hub olib
+            // turgan, qurilma esa qoidani hali qo'llab turibdi — kutilmoqda. Xato (`apply_failed`, `user_is_admin`,
+            // `unsupported`) yashirilmaydi; qoida o'chiq bo'lsa (receipt'da yo'q) olib turish ahamiyatsiz.
+            const lifted = block?.code === 'suspended' ? d.suspendedUntil : null;
+            if (d.suspendedUntil && block?.state === 'applied' && status === 'applied') status = 'pending';
             if (status === 'applied') continue;
             const reasons = [
-              ...reasonsOf(d.baseline.helper?.rules as Rules | undefined),
+              ...reasonsOf(helperRules),
               ...reasonsOf(d.baseline.companion?.rules as Rules | undefined),
               ...reasonsOf(d.lesson?.companion?.rules as Rules | undefined),
             ];
-            next.set(d.deviceId, { status, reasons: [...new Set(reasons)] });
+            next.set(
+              d.deviceId,
+              lifted
+                ? { status: 'suspended', reasons: [...new Set(reasons)], until: lifted }
+                : { status, reasons: [...new Set(reasons)] },
+            );
           }
           setByDevice(next);
         })

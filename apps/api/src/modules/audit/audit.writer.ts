@@ -15,7 +15,7 @@ export interface AuditEntry {
   details?: Record<string, unknown>;
 }
 
-const MAX_DETAILS_BYTES = 4096;
+export const MAX_DETAILS_BYTES = 4096;
 const SECRET_KEY = /password|token|cookie|secret/i;
 
 // Maxfiy kalitlar (ichki obyektlarda ham) olib tashlanadi.

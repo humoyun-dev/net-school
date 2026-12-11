@@ -27,15 +27,23 @@ test('response echoes a valid correlation id and replaces an invalid one', async
   expect(replaced).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+test('a JSON body over 64 KB is rejected with 413', async () => {
+  const res = await app.request('POST', '/api/v1/auth/login', {
+    body: { username: 'a'.repeat(70_000), password: 'x' },
+  });
+  expect(res.status).toBe(413);
+  expect(res.json.error.code).toBe('validation_failed');
+});
+
 test('healthz reports the database state', async () => {
   const res = await app.request('GET', '/api/v1/healthz');
-  expect(res.json).toEqual({ status: 'ok', db: 'ok', mesh: 'disabled' });
+  expect(res.json).toEqual({ status: 'ok', db: 'ok', mesh: 'disabled', central: 'disabled' });
 
   const broken = await startTestApp();
   await broken.db.close();
   const down = await broken.request('GET', '/api/v1/healthz');
   expect(down.status).toBe(503);
-  expect(down.json).toEqual({ status: 'degraded', db: 'down', mesh: 'disabled' });
+  expect(down.json).toEqual({ status: 'degraded', db: 'down', mesh: 'disabled', central: 'disabled' });
   await broken.close();
 });
 
@@ -46,12 +54,12 @@ test('health reports mesh state', async () => {
   try {
     const up = await meshed.request('GET', '/api/v1/healthz');
     expect(up.status).toBe(200);
-    expect(up.json).toEqual({ status: 'ok', db: 'ok', mesh: 'ok' });
+    expect(up.json).toEqual({ status: 'ok', db: 'ok', mesh: 'ok', central: 'disabled' });
 
     link.connected = false;
     const down = await meshed.request('GET', '/api/v1/healthz');
     expect(down.status).toBe(200);
-    expect(down.json).toEqual({ status: 'ok', db: 'ok', mesh: 'down' });
+    expect(down.json).toEqual({ status: 'ok', db: 'ok', mesh: 'down', central: 'disabled' });
   } finally {
     await meshed.close();
   }

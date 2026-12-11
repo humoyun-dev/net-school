@@ -1,0 +1,22 @@
+import { Body, Controller, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
+import { campusSyncSchema } from '@netschool/contracts';
+import type { Request } from 'express';
+import { DeviceRoute } from '../../common/route-flags.ts';
+import { parseBody } from '../../common/validation.ts';
+import { CampusService } from './campus.service.ts';
+import { authenticatedHub, CampusAuthGuard } from './campus-verifier.ts';
+
+// Kampus hub'ining o'zi chaqiradi: sessiya va Origin yo'q, har so'rov hub kaliti bilan imzolangan.
+// Tana chegarasi (8 MiB) faqat shu yo'lda va faqat jonli hub ID'si bilan — app.ts'da.
+@Controller('api/v1/campus')
+@DeviceRoute()
+@UseGuards(CampusAuthGuard)
+export class CampusSyncController {
+  constructor(@Inject(CampusService) private readonly campus: CampusService) {}
+
+  @Post('sync')
+  @HttpCode(200)
+  sync(@Body() body: unknown, @Req() req: Request) {
+    return this.campus.sync(authenticatedHub(req), parseBody(campusSyncSchema, body));
+  }
+}

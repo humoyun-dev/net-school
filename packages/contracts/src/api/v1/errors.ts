@@ -41,6 +41,7 @@ export const CONFLICT_REASONS = [
   'quota_exceeded',
   'lesson_ended',
   'not_showing',
+  'site_conflict',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 

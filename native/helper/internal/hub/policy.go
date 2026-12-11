@@ -41,6 +41,16 @@ type ExtensionIDs struct {
 	Edge   string
 }
 
+// Suspension dastur taqiqini vaqtincha olib turish lease'i (dizayn §5.5): helper qolgan vaqtni monoton taymer
+// bilan sanaydi.
+type Suspension struct {
+	ID               string `json:"id"`
+	RemainingSeconds int    `json:"remainingSeconds"`
+}
+
+// maxSuspensionSeconds istisno ko'pi bilan 12 soat.
+const maxSuspensionSeconds = 12 * 60 * 60
+
 // BaselinePolicy Helper'ga kerakli qism; `web` bo'limini Companion/extension qo'llaydi.
 type BaselinePolicy struct {
 	Revision   Revision
@@ -48,6 +58,8 @@ type BaselinePolicy struct {
 	Browser    BrowserRules
 	OS         OSRules
 	Extensions ExtensionIDs
+	// Suspension nil — istisno yo'q.
+	Suspension *Suspension
 }
 
 // Rule natijalari.
@@ -88,6 +100,7 @@ type wirePolicy struct {
 		Chrome *string `json:"chrome"`
 		Edge   *string `json:"edge"`
 	} `json:"extensions"`
+	Suspension *Suspension `json:"appBlockSuspension"`
 }
 
 // ParseBaselinePolicy hub javobini (yoki keshdagi nusxasini) o'qiydi va tekshiradi: ID va hash formati, revision
@@ -117,12 +130,17 @@ func ParseBaselinePolicy(raw []byte) (BaselinePolicy, error) {
 		}
 		*item.out = *item.in
 	}
+	if s := w.Suspension; s != nil && (!actionIDPattern.MatchString(s.ID) ||
+		s.RemainingSeconds < 1 || s.RemainingSeconds > maxSuspensionSeconds) {
+		return BaselinePolicy{}, errors.New("siyosat javobida dastur taqiqi istisnosi yaroqsiz")
+	}
 	return BaselinePolicy{
 		Revision:   b.Revision,
 		Hash:       b.Hash,
 		Browser:    b.Document.Browser,
 		OS:         b.Document.OS,
 		Extensions: ids,
+		Suspension: w.Suspension,
 	}, nil
 }
 

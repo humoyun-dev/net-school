@@ -117,6 +117,7 @@ describe('loadConfig', () => {
       software: null,
       files: null,
       media: null,
+      campus: null,
     });
   });
 

@@ -5,6 +5,7 @@ package session
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +148,42 @@ func TestJobCloseKillsMembers(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		_ = p.Kill()
+		t.Fatal("Job yopilgach jarayon tugamadi")
+	}
+}
+
+// os/exec bilan boshlangan jarayon ham AddProcess'dan keyin Job bilan o'ladi (applocker PowerShell'i shunday).
+func TestJobAddProcessKillsExecChild(t *testing.T) {
+	job, err := NewJob()
+	if err != nil {
+		t.Fatalf("NewJob: %v", err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestHelperProcess$")
+	cmd.Env = append(os.Environ(), helperEnv+"=sleep")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := job.AddProcess(cmd.Process.Pid); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("AddProcess: %v", err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	if err := job.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	select {
+	case err := <-waited:
+		if err == nil {
+			t.Fatal("jarayon 0 kodi bilan tugadi, kutilgan: Job o'ldirgan")
+		}
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
 		t.Fatal("Job yopilgach jarayon tugamadi")
 	}
 }

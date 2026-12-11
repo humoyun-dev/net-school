@@ -1,0 +1,185 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { type CampusAuditEvent, type CampusSnapshot, campusAuditEventSchema } from '@netschool/contracts';
+import { companionPresence } from '@netschool/domain';
+import { and, asc, count, eq, isNull, lt, sql } from 'drizzle-orm';
+import pkg from '../../../package.json' with { type: 'json' };
+import { DB, type Db } from '../../db/client.ts';
+import { auditEvents, centralLink, deviceCapabilities, devices, lessons, rooms, sites } from '../../db/schema.ts';
+import { MAX_DETAILS_BYTES } from '../audit/audit.writer.ts';
+import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
+import { utcMicros } from './campus.service.ts';
+
+// Shundan yangi audit yozuvi hali commit bo'lmagan qo'shnisidan oldin o'tib ketmasin (kursor ortga qaytmaydi).
+export const SETTLE_MS = 5_000;
+export const AUDIT_BATCH = 500;
+// Shartnoma (campusSnapshotSchema) chegaralari: oshgani tashlanadi va last_error'da qayd etiladi — bitta ortiqcha
+// qiymat butun sinxronlashni (audit bilan birga) to'xtatib qo'ymasin.
+export const MAX_SNAPSHOT_SITES = 100;
+export const MAX_SNAPSHOT_ROOMS = 2000;
+export const MAX_SNAPSHOT_DEVICES = 5000;
+
+export type CentralLink = typeof centralLink.$inferSelect;
+export interface AuditCursor {
+  at: string;
+  id: string;
+}
+// Kursor har yozuvda bor; hodisa — markaz sxemasiga moslangan bo'lsa (aks holda yuborilmaydi, lekin kursor o'tadi).
+export interface AuditItem {
+  cursor: AuditCursor;
+  event: CampusAuditEvent | null;
+}
+
+type AuditRow = typeof auditEvents.$inferSelect;
+
+// Kampus audit maydonlari cheklanmagan (masalan rad etilgan so'rovning yo'l parametri): markaz chegarasiga qisqartiriladi.
+function toCampusEvent(row: AuditRow, at: string): CampusAuditEvent | null {
+  const details =
+    typeof row.details === 'object' &&
+    row.details !== null &&
+    !Array.isArray(row.details) &&
+    Buffer.byteLength(JSON.stringify(row.details)) <= MAX_DETAILS_BYTES
+      ? row.details
+      : { truncated: true };
+  const parsed = campusAuditEventSchema.safeParse({
+    id: row.id,
+    siteId: row.siteId,
+    actorUserId: row.actorUserId,
+    action: row.action.slice(0, 100),
+    targetType: row.targetType?.slice(0, 100) ?? null,
+    targetId: row.targetId?.slice(0, 200) ?? null,
+    result: row.result,
+    correlationId: row.correlationId.slice(0, 200),
+    details,
+    at,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+// Kampus tomoni: markaz bilan bog' qatori, snapshot va audit partiyasi. Faqat o'qiydi, central_link'dan boshqa
+// hech narsaga yozmaydi.
+@Injectable()
+export class CampusLinkService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(PolicyDeliveryService) private readonly policy: PolicyDeliveryService,
+  ) {}
+
+  async current(): Promise<CentralLink | null> {
+    const [row] = await this.db.select().from(centralLink);
+    return row ?? null;
+  }
+
+  // Binolar, xonalar va ro'yxatdan chiqarilmagan kompyuterlar shartnoma chegaralarigacha: binolar va xonalar nom
+  // tartibida, kompyuterlar — eng oxirgi faollari. Xona va kompyuter faqat qolgan bino (va xona)da bo'lsa kiradi
+  // (markaz boshqasini rad etadi). Matnlar shartnoma uzunligiga qisqartiriladi. `notes` — nima tashlangani.
+  // Online va siyosat xulosasi panel qoidalari bilan (companionPresence, PolicyDeliveryService).
+  async buildSnapshot(now: number): Promise<{ snapshot: CampusSnapshot; notes: string[] }> {
+    const siteRows = await this.db
+      .select({ id: sites.id, name: sites.name })
+      .from(sites)
+      .orderBy(asc(sites.name), asc(sites.id));
+    const keptSites = siteRows.slice(0, MAX_SNAPSHOT_SITES);
+    const siteIds = new Set(keptSites.map((s) => s.id));
+    const roomRows = await this.db
+      .select({ id: rooms.id, siteId: rooms.siteId, name: rooms.name })
+      .from(rooms)
+      .orderBy(asc(rooms.name), asc(rooms.id));
+    const keptRooms = roomRows.filter((r) => siteIds.has(r.siteId)).slice(0, MAX_SNAPSHOT_ROOMS);
+    const roomIds = new Set(keptRooms.map((r) => r.id));
+    const all = await this.db
+      .select({
+        id: devices.id,
+        organizationId: devices.organizationId,
+        siteId: devices.siteId,
+        roomId: devices.roomId,
+        hostname: devices.hostname,
+        lastHeartbeatAt: devices.lastHeartbeatAt,
+        helperVersion: sql<string | null>`${devices.helperStatus}->>'version'`,
+        os: sql<string | null>`${deviceCapabilities.report}->>'os'`,
+      })
+      .from(devices)
+      .leftJoin(deviceCapabilities, eq(deviceCapabilities.deviceId, devices.id))
+      .where(isNull(devices.retiredAt))
+      .orderBy(sql`${devices.lastHeartbeatAt} desc nulls last`, asc(devices.id));
+    const kept = all
+      .filter((d) => siteIds.has(d.siteId) && (d.roomId === null || roomIds.has(d.roomId)))
+      .slice(0, MAX_SNAPSHOT_DEVICES);
+
+    const bySite = new Map<string, { organizationId: string; ids: string[] }>();
+    for (const d of kept) {
+      const group = bySite.get(d.siteId) ?? { organizationId: d.organizationId, ids: [] };
+      group.ids.push(d.id);
+      bySite.set(d.siteId, group);
+    }
+    const policy = new Map<string, Record<'applied' | 'failed' | 'unsupported' | 'pending', number>>();
+    for (const [siteId, group] of bySite) {
+      for (const [id, counts] of await this.policy.baselineSummary(group.organizationId, siteId, group.ids)) {
+        policy.set(id, counts);
+      }
+    }
+    const [active] = await this.db.select({ n: count() }).from(lessons).where(eq(lessons.status, 'active'));
+
+    return {
+      snapshot: {
+        hubVersion: pkg.version.slice(0, 100),
+        takenAt: new Date(now).toISOString(),
+        sites: keptSites.map((s) => ({ id: s.id, name: s.name.slice(0, 200) })),
+        rooms: keptRooms.map((r) => ({ id: r.id, siteId: r.siteId, name: r.name.slice(0, 200) })),
+        devices: kept.map((d) => ({
+          id: d.id,
+          siteId: d.siteId,
+          roomId: d.roomId,
+          hostname: d.hostname.slice(0, 255),
+          os: d.os?.slice(0, 200) ?? null,
+          online: companionPresence(d.lastHeartbeatAt?.getTime() ?? null, now) === 'online',
+          lastSeenAt: d.lastHeartbeatAt?.toISOString() ?? null,
+          helperVersion: d.helperVersion?.slice(0, 100) ?? null,
+          policy: policy.get(d.id) ?? null,
+        })),
+        activeLessons: active?.n ?? 0,
+      },
+      notes: [
+        ['sites', siteRows.length - keptSites.length, MAX_SNAPSHOT_SITES] as const,
+        ['rooms', roomRows.length - keptRooms.length, MAX_SNAPSHOT_ROOMS] as const,
+        ['devices', all.length - kept.length, MAX_SNAPSHOT_DEVICES] as const,
+      ]
+        .filter(([, left]) => left > 0)
+        .map(([what, left, limit]) => `${what} left out: ${left} (snapshot limit ${limit})`),
+    };
+  }
+
+  // Kursordan keyingi, SETTLE_MS dan eski yozuvlar (at, id) tartibida. `at` mikrosekund aniqligida olinadi va
+  // solishtiriladi: millisekundli kursor chegaradagi yozuvlarni har tick'da qayta tanlardi.
+  async auditBatch(link: CentralLink, now: number): Promise<AuditItem[]> {
+    const rows = await this.db
+      .select({ row: auditEvents, at: utcMicros(auditEvents.at) })
+      .from(auditEvents)
+      .where(
+        and(
+          lt(auditEvents.at, new Date(now - SETTLE_MS)),
+          link.auditCursorAt && link.auditCursorId
+            ? sql`(${auditEvents.at}, ${auditEvents.id}) > (${link.auditCursorAt}::timestamptz, ${link.auditCursorId}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(asc(auditEvents.at), asc(auditEvents.id))
+      .limit(AUDIT_BATCH);
+    return rows.map(({ row, at }) => ({ cursor: { at, id: row.id }, event: toCampusEvent(row, at) }));
+  }
+
+  // Markaz 200 qaytargandan keyingina: kursor yuborilgan partiyaning oxiriga siljiydi.
+  async synced(now: number, cursor: AuditCursor | null, note: string | null): Promise<void> {
+    await this.db
+      .update(centralLink)
+      .set({
+        lastSyncAt: new Date(now),
+        lastError: note,
+        ...(cursor ? { auditCursorAt: cursor.at, auditCursorId: cursor.id } : {}),
+      })
+      .where(eq(centralLink.id, 1));
+  }
+
+  async failed(message: string): Promise<void> {
+    await this.db.update(centralLink).set({ lastError: message }).where(eq(centralLink.id, 1));
+  }
+}

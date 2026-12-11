@@ -99,6 +99,7 @@ describe('device policy', () => {
     const res = await asHelper('GET', HELPER_POLICY);
     expect(res.status).toBe(200);
     expect(res.json.extensions).toEqual({ chrome: CHROME_ID, edge: null });
+    expect(res.json.appBlockSuspension).toBeNull();
     expect(res.json.baseline.revision).toEqual({ org: 0, site: 0 });
     expect(res.json).not.toHaveProperty('lesson');
   });

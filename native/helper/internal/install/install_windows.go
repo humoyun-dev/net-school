@@ -213,8 +213,10 @@ func Install(companionSrc string, confirm bool, out io.Writer) (err error) {
 		}
 		// Majburan tugatilgan xizmat siyosat/CAD'ni qaytarmagan: katalog tozalanishidan (ishonchsiz bo'lsa)
 		// OLDIN jurnal bo'yicha qaytariladi. Jurnal faqat bloklash siyosatining qiymatlarini qabul qiladi.
+		// AppLocker qoidalari xizmat to'xtashiga bog'liq emas va yangi xizmat ularni davom ettiradi: bu yerda olib
+		// tashlansa himoyasiz oraliq qolardi va paketlar ro'yxati yangilanib o'quvchi o'rnatgan ilova ham ruxsat olardi.
 		if terminated {
-			if rerr := restoreLeftovers(p, out, osrules.NewWallpaper(policy.NewRegistry(), p.HelperData).UnlockAll); rerr != nil {
+			if rerr := restoreLeftovers(p, out, osrules.NewWallpaper(policy.NewRegistry(), p.HelperData).UnlockAll, nil); rerr != nil {
 				fmt.Fprintf(out, "ogohlantirish: %v\n", rerr)
 			}
 		}
@@ -476,7 +478,9 @@ func removeRunValue() error {
 // Uninstall xizmatni to'xtatadi va o'chiradi. Xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi; jurnal
 // qolgan bo'lsa (xizmat qulagan yoki majburan tugatilgan) uninstall o'zi qaytaradi. Qaytarib bo'lmasa yoki xizmat
 // to'xtamasa helper ma'lumot katalogi (jurnallar) o'chirilmaydi va xato qaytariladi: o'quvchi kompyuteri siyosat
-// bilan qolmasin.
+// bilan qolmasin. AppLocker qoidalari (`os.blockAppInstall`) jurnal bo'yicha, jurnal yo'q bo'lsa MDM fayllari
+// bo'yicha SYSTEM vazifasi orqali olib tashlanadi (xizmat to'xtamasa tegilmaydi); AppIDSvc start turini qaytarish
+// best effort.
 // O'tkazilgan hisoblar qaytarilmaydi: ularning jurnali qoladi (purgeHelperData).
 // Companion enrollment'i (`%ProgramData%\NetSchool\companion`) tegilmaydi. Paket katalogidan ishga tushiriladi.
 func Uninstall(out io.Writer) error {
@@ -516,10 +520,21 @@ func Uninstall(out io.Writer) error {
 	}
 
 	// Xizmatdan farqli, uninstall kirmagan foydalanuvchilarning hive'ini ham yuklaydi: keyin ularni ochadigan yo'q.
+	// AppLocker qoidalarini (MDM bridge faqat SYSTEM'ga) helper fayllari o'chirilishidan oldin SYSTEM vazifasi olib
+	// tashlaydi. Xizmat to'xtamagan bo'lsa tegilmaydi: ikkalasi helper katalogidagi bir xil PowerShell almashinuv
+	// fayllarini ishlatadi va vazifa ishlab turgan xizmat ostidan paketlar ro'yxatini o'chirardi.
+	var restoreAppBlock func() error
+	if stopped {
+		restoreAppBlock = func() error {
+			return newAppBlock(p, out).RestoreVia(func() error { return restoreAppLockerAsSystem(p, out) })
+		}
+	} else {
+		fmt.Fprintln(out, "ogohlantirish: xizmat to'xtamadi, AppLocker qoidalari olib tashlanmadi (jurnal saqlanadi)")
+	}
 	restoreErr := restoreLeftovers(p, out, func() error {
 		return osrules.UnlockForUninstall(policy.NewRegistry(), p.HelperData, userHives{},
 			func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) })
-	})
+	}, restoreAppBlock)
 	if restoreErr != nil {
 		errs = append(errs, restoreErr)
 	}
@@ -541,9 +556,10 @@ func Uninstall(out io.Writer) error {
 	return errors.Join(errs...)
 }
 
-// restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat, oboi qulfi va Ctrl+Alt+Del jurnallarini qaytaradi
-// (policy.Restore, cad.Guard.Retry — xizmatdagi bilan bir xil kod; unlockWallpaper chaqiruvchiga bog'liq).
-func restoreLeftovers(p layout.Paths, out io.Writer, unlockWallpaper func() error) error {
+// restoreLeftovers xizmat to'xtagandan keyin qolgan siyosat, oboi qulfi, Ctrl+Alt+Del va AppLocker jurnallarini
+// qaytaradi (policy.Restore, cad.Guard.Retry — xizmatdagi bilan bir xil kod; unlockWallpaper va restoreAppBlock
+// chaqiruvchiga bog'liq, restoreAppBlock nil — AppLocker'ga tegilmaydi).
+func restoreLeftovers(p layout.Paths, out io.Writer, unlockWallpaper, restoreAppBlock func() error) error {
 	var errs []error
 	pol := policy.NewPolicy(policy.NewRegistry(), p.PolicyJournal)
 	if pol.Pending() {
@@ -554,6 +570,15 @@ func restoreLeftovers(p layout.Paths, out io.Writer, unlockWallpaper func() erro
 	}
 	if err := unlockWallpaper(); err != nil {
 		errs = append(errs, fmt.Errorf("oboi qulfi qaytarilmadi: %w", err))
+	}
+	if restoreAppBlock != nil {
+		if err := restoreAppBlock(); err != nil {
+			errs = append(errs, fmt.Errorf("AppLocker qoidalari olib tashlanmadi, jurnal saqlandi (standart "+
+				"foydalanuvchilarda Program Files'dan tashqaridagi dasturlar bloklangan qoladi): %w. Helper'ni qayta "+
+				"o'rnating, panelda faqat shu kompyuter uchun dastur taqiqini vaqtincha olib turing (muddat "+
+				"uninstall'gacha yetsin), 5 daqiqa kuting, receipt hali failed/suspended (apply_failed emas) ekanini "+
+				"tekshirib uninstall'ni qayta ishga tushiring (docs/install/windows.md)", err))
+		}
 	}
 	g := cad.NewGuard(cad.NewKeyboardFilter(), p.CADJournal)
 	if g.Pending() {
