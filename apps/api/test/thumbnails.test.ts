@@ -282,7 +282,7 @@ describe('thumbnail ingest', () => {
     now += 1_000;
     const gone = closed(ws);
     await send(ws, jpeg(3));
-    expect(await gone).toEqual({ code: 4409, reason: 'left_lesson' });
+    expect(await gone).toEqual({ code: 4409, reason: 'scope_changed' });
     expect(store.latest(device.id, { lessonId })?.seq).toBe(2);
   });
 

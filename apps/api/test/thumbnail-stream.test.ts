@@ -1,8 +1,9 @@
 import { THUMBNAIL_INTERVAL_MS, THUMBNAIL_STREAM_MAX_BUFFER } from '@netschool/domain';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
 import { auditEvents, roleAssignments } from '../src/db/schema.ts';
+import { SessionService } from '../src/modules/identity/sessions.ts';
 import { ThumbnailStore } from '../src/modules/thumbnails/thumbnail-store.ts';
 import { pushFrame, ThumbnailStream } from '../src/modules/thumbnails/thumbnail-stream.ts';
 import { ThumbnailWatch } from '../src/modules/thumbnails/thumbnail-watch.ts';
@@ -246,6 +247,35 @@ describe('admin room stream', () => {
     await app.get<ThumbnailStream>(ThumbnailStream).recheck();
     expect(await c.closed).toBe(4401);
     expect(app.get<ThumbnailWatch>(ThumbnailWatch).isWatched(deviceId)).toBe(false);
+  });
+
+  test('a viewer that closes during a recheck does not leave the room watched', async () => {
+    const watch = app.get<ThumbnailWatch>(ThumbnailWatch);
+    const sessions = app.get<SessionService>(SessionService);
+    const real = sessions.resolve.bind(sessions);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const c = connect(admin, { room: roomId });
+    await c.opened;
+    expect(watch.isWatched(deviceId)).toBe(true);
+    // Recheck sessiyani kutayotganda admin oqimni yopadi.
+    const spy = vi.spyOn(sessions, 'resolve').mockImplementation(async (token) => {
+      await gate;
+      return real(token);
+    });
+    try {
+      const pending = app.get<ThumbnailStream>(ThumbnailStream).recheck();
+      c.ws.close();
+      await c.closed;
+      await until(() => !watch.isWatched(deviceId));
+      release();
+      await pending;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(watch.isWatched(deviceId)).toBe(false);
   });
 
   test('a device moved into the room becomes watched after the recheck', async () => {

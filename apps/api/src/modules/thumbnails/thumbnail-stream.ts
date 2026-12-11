@@ -5,13 +5,14 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import {
   type Actor,
   authorize,
+  type Target,
   THUMBNAIL_INTERVAL_MS,
   THUMBNAIL_STREAM_MAX_BUFFER,
   THUMBNAIL_STREAM_RECHECK_MS,
 } from '@netschool/domain';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { Access } from '../../common/access.ts';
+import { Access, type AuditTarget } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
@@ -155,6 +156,21 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
     return { ctx, token, actor: loaded.actor };
   }
 
+  // Topilmagan (target yo'q) yoki ruxsatsiz obyekt: audit qilingan 403, mavjudlik oshkor bo'lmaydi. true — ruxsat bor.
+  async #allow(ctx: RequestContext, socket: Duplex, on: AuditTarget, target: Target | undefined): Promise<boolean> {
+    try {
+      if (!target) await this.access.deny(ctx, 'remote.view', on);
+      else await this.access.require(ctx, 'remote.view', target, on);
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'scope_denied') {
+        refuse(socket, 403, 'Forbidden');
+        return false;
+      }
+      throw err;
+    }
+  }
+
   async #upgradeRoom(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const auth = await this.#authenticate(req, socket);
     if (!auth) return;
@@ -166,20 +182,13 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
           .from(rooms)
           .where(and(eq(rooms.id, roomId), eq(rooms.organizationId, actor.organizationId)))
       : [];
-    try {
-      if (!room) await this.access.deny(ctx, 'remote.view', { targetType: 'room', targetId: roomId });
-      else
-        await this.access.require(
-          ctx,
-          'remote.view',
-          { organizationId: room.organizationId, siteId: room.siteId, roomId: room.id },
-          { targetType: 'room', targetId: room.id },
-        );
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'scope_denied') return refuse(socket, 403, 'Forbidden');
-      throw err;
-    }
-    if (!room) return;
+    const allowed = await this.#allow(
+      ctx,
+      socket,
+      { targetType: 'room', targetId: room?.id ?? roomId },
+      room && { organizationId: room.organizationId, siteId: room.siteId, roomId: room.id },
+    );
+    if (!allowed || !room) return;
     const members = await this.#roomMembers(room.id);
     if (socket.destroyed) return;
     this.#wss.handleUpgrade(req, socket, head, (ws) => this.#accept(ws, { roomId: room.id }, token, members));
@@ -196,24 +205,18 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
           .from(lessons)
           .where(and(eq(lessons.id, lessonId), eq(lessons.organizationId, actor.organizationId)))
       : [];
-    try {
-      if (!lesson) await this.access.deny(ctx, 'remote.view', { targetType: 'lesson', targetId: lessonId });
-      else
-        await this.access.require(
-          ctx,
-          'remote.view',
-          {
-            organizationId: lesson.organizationId,
-            siteId: lesson.siteId,
-            roomId: lesson.roomId,
-            ownerUserId: lesson.teacherUserId,
-          },
-          { targetType: 'lesson', targetId: lesson.id },
-        );
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'scope_denied') return refuse(socket, 403, 'Forbidden');
-      throw err;
-    }
+    const allowed = await this.#allow(
+      ctx,
+      socket,
+      { targetType: 'lesson', targetId: lesson?.id ?? lessonId },
+      lesson && {
+        organizationId: lesson.organizationId,
+        siteId: lesson.siteId,
+        roomId: lesson.roomId,
+        ownerUserId: lesson.teacherUserId,
+      },
+    );
+    if (!allowed) return;
     if (lesson?.status !== 'active') return refuse(socket, 409, 'Conflict');
     const members = await this.#members(lesson.id);
     if (socket.destroyed) return;
@@ -243,7 +246,7 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
       scope,
       token,
       members,
-      release: 'roomId' in scope ? this.watch.watch(members) : null,
+      release: null,
       lastSent: new Map(),
       pending: new Map(),
       alive: true,
@@ -254,7 +257,9 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
     });
     ws.on('error', () => {});
     ws.on('message', () => ws.close(1003, 'server push only'));
+    // Yopilish tinglovchisi kuzatuvni olishdan oldin turadi: olingan kuzatuvni albatta bo'shatadi.
     ws.on('close', () => this.#drop(viewer));
+    if ('roomId' in scope && ws.readyState === ws.OPEN) viewer.release = this.watch.watch(members);
     // Ulanganda mavjud oxirgi kadrlar darhol.
     for (const deviceId of members) this.#deliver(viewer, deviceId);
   }
@@ -287,6 +292,7 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
   // Sessiya, ruxsat va dars holati qayta tekshiriladi; a'zolar yangilanadi.
   async recheck(): Promise<void> {
     for (const v of [...this.#viewers]) {
+      if (v.ws.readyState !== v.ws.OPEN) continue;
       try {
         const session = await this.sessions.resolve(v.token);
         const loaded = session ? await loadActor(this.db, session.userId) : null;
@@ -298,6 +304,8 @@ export class ThumbnailStream implements OnApplicationBootstrap, OnModuleDestroy 
           }
           // Yangi a'zolar kuzatuvga avval olinadi, eskisi keyin qo'yiladi: hisoblagich orada nolga tushmaydi.
           const members = await this.#roomMembers(room.id);
+          // Await'lar paytida viewer yopilgan bo'lishi mumkin: #drop allaqachon bo'shatgan, yangi kuzatuv hech kimga tegishli bo'lmay qoladi.
+          if (!this.#viewers.has(v) || v.ws.readyState !== v.ws.OPEN) continue;
           const release = this.watch.watch(members);
           v.release?.();
           v.release = release;

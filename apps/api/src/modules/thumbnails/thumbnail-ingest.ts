@@ -126,7 +126,7 @@ export class ThumbnailIngest implements OnApplicationBootstrap, OnModuleDestroy 
       conn.checkedAt = at;
       // Doira o'zgarsa (dars boshlandi/tugadi, kuzatuv tugadi) kadr eski doirada saqlanmaydi; Companion yangi doirada qayta ulanadi.
       if (!current || current.lessonId !== conn.lessonId) {
-        conn.ws.close(4409, 'left_lesson');
+        conn.ws.close(4409, 'scope_changed');
         return;
       }
     }
