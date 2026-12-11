@@ -21,6 +21,7 @@
     "@electron/get": "5.1.0",
     "@netschool/test-support": "workspace:*",
     "electron": "45.2.1",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "livekit-client": "2.24.1"
   }
 }

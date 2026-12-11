@@ -6,7 +6,7 @@ import { Button } from '../ui/button.tsx';
 import { cn } from '../ui/cn.ts';
 
 export interface TileResult {
-  type: 'message.show' | 'overlay.lock' | 'overlay.unlock';
+  type: 'message.show' | 'overlay.lock' | 'overlay.unlock' | 'file.deliver';
   status: string;
 }
 

@@ -55,7 +55,10 @@ export async function createWorld(): Promise<World> {
   return { app, admin, siteId, roomId, lessonId, deviceId, machineDir, stateDir };
 }
 
-export function launch(world: World): Promise<ElectronApplication> {
+export function launch(
+  world: Pick<World, 'machineDir' | 'stateDir'>,
+  extra: string[] = [],
+): Promise<ElectronApplication> {
   // Himoya: oddiy build oynalarni ekranda ko'rsatadi va ishchi ekranni qoplaydi — e2e faqat test build bilan.
   if (!readFileSync(MAIN, 'utf8').includes('NETSCHOOL_COMPANION_TEST_HIDDEN')) {
     throw new Error(
@@ -64,7 +67,7 @@ export function launch(world: World): Promise<ElectronApplication> {
   }
   return _electron.launch({
     executablePath: electronPath,
-    args: [MAIN],
+    args: [...extra, MAIN],
     env: {
       ...process.env,
       NETSCHOOL_COMPANION_DIR: world.machineDir,

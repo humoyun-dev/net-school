@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CapabilityReport, Device } from '@netschool/contracts';
+import { type CapabilityReport, type Device, helperStatusSchema } from '@netschool/contracts';
 import { companionPresence } from '@netschool/domain';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
@@ -270,6 +270,7 @@ export class DevicesService {
       },
       agent,
       capabilities: effectiveCapabilities(report, row.helperStatus, row.helperStatusAt, locked, this.now()),
+      helperVersion: helperStatusSchema.safeParse(row.helperStatus).data?.version ?? null,
     };
   }
 

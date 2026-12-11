@@ -1,0 +1,33 @@
+# O'qituvchi ekranini sinfga uzatish (P2a, ixtiyoriy). Standart o'rnatishda yo'q — yoqish:
+#   docker compose -f compose.yaml -f compose.media.yaml up -d --build
+# .env: LIVEKIT_API_KEY, LIVEKIT_API_SECRET (kamida 32 belgi), LIVEKIT_NODE_IP (hub'ning maktab tarmog'idagi IP'si).
+# Signalizatsiya hub'ning 443 porti orqali (faqat tokenli /rtc WebSocket); tashqariga faqat media portlari ochiladi.
+services:
+  livekit:
+    # livekit-server 1.13.11 (Apache-2.0), digest bilan qotirilgan.
+    image: livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50100
+          use_external_ip: false
+        # O'chirilgan xonaga eski token bilan qayta kirib bo'lmasin: xonani faqat hub yaratadi.
+        room:
+          auto_create: false
+        keys:
+          "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required}": "${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}"
+    command: ["--node-ip", "${LIVEKIT_NODE_IP:?LIVEKIT_NODE_IP is required}"]
+    networks: [hub]
+    ports:
+      - "7881:7881"
+      - "50000-50100:50000-50100/udp"
+    restart: unless-stopped
+
+  api:
+    environment:
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}

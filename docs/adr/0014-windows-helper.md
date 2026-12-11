@@ -83,6 +83,12 @@ Claim xatolari: helper kaliti yoki proof noto'g'ri → `400 validation_failed`; 
 
 O'zgarmagan: qo'lda qabul sinovi ([runbook](../poc/results/windows-x64-2026-11-11-helper-manual.md)) standart (admin emas) o'quvchi hisobida o'tmaguncha helper release qilinmaydi va matrix'da hech narsa `passed` deb belgilanmaydi.
 
+### 10. Sinf kompyuteri ulanib tursin (egasining 2026-12-08 talabi)
+
+- Helper `PowerRequestSystemRequired` so'rovini ushlab turadi, bo'sh turgan kompyuter uxlamasligi kerak. Foydalanuvchi o'zi uxlatishi (Sleep, quvvat tugmasi, qopqoq) to'xtatilmaydi.
+- MeshAgent xizmati "Running" bo'lib, hub'ga ulanmay qotishi mumkin (laptop sinovida 13 soat). Lock-state'dagi `meshAgentOnline` 4 daqiqa uzluksiz `false` bo'lsa helper xizmatni qayta ishga tushiradi; keyingi urinishlar 5 daqiqadan 1 soatgacha siyraklashadi. Hub aniq bilmasa (`null`) tegilmaydi. Qotishning sababi (upstream agent) aniqlanmagan.
+- **Ikkalasi ham haqiqiy Windows kompyuterida sinalmagan.** Modern Standby (S0) noutbukda va batareyada Windows quvvat so'rovini cheklashi mumkin.
+
 ## Oqibatlar
 
 - Panel "kuchli" faqat helper buni yaqinda (≤ 90 s) tasdiqlaganda ko'rsatadi. Helper o'chsa yoki hub'ga yetmasa, daraja 90 s ichida `soft`ga tushadi.

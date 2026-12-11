@@ -1,0 +1,70 @@
+# Windows kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
+
+Holat: tartibning bir qismi bitta Windows 11 Home x64 laptopda sinalgan
+([2026-12-07 natijasi](../poc/results/windows-x64-2026-12-07-home-manual.md)). Qayta yuklash, dastur o'rnatish va
+dars fayllari hech qaysi kompyuterda sinalmagan. Imzolangan installer yo'q.
+
+## 0. Kompyuterni tayyorlash (majburiy)
+
+Dasturiy cheklovlarni jismoniy kirish bilan chetlab o'tish mumkin (boshqa diskdan yuklash, diskni olish). Shuning
+uchun har kompyuterda:
+
+1. **BIOS/UEFI administrator paroli** — o'quvchi sozlamalarni o'zgartira olmasin.
+2. **Yuklash tartibi:** faqat ichki disk; USB, CD va tarmoqdan yuklash o'chiq (yoki parol bilan). Secure Boot yoqiq.
+3. **Disk shifrlash:** BitLocker (Pro/Education) yoki "Шифрование устройства" (Home). Tiklash kalitini IT saqlaydi.
+4. **O'quvchi hisobi standart** (administrator emas). Administrator hisobining paroli faqat IT'da.
+5. Wake-on-LAN kerak bo'lsa BIOS va tarmoq kartasida yoqiladi.
+6. **Uyqu.** Uyqudagi kompyuterni ko'rish, boshqarish va bloklash ishlamaydi. Helper Windows'dan bo'sh turgan kompyuterni
+   uxlatmaslikni so'raydi (ekran o'chishi mumkin). **Haqiqiy kompyuterda hali sinalmagan**; Modern Standby noutbukda va
+   batareyada Windows so'rovni cheklashi mumkin. So'rov "Sleep" tugmasi, quvvat tugmasi va qopqoq yopilishini to'xtatmaydi. Noutbukda
+   administrator PowerShell'ida: `powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0` va
+   `powercfg /setactive SCHEME_CURRENT`.
+
+## 1. Tayyorgarlik
+
+- Panelda bino va xona yaratilgan (**Binolar va xonalar**), bino uchun MeshCentral domeni belgilangan.
+- Hub CA sertifikati (`hub-ca.pem`), agar hub sertifikati ommaviy CA'dan bo'lmasa.
+- Companion paketi (dasturchi yig'adi): `pnpm build:helper && pnpm --filter @netschool/companion pack:win --arch x64`.
+- MeshAgent o'rnatuvchisi: `docker compose exec api node dist/cli.mjs mesh-agent-installer --site "<bino>" --arch x64 --out /tmp/agent.exe`, keyin `docker compose cp api:/tmp/agent.exe .`.
+
+## 2. Har kompyuterda
+
+1. Panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari → Token chiqarish** (xona va soni). Har kompyuterga bitta token.
+2. Paketni o'quvchi yoza olmaydigan papkaga yoying (masalan administratorning `Downloads`).
+3. Administrator buyruq satrida (token buyrug'i paneldan nusxalanadi):
+   ```bat
+   set "NETSCHOOL_ENROLL_TOKEN=nse_..."
+   enroll.cmd --hub https://<hub> --ca <hub-ca.pem>
+   ```
+4. O'qituvchi ekranini uzatish ishlatilsa, hub CA'sini Windows ishonch omboriga qo'shing (administrator):
+   `certutil -addstore -f Root hub-ca.pem`. Bu qadamsiz tomosha oynasi ulanmaydi (sertifikat tekshiruvi
+   chetlab o'tilmaydi).
+5. MeshAgent'ni administrator sifatida o'rnating (`agent.exe` → Install).
+6. Panelda **Kompyuterlar** sahifasida kompyuter paydo bo'lgach **Bog'lash** tugmasi bilan MeshAgent'ga bog'lang.
+7. Tekshiring: Companion "online", MeshAgent "onlayn", yonida **Helper <versiya>**.
+
+## 3. Yangilash va orqaga qaytarish
+
+- Yangi paketni yoyib `install.cmd` (administrator). Qayta ro'yxatdan o'tkazish shart emas.
+- O'rnatish yarmida yiqilsa helper eski nusxaga **o'zi qaytadi** va eski xizmatni qayta ishga tushiradi.
+- Muvaffaqiyatli o'rnatilgan versiyadan qaytish: oldingi paketning `install.cmd` ini ishga tushiring (oldingi
+  paket zip'ini saqlab qo'ying).
+
+## 4. O'chirish (faqat IT)
+
+`uninstall.cmd` (paket papkasidan, administrator): xizmat, Companion va siyosatlar olib tashlanadi. MeshAgent:
+`agent.exe` → Uninstall. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
+
+## 5. Moslik
+
+Yangilash tartibi: avval hub, keyin kompyuterlar. Eski komponent bilan quyidagicha bo'ladi.
+
+| Hub funksiyasi | Kompyuterda kerak | Eski komponentda nima bo'ladi |
+|---|---|---|
+| Xabar, bloklash, miniatura | Companion | — |
+| Dars fayllari (tarqatish, topshirish) | `classroom.files` bildiradigan Companion | buyruq natijasi "bajarilmadi" (qo'llanmaydi) |
+| Dastur o'rnatish (P2g) | `software` bildiradigan Helper | darhol "Helper eskirgan" |
+| Lokal hisob amallari (P2h) | Helper (2026-12-07 yoki yangi) | amal 24 soatda eskiradi |
+| Oboi qulfi (P2h siyosati) | Helper (2026-12-07 yoki yangi) | siyosat qo'llanmaydi |
+| O'qituvchi ekrani (P2a) | yangi Companion va Windows'dagi hub CA | eski Companion: oyna ochilmaydi; CA yo'q: oyna ochilib o'zi yopiladi |
+| Dars oxirida qayta yuklash, quvvat | MeshAgent bog'langan | natijada "bog'lanmagan" |

@@ -20,6 +20,8 @@ describe('helper contracts', () => {
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
         accountAction: null,
+        softwareAction: null,
+        meshAgentOnline: null,
       }).success,
     ).toBe(true);
     expect(
@@ -29,6 +31,8 @@ describe('helper contracts', () => {
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
         accountAction: '6f1c2f0e-8d5b-4c53-9a53-2b8f3b1a7c11',
+        softwareAction: null,
+        meshAgentOnline: null,
       }).success,
     ).toBe(true);
     expect(
@@ -38,6 +42,8 @@ describe('helper contracts', () => {
         leaseSeconds: 120,
         baseline: { org: 0, site: 0 },
         accountAction: null,
+        softwareAction: null,
+        meshAgentOnline: null,
       }).success,
     ).toBe(false);
     expect(
@@ -47,6 +53,8 @@ describe('helper contracts', () => {
         leaseSeconds: 0,
         baseline: { org: 0, site: 0 },
         accountAction: null,
+        softwareAction: null,
+        meshAgentOnline: null,
       }).success,
     ).toBe(false);
     // Revision va hisob amali ishorasi majburiy.

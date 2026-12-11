@@ -18,12 +18,14 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
 	"github.com/humoyun-dev/net-school/native/helper/internal/guard"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
+	"github.com/humoyun-dev/net-school/native/helper/internal/keepawake"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/lock"
 	"github.com/humoyun-dev/net-school/native/helper/internal/meshwatch"
 	"github.com/humoyun-dev/net-school/native/helper/internal/policy"
 	"github.com/humoyun-dev/net-school/native/helper/internal/procguard"
 	"github.com/humoyun-dev/net-school/native/helper/internal/session"
+	"github.com/humoyun-dev/net-school/native/helper/internal/software"
 	"github.com/humoyun-dev/net-school/native/helper/internal/supervise"
 	"github.com/humoyun-dev/net-school/native/helper/internal/version"
 )
@@ -54,6 +56,7 @@ type paths struct {
 	helperKey, lock, policyJournal, cadJournal string
 	baselineCache, browserDir, osState         string
 	accountsJournal                            string
+	softwareJournal, packages                  string
 	helperExe, companionExe, explorerExe       string
 }
 
@@ -73,6 +76,8 @@ func resolvePaths() (paths, error) {
 	l := layout.New(pf, data, root)
 	return paths{
 		accountsJournal: l.AccountsJournal,
+		softwareJournal: l.SoftwareJournal,
+		packages:        l.Packages,
 		dataRoot:        l.DataRoot,
 		helperData:      l.HelperData,
 		deviceJSON:      l.DeviceJSON,
@@ -172,6 +177,7 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 		Worker:    worker,
 		Baseline:  newBaselineAgent(p, hubClient.(PolicyHub), system, worker, log.Warn),
 		Accounts:  newAccountAgent(p, hubClient.(AccountHub), system, worker, log.Warn),
+		Software:  newSoftwareAgent(p, hubClient.(SoftwareHub), log.Warn),
 		Lock:      lock.New(clock, GatedStore(gate, lock.NewFileStore(p.lock))),
 		Policy:    policy.NewPolicy(policy.NewRegistry(), p.policyJournal),
 		Guard:     link,
@@ -183,7 +189,7 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 				return startSystem(toSession(s), p.helperExe, []string{"guard"})
 			})
 		}, supervise.SystemClock{}),
-		Mesh:     meshFunc(meshwatch.Check),
+		Mesh:     windowsMesh{},
 		Sessions: consoleSessions{},
 		Shell:    newExplorerShell(p.explorerExe),
 		Clock:    clock,
@@ -219,6 +225,12 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 		}
 	}()
 
+	if release, err := keepawake.Hold("NetSchool: sinf kompyuteri uxlamaydi"); err != nil {
+		log.Warn("uyquni taqiqlab bo'lmadi: %v", err)
+	} else {
+		defer release()
+	}
+
 	const accepts = winsvc.AcceptStop | winsvc.AcceptShutdown | winsvc.AcceptSessionChange
 	changes <- winsvc.Status{State: winsvc.Running, Accepts: accepts}
 	log.Info("NetSchool Helper %s ishga tushdi", version.Version)
@@ -245,6 +257,23 @@ loop:
 	s.Stop()
 	log.Info("NetSchool Helper to'xtadi")
 	return false, 0
+}
+
+// newSoftwareAgent P2g dastur agenti: hub (helper kaliti), helper katalogidagi jurnal va yuklanmalar, msiexec.
+func newSoftwareAgent(p paths, h SoftwareHub, warn func(string, ...any)) *SoftwareAgent {
+	installer := software.NewInstaller()
+	return NewSoftwareAgent(SoftwareDeps{
+		Fetch: h.SoftwareAction,
+		Report: func(ctx context.Context, id string, r software.Result) error {
+			return h.ReportSoftwareResult(ctx, id, r)
+		},
+		Open: func() (*software.Journal, error) { return software.OpenJournal(p.softwareJournal) },
+		Run: func(ctx context.Context, a hub.SoftwareAction) (software.Result, error) {
+			fetch := func(ctx context.Context, w io.Writer) error { return h.Download(ctx, a.SHA256, w) }
+			return software.Execute(ctx, software.Package{Type: a.Type, SHA256: a.SHA256, Size: a.Size, Publishers: a.Publishers}, p.packages, fetch, installer)
+		},
+		Log: warn,
+	})
 }
 
 // newAccountAgent P2h hisob amallari agenti: hub (helper kaliti), helper katalogidagi jurnal va Windows hisoblari.
@@ -307,9 +336,10 @@ type launcher func() (supervise.Proc, error)
 
 func (l launcher) Start() (supervise.Proc, error) { return l() }
 
-type meshFunc func() (string, error)
+type windowsMesh struct{}
 
-func (m meshFunc) Check() (string, error) { return m() }
+func (windowsMesh) Check() (string, error) { return meshwatch.Check() }
+func (windowsMesh) Restart() error         { return meshwatch.Restart() }
 
 type consoleSessions struct{}
 

@@ -117,6 +117,8 @@ type Child interface {
 // Mesh meshwatch: MeshAgent xizmatini tekshiradi va to'xtagan bo'lsa ishga tushiradi.
 type Mesh interface {
 	Check() (state string, err error)
+	// Restart ishlab turgan, lekin hub'ga ulanmagan xizmatni to'xtatadi; Check uni qayta ishga tushiradi.
+	Restart() error
 }
 
 // Sessions faol konsol sessiyasini topadi (session.ActiveConsole).
@@ -164,6 +166,8 @@ type Deps struct {
 	Baseline *PolicyAgent
 	// Accounts P2h hisob amallari agenti; nil — amallarsiz (testlar). Jurnali helper katalogida.
 	Accounts *AccountAgent
+	// Software P2g dastur agenti; nil — o'rnatishsiz (testlar). Jurnali va yuklanmalari helper katalogida.
+	Software *SoftwareAgent
 	// Inventory status hisobotidagi hisoblar inventari (accounts.Collect); nil — yuborilmaydi (testlar). Worker'da
 	// bajariladi.
 	Inventory func(s Session, hasSession bool) (*hub.Inventory, error)
@@ -197,6 +201,7 @@ type Service struct {
 	sessionSince time.Duration
 
 	mesh      string
+	recovery  meshRecovery
 	inventory *hub.Inventory
 
 	// keyingi bajarilish paytlari (uptime); nol — birinchi Step'da.
@@ -277,6 +282,15 @@ func (s *Service) Step(ctx context.Context) {
 	if due(&s.nextPoll, now, HubPollInterval) {
 		state, err := s.d.Hub.LockState(ctx)
 		s.note("hub lock-state", err)
+		var meshOnline *bool
+		if err == nil {
+			meshOnline = state.MeshAgentOnline
+		}
+		if s.recovery.Observe(now, meshOnline) {
+			s.d.Log("hub MeshAgent'ni oflayn deyapti: xizmat qayta ishga tushiriladi")
+			s.note("MeshAgent restart", s.d.Mesh.Restart())
+			s.nextMesh = now + time.Second
+		}
 		if err == nil {
 			s.d.Lock.Apply(state)
 			if s.d.Baseline != nil {
@@ -284,6 +298,9 @@ func (s *Service) Step(ctx context.Context) {
 			}
 			if s.d.Accounts != nil {
 				s.d.Accounts.Hint(state.AccountAction)
+			}
+			if s.d.Software != nil {
+				s.d.Software.Hint(state.SoftwareAction)
 			}
 		}
 	}
@@ -339,6 +356,10 @@ func (s *Service) Step(ctx context.Context) {
 		s.nextInventory = now
 	}
 
+	if s.d.Software != nil && s.dirVerified {
+		s.d.Software.Step(ctx, now)
+	}
+
 	s.collectInventory(now)
 
 	s.noteComponents()
@@ -383,6 +404,9 @@ func (s *Service) Stop() {
 	s.noteCAD()
 	if wasLocked && s.hasSession {
 		s.note("explorer", s.d.Shell.Ensure(s.session))
+	}
+	if s.d.Software != nil {
+		s.d.Software.Stop()
 	}
 	if !s.d.Worker.Stop(WorkerStopTimeout) {
 		s.d.Log("worker %s ichida tugamadi (DC javob bermayapti?): ish to'xtatilmasdan chiqildi", WorkerStopTimeout)
@@ -561,7 +585,12 @@ func (s *Service) status() hub.Status {
 	case s.d.Companion.State() == supervise.StateRunning:
 		companion = hub.CompanionRunning
 	}
+	var features []string
+	if s.d.Software != nil {
+		features = []string{"software"}
+	}
 	return hub.Status{
+		Features:     features,
 		Version:      s.d.Version,
 		Hook:         s.d.Guard.Hook(),
 		Policy:       s.policyState,

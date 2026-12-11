@@ -50,7 +50,10 @@ await build({
 // Preload sandbox'da ishlaydi: CommonJS, faqat `electron`ni require qiladi.
 await build({
   ...common,
-  entryPoints: { preload: join(root, 'src/preload/preload.ts') },
+  entryPoints: {
+    preload: join(root, 'src/preload/preload.ts'),
+    'show-preload': join(root, 'src/preload/show-preload.ts'),
+  },
   outdir: dist,
   outExtension: { '.js': '.cjs' },
   platform: 'node',

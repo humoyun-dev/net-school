@@ -60,6 +60,7 @@ export function capabilityReport(f: PlatformFacts): CapabilityReport {
       'classroom.message': { state: 'available' },
       'classroom.overlay': overlay(f),
       'classroom.help': { state: 'available' },
+      'classroom.files': { state: 'available' },
       'classroom.thumbnails': thumbnails(f),
       ...(f.webFilter
         ? {

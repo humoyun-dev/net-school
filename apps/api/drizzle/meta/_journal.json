@@ -127,6 +127,27 @@
       "when": 1796669873262,
       "tag": "0017_sturdy_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796682791908,
+      "tag": "0018_illegal_sabretooth",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796683336026,
+      "tag": "0019_windy_morlocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796691058574,
+      "tag": "0020_acoustic_norrin_radd",
+      "breakpoints": true
     }
   ]
 }

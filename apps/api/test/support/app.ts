@@ -24,7 +24,8 @@ export interface TestApp {
   request(
     method: string,
     path: string,
-    init?: { body?: unknown; cookie?: string; headers?: Record<string, string>; origin?: string | null },
+    // raw — ikkilik tana (paket yuklash); body bilan birga berilmaydi.
+    init?: { body?: unknown; raw?: Buffer; cookie?: string; headers?: Record<string, string>; origin?: string | null },
   ): Promise<TestResponse>;
   // Nest provider'iga to'g'ridan-to'g'ri kirish (workerlar, notifier).
   get<T>(token: unknown): T;
@@ -59,6 +60,12 @@ export async function startTestApp(
     // Panel fayllari katalogi (WEB_DIST_DIR); berilmasa SPA berilmaydi.
     webDistDir?: string;
     extensionIds?: { chrome: string | null; edge: string | null };
+    // P2g: paketlar katalogi; berilmasa katalog o'chiq.
+    software?: { dir: string; maxBytes: number; publishers: string[] };
+    // P2a: media server (LiveKit); berilmasa o'chiq.
+    media?: { url: string; apiKey: string; apiSecret: string };
+    // P2b: dars fayllari; berilmasa o'chiq.
+    files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number };
     // Gateway public origin'i (CSP frame-src); remote berilmasa ham config'ga yoziladi.
     gatewayOrigin?: string;
   } = {},
@@ -87,6 +94,9 @@ export async function startTestApp(
           : null,
       webDistDir: opts.webDistDir ?? null,
       extensionIds: opts.extensionIds ?? { chrome: null, edge: null },
+      software: opts.software ?? null,
+      files: opts.files ?? null,
+      media: opts.media ?? null,
     },
     {
       db: db.db,
@@ -106,9 +116,10 @@ export async function startTestApp(
     db,
     ca: cert.cert,
     request(method, path, init = {}) {
-      const body = init.body === undefined ? undefined : JSON.stringify(init.body);
+      const body = init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body));
       const headers: Record<string, string> = { ...init.headers };
-      if (body !== undefined) headers['content-type'] = 'application/json';
+      if (body !== undefined) headers['content-type'] = init.raw ? 'application/octet-stream' : 'application/json';
+      if (init.raw) headers['content-length'] = String(init.raw.length);
       if (init.cookie) headers.cookie = init.cookie;
       // Brauzer o'zgartiruvchi so'rovlarda Origin yuboradi; null — Origin'siz so'rov.
       if (init.origin !== null && !('origin' in headers)) headers.origin = init.origin ?? origin;

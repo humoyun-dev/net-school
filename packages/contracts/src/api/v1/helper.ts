@@ -13,6 +13,10 @@ export const helperLockStateSchema = z.object({
   baseline: baselineRevisionSchema,
   // P2h: eng eski kutilayotgan hisob amali; bo'lsa helper `/device/helper/account-action`ni oladi.
   accountAction: z.uuid().nullable(),
+  // P2g: kutilayotgan dastur amali; bo'lsa helper `/device/helper/software-action`ni oladi.
+  softwareAction: z.uuid().nullable(),
+  // MeshAgent MeshCentral'ga ulanganmi; null — hub bilmaydi. Uzoq `false` bo'lsa helper xizmatni qayta ishga tushiradi.
+  meshAgentOnline: z.boolean().nullable(),
 });
 export type HelperLockState = z.infer<typeof helperLockStateSchema>;
 
@@ -43,6 +47,9 @@ export type HelperInventory = z.infer<typeof helperInventorySchema>;
 // PUT /api/v1/device/helper/status: helper komponentlarining joriy holati. Hub eng oxirgisini va qabul vaqtini saqlaydi.
 export const helperStatusSchema = z.object({
   version: z.string().min(1).max(64),
+  // Helper bajara oladigan hub funksiyalari (masalan `software`); eski helper yubormaydi.
+  // Yaroqsiz ro'yxat butun hisobotni rad etmasin.
+  features: z.array(z.string().max(32)).max(20).optional().catch(undefined),
   hook: helperComponentSchema,
   policy: helperComponentSchema,
   processGuard: helperComponentSchema,

@@ -52,6 +52,10 @@ export function renderPage(element: ReactElement, me: MeResponse, fake: Fake, pa
       sent.push({ method, path: p, body });
       return fake.send?.(method, p, body) ?? null;
     }),
+    upload: vi.fn(async (p: string, file: Blob) => {
+      sent.push({ method: 'UPLOAD', path: p, body: file });
+      return fake.send?.('UPLOAD', p, file) ?? null;
+    }),
   } as unknown as Api;
   const router = createMemoryRouter([{ path: '*', element }], { initialEntries: [path] });
   const view = render(

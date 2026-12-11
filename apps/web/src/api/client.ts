@@ -25,6 +25,8 @@ export class ApiFailure extends Error {
 }
 
 export interface Api {
+  // Ikkilik tana (paket yuklash): JSON'ga o'ralmaydi.
+  upload<T>(path: string, file: Blob, schema: ZodType<T>): Promise<T>;
   get<T>(path: string, schema: ZodType<T>, signal?: AbortSignal): Promise<T>;
   send<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -57,13 +59,14 @@ export function createApi(fetchImpl: typeof fetch, onUnauthenticated: () => void
     } = {},
   ): Promise<T> {
     const headers = new Headers({ accept: 'application/json' });
-    if (body !== undefined) headers.set('content-type', 'application/json');
+    const binary = body instanceof Blob;
+    if (body !== undefined) headers.set('content-type', binary ? 'application/octet-stream' : 'application/json');
     if (opts.idempotencyKey) headers.set('idempotency-key', opts.idempotencyKey);
     for (const [name, value] of Object.entries(opts.headers ?? {})) headers.set(name, value);
     const res = await fetchImpl(path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
       credentials: 'same-origin',
       signal: opts.signal,
       keepalive: opts.keepalive,
@@ -96,6 +99,7 @@ export function createApi(fetchImpl: typeof fetch, onUnauthenticated: () => void
   }
   return {
     get: (path, schema, signal) => call('GET', path, undefined, schema, { signal }),
+    upload: (path, file, schema) => call('POST', path, file, schema),
     send: (method, path, body, schema, opts) => call(method, path, body, schema, opts),
   };
 }

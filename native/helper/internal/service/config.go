@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"sync"
 	"time"
@@ -246,4 +247,47 @@ func (s gatedStore) Clear() error {
 		return ErrUntrustedConfigDir
 	}
 	return s.inner.Clear()
+}
+
+// SoftwareHub P2g dastur yo'llari (hub.Client va lazyHub).
+type SoftwareHub interface {
+	SoftwareAction(ctx context.Context) (*hub.SoftwareAction, error)
+	ReportSoftwareResult(ctx context.Context, id string, result any) error
+	Download(ctx context.Context, sha256 string, w io.Writer) error
+}
+
+func (l *lazyHub) softwareHub() (SoftwareHub, error) {
+	h, err := l.get()
+	if err != nil {
+		return nil, err
+	}
+	sh, ok := h.(SoftwareHub)
+	if !ok {
+		return nil, errors.New("hub mijozi dastur amallarini qo'llab-quvvatlamaydi")
+	}
+	return sh, nil
+}
+
+func (l *lazyHub) SoftwareAction(ctx context.Context) (*hub.SoftwareAction, error) {
+	h, err := l.softwareHub()
+	if err != nil {
+		return nil, err
+	}
+	return h.SoftwareAction(ctx)
+}
+
+func (l *lazyHub) ReportSoftwareResult(ctx context.Context, id string, result any) error {
+	h, err := l.softwareHub()
+	if err != nil {
+		return err
+	}
+	return h.ReportSoftwareResult(ctx, id, result)
+}
+
+func (l *lazyHub) Download(ctx context.Context, sha256 string, w io.Writer) error {
+	h, err := l.softwareHub()
+	if err != nil {
+		return err
+	}
+	return h.Download(ctx, sha256, w)
 }

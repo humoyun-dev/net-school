@@ -30,6 +30,7 @@ const GROUPS = [
   'power',
   'policy',
   'account',
+  'software',
   'remote_session',
   'mesh',
   'hub',

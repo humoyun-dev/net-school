@@ -114,6 +114,9 @@ describe('loadConfig', () => {
       gateway: null,
       webDistDir: null,
       extensionIds: { chrome: null, edge: null },
+      software: null,
+      files: null,
+      media: null,
     });
   });
 
@@ -163,6 +166,32 @@ describe('loadConfig', () => {
       loadConfig({ PUBLIC_ORIGIN: 'not a url', DATABASE_URL: 'postgres://u:hunter2@db/x' });
     } catch (err) {
       expect(String(err)).not.toContain('hunter2');
+    }
+  });
+});
+
+describe('SOFTWARE_PUBLISHERS', () => {
+  const env = (value?: string) => ({
+    PUBLIC_ORIGIN: 'https://hub.school.lan',
+    TLS_CERT_FILE: import.meta.filename,
+    TLS_KEY_FILE: import.meta.filename,
+    DATABASE_URL: 'postgres://x',
+    PACKAGES_DIR: '/tmp/p',
+    ...(value === undefined ? {} : { SOFTWARE_PUBLISHERS: value }),
+  });
+
+  test('accepts thumbprints as Windows shows them', () => {
+    const dialog = `\u200e${'AB '.repeat(20).trim()}`;
+    expect(loadConfig(env(`${dialog}, ${'cd'.repeat(20)}`)).software?.publishers).toEqual([
+      'ab'.repeat(20),
+      'cd'.repeat(20),
+    ]);
+    expect(loadConfig(env()).software?.publishers).toEqual([]);
+  });
+
+  test('a malformed entry stops the hub', () => {
+    for (const bad of ['abc', `${'ab'.repeat(20)},zz`, 'ab'.repeat(32)]) {
+      expect(() => loadConfig(env(bad))).toThrow(/SOFTWARE_PUBLISHERS/);
     }
   });
 });

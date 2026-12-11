@@ -46,11 +46,13 @@ export class EventLog {
   }
 }
 
-export type OutboxTopic = 'notify.devices' | 'notify.rooms' | 'remote.revoke';
+export type OutboxTopic = 'notify.devices' | 'notify.rooms' | 'remote.revoke' | 'media.close';
 export interface OutboxPayload {
   deviceIds?: string[];
   roomIds?: string[];
   sessionId?: string;
+  // media.close: o'chiriladigan media xonasi.
+  roomName?: string;
 }
 
 // Tashqi effektlar (uyg'otish, keyin MeshCentral) worker orqali, qayta urinish bilan.

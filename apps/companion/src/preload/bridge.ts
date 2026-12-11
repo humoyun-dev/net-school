@@ -7,6 +7,8 @@ export interface NetschoolBridge {
   onMessage(cb: (message: { id: string; text: string }) => void): () => void;
   raiseHelp(): Promise<void>;
   withdrawHelp(): Promise<void>;
+  // P2b: fayl tanlash oynasi main'da; renderer yo'lni ko'rmaydi. false — o'quvchi bekor qildi.
+  submitWork(): Promise<boolean>;
   dismissMessage(id: string): void;
   strings(): Promise<Record<StringKey, string>>;
 }

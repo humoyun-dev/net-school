@@ -1,0 +1,374 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { API_CONFIG, type ApiConfig } from '../src/config/config.ts';
+import { auditEvents, devices } from '../src/db/schema.ts';
+import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
+import { startTestApp, type TestApp } from './support/app.ts';
+import { type DeviceKey, helperRequest, makeDeviceKey, seedDevice } from './support/device.ts';
+import { idem } from './support/lesson.ts';
+import { loginAs } from './support/login.ts';
+import { seedOrg, seedUser } from './support/seed.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'ns-packages-'));
+// MSI — OLE compound fayl.
+const MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const PUBLISHER = 'a1'.repeat(20);
+const msi = () => Buffer.concat([MAGIC, randomBytes(2000)]);
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+
+let now = 1_800_000_000_000;
+let app: TestApp;
+let orgId: string;
+let siteId: string;
+let otherSiteId: string;
+let boss: string;
+let siteAdmin: string;
+let itSupport: string;
+let teacher: string;
+
+beforeAll(async () => {
+  app = await startTestApp({ now: () => now, software: { dir, maxBytes: 10_000, publishers: [PUBLISHER] } });
+});
+beforeEach(async () => {
+  now += 3_600_000;
+  await app.db.reset();
+  ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
+  await seedUser(app.db.db, orgId, 'boss', [{ role: 'school_admin', siteId: null }]);
+  await seedUser(app.db.db, orgId, 'siteadmin', [{ role: 'school_admin', siteId }]);
+  await seedUser(app.db.db, orgId, 'itsupport', [{ role: 'it_support', siteId }]);
+  await seedUser(app.db.db, orgId, 'teacher1', [{ role: 'teacher', siteId }]);
+  boss = await loginAs(app, 'boss');
+  siteAdmin = await loginAs(app, 'siteadmin');
+  itSupport = await loginAs(app, 'itsupport');
+  teacher = await loginAs(app, 'teacher1');
+});
+afterAll(async () => {
+  await app?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const call = (method: string, path: string, cookie: string, body?: unknown, headers?: Record<string, string>) =>
+  app.request(method, `/api/v1${path}`, { cookie, body, headers });
+const upload = (file: Buffer, cookie = boss, query = 'name=7-Zip&version=24.9&fileName=7z.msi') =>
+  app.request('POST', `/api/v1/software/packages?${query}`, { cookie, raw: file });
+const audit = (action: string) => app.db.db.select().from(auditEvents).where(eq(auditEvents.action, action));
+
+describe('package catalog', () => {
+  test('the organization admin uploads a package; it is stored by checksum', async () => {
+    const file = msi();
+    const res = await upload(file);
+    expect(res.status).toBe(201);
+    expect(res.json).toMatchObject({ name: '7-Zip', version: '24.9', size: file.length, sha256: sha(file) });
+    expect(readdirSync(dir)).toContain(`${sha(file)}.msi`);
+    for (const cookie of [boss, siteAdmin, itSupport]) {
+      expect((await call('GET', '/software/packages', cookie)).json.packages).toHaveLength(1);
+    }
+    expect((await call('GET', '/software/packages', teacher)).status).toBe(403);
+    expect(await audit('software.package_upload')).toHaveLength(1);
+  });
+
+  test('only the organization admin publishes or retires', async () => {
+    for (const cookie of [siteAdmin, itSupport, teacher]) expect((await upload(msi(), cookie)).status).toBe(403);
+    const { json } = await upload(msi());
+    expect((await call('DELETE', `/software/packages/${json.id}`, siteAdmin)).status).toBe(403);
+    expect((await call('DELETE', `/software/packages/${json.id}`, boss)).status).toBe(204);
+    expect((await call('GET', '/software/packages', boss)).json.packages).toEqual([]);
+  });
+
+  test('rejects non-MSI, oversized and duplicate files and leaves nothing behind', async () => {
+    const before = readdirSync(dir).length;
+    expect((await upload(randomBytes(500))).status).toBe(400);
+    expect((await upload(Buffer.concat([MAGIC, randomBytes(20_000)]))).status).toBe(400);
+    expect((await upload(msi(), boss, 'name=x&version=1&fileName=setup.exe')).status).toBe(400);
+    expect(readdirSync(dir)).toHaveLength(before);
+    const file = msi();
+    expect((await upload(file)).status).toBe(201);
+    const again = await upload(file);
+    expect(again.status).toBe(409);
+    expect(again.json.error.reason).toBe('package_exists');
+  });
+});
+
+describe('upload robustness', () => {
+  // Disk to'la yoki yozib bo'lmas katalog butun hub'ni qulatmasin.
+  test.skipIf(process.getuid?.() === 0)('a write error fails the request, not the server', async () => {
+    chmodSync(dir, 0o500);
+    try {
+      expect((await upload(msi())).status).toBe(500);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    expect((await upload(msi())).status).toBe(201);
+  });
+
+  test('the same file uploaded at once is listed once', async () => {
+    const file = msi();
+    const results = await Promise.all(Array.from({ length: 8 }, () => upload(file)));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(new Set(results.filter((r) => r.status !== 201).map((r) => r.json.error.reason))).toEqual(
+      new Set(['package_exists']),
+    );
+    expect((await call('GET', '/software/packages', boss)).json.packages).toHaveLength(1);
+  });
+});
+
+interface Pc {
+  id: string;
+  key: DeviceKey;
+}
+async function pc(name: string, opts: { site?: string; helper?: boolean; online?: boolean } = {}): Promise<Pc> {
+  const key = makeDeviceKey();
+  const id = await seedDevice(app.db.db, orgId, opts.site ?? siteId, makeDeviceKey().publicKey, {
+    hostname: name,
+    helperKey: opts.helper === false ? undefined : key,
+  });
+  if (opts.online !== false) {
+    await app.db.db
+      .update(devices)
+      .set({ helperStatusAt: new Date(now) })
+      .where(eq(devices.id, id));
+  }
+  return { id, key };
+}
+const helper = (d: Pc, method: string, path: string, body?: unknown) => {
+  now += 1;
+  return helperRequest(app, d.key, d.id, method, `/api/v1/device/helper${path}`, body, now);
+};
+const pendingFor = async (d: Pc) => (await helper(d, 'GET', '/software-action')).json.action as { id: string } | null;
+const report = (d: Pc, actionId: string, body: unknown = { outcome: 'done' }) =>
+  helper(d, 'PUT', `/software-action/${actionId}/result`, body);
+
+async function deploy(file: Buffer, count: number, over: Record<string, unknown> = {}, cookie = boss) {
+  const pkg = (await upload(file)).json;
+  return call(
+    'POST',
+    '/software/actions',
+    cookie,
+    {
+      type: 'install',
+      packageId: pkg.id,
+      scope: { kind: 'sites', siteIds: [siteId] },
+      batchSize: 2,
+      confirmDeviceCount: count,
+      ...over,
+    },
+    idem(),
+  );
+}
+const view = async (id: string, cookie = boss) => (await call('GET', `/software/actions/${id}`, cookie)).json;
+const statuses = async (id: string) =>
+  Object.fromEntries(
+    ((await view(id)).targets as { hostname: string; status: string }[]).map((t) => [t.hostname, t.status]),
+  );
+const tick = () => app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
+
+describe('staged rollout', () => {
+  // Bitta buzilgan amal fon tsiklini (darslarning avtomatik tugashini ham) to'xtatmasin.
+  test('a failing action does not stop the maintenance tick', async () => {
+    await pc('a', { online: false });
+    const id = (await deploy(msi(), 1)).json.id as string;
+    await app.db.db.execute(
+      sql.raw(`create or replace function ns_fail() returns trigger language plpgsql as
+        $$ begin raise exception 'broken'; end $$`),
+    );
+    await app.db.db.execute(
+      sql.raw(
+        'create trigger ns_fail before update on software_action_targets for each row execute function ns_fail()',
+      ),
+    );
+    try {
+      now += 24 * 3_600_000 + 1;
+      await expect(tick()).resolves.toBeDefined();
+    } finally {
+      await app.db.db.execute(sql.raw('drop trigger ns_fail on software_action_targets'));
+    }
+    boss = await loginAs(app, 'boss');
+    await tick();
+    expect((await statuses(id)).a).toBe('expired');
+  });
+
+  test('releases one batch at a time and completes', async () => {
+    const [a, b, c] = [await pc('a'), await pc('b'), await pc('c')];
+    const file = msi();
+    const res = await deploy(file, 3);
+    expect(res.status).toBe(202);
+    const id = res.json.id as string;
+    expect(await statuses(id)).toEqual({ a: 'pending', b: 'pending', c: 'queued' });
+    expect((await helper(a, 'GET', '/lock-state')).json.softwareAction).toBe(id);
+    expect((await helper(c, 'GET', '/lock-state')).json.softwareAction).toBeNull();
+    expect(await pendingFor(a)).toEqual({
+      id,
+      type: 'install',
+      sha256: sha(file),
+      size: file.length,
+      publishers: [PUBLISHER],
+    });
+    const download = await helper(a, 'GET', `/packages/${sha(file)}`);
+    expect(download.status).toBe(200);
+    expect(download.bytes.equals(file)).toBe(true);
+
+    expect((await report(a, id)).status).toBe(204);
+    expect((await statuses(id)).c).toBe('queued');
+    await report(b, id, { outcome: 'done', rebootRequired: true });
+    expect((await statuses(id)).c).toBe('pending');
+    await pendingFor(c);
+    await report(c, id);
+    const done = await view(id);
+    expect(done.status).toBe('completed');
+    expect(done.summary).toMatchObject({ done: 3, pending: 0, queued: 0 });
+    expect(await audit('software.result')).toHaveLength(3);
+  });
+
+  test('pauses when more fail than succeed and continues only when told', async () => {
+    const [a, b] = [await pc('a'), await pc('b')];
+    await pc('c');
+    const id = (await deploy(msi(), 3)).json.id as string;
+    await report(a, id, { outcome: 'failed', code: 'msi_1603' });
+    await report(b, id, { outcome: 'failed', code: 'unsigned' });
+    expect((await view(id)).status).toBe('paused');
+    await tick();
+    expect((await statuses(id)).c).toBe('queued');
+    expect((await call('POST', `/software/actions/${id}/resume`, boss, {})).status).toBe(200);
+    expect((await statuses(id)).c).toBe('pending');
+  });
+
+  test('offline computers do not block the rollout, but an unproven first batch pauses', async () => {
+    const a = await pc('a');
+    await pc('b', { online: false });
+    await pc('c', { online: false });
+    const id = (await deploy(msi(), 3)).json.id as string;
+    await pendingFor(a);
+    await report(a, id);
+    await tick();
+    // b hali 15 daqiqa kutilmadi.
+    expect((await statuses(id)).c).toBe('queued');
+    now += 16 * 60_000;
+    await tick();
+    expect(await statuses(id)).toEqual({ a: 'done', b: 'pending', c: 'pending' });
+
+    await app.db.reset();
+    ({ orgId, siteId } = await seedOrg(app.db.db));
+    await seedUser(app.db.db, orgId, 'boss', [{ role: 'school_admin', siteId: null }]);
+    now += 3_600_000;
+    boss = await loginAs(app, 'boss');
+    await pc('x', { online: false });
+    await pc('y', { online: false });
+    await pc('z', { online: false });
+    const idle = (await deploy(msi(), 3)).json.id as string;
+    now += 16 * 60_000;
+    await tick();
+    expect((await view(idle)).status).toBe('paused');
+  });
+
+  test('pending targets expire, cancel stops the queue and late results are kept', async () => {
+    const [a, b] = [await pc('a'), await pc('b')];
+    await pc('c');
+    const id = (await deploy(msi(), 3)).json.id as string;
+    await pendingFor(a);
+    expect((await call('POST', `/software/actions/${id}/cancel`, boss, {})).status).toBe(200);
+    expect(await statuses(id)).toEqual({ a: 'cancelled', b: 'cancelled', c: 'cancelled' });
+    expect(await pendingFor(b)).toBeNull();
+    // a allaqachon olib ketgan va bajargan.
+    expect((await report(a, id)).status).toBe(204);
+    expect((await statuses(id)).a).toBe('done');
+    expect((await view(id)).status).toBe('cancelled');
+  });
+
+  test('an unfetched target expires after a day and a computer without helper fails at once', async () => {
+    await pc('a', { online: false });
+    await pc('bare', { helper: false });
+    const id = (await deploy(msi(), 2)).json.id as string;
+    expect((await statuses(id)).bare).toBe('failed');
+    now += 24 * 3_600_000 + 1;
+    boss = await loginAs(app, 'boss');
+    await tick();
+    expect((await statuses(id)).a).toBe('expired');
+  });
+
+  // Eski helper o'rnatishni umuman bilmaydi: 24 soat "kutilmoqda" o'rniga darhol sababi ko'rinsin.
+  test('a helper too old to install fails at once; one that never reported waits', async () => {
+    const [old, current] = [await pc('old'), await pc('new')];
+    await pc('silent', { online: false });
+    const status = {
+      version: 'x',
+      hook: 'off',
+      policy: 'off',
+      processGuard: 'off',
+      cad: 'off',
+      companion: 'running',
+      meshAgent: 'running',
+    };
+    await app.db.db.update(devices).set({ helperStatus: status }).where(eq(devices.id, old.id));
+    await app.db.db
+      .update(devices)
+      .set({ helperStatus: { ...status, features: ['software'] } })
+      .where(eq(devices.id, current.id));
+    const pkg = (await upload(msi())).json;
+    const body = { type: 'install', packageId: pkg.id, scope: { kind: 'sites', siteIds: [siteId] }, batchSize: 10 };
+    expect((await call('POST', '/software/actions/preview', boss, body)).json).toMatchObject({ outdated: 1 });
+    const id = (await call('POST', '/software/actions', boss, { ...body, confirmDeviceCount: 3 }, idem())).json.id;
+    expect(await statuses(id)).toEqual({ new: 'pending', old: 'failed', silent: 'pending' });
+    const target = (await view(id)).targets.find((x: { hostname: string }) => x.hostname === 'old');
+    expect(target.code).toBe('outdated');
+  });
+
+  test('needs the right count, rights over every site, and a live package', async () => {
+    await pc('a');
+    await pc('b');
+    await pc('far', { site: otherSiteId });
+    // Quvvat amallaridagi kabi: bitta kompyuterga son tasdig'i shart emas.
+    const wrong = await deploy(msi(), 5);
+    expect(wrong.json.error.code).toBe('confirmation_required');
+    const both = { scope: { kind: 'organization' } };
+    expect((await deploy(msi(), 3, both, siteAdmin)).status).toBe(403);
+    expect((await deploy(msi(), 2, {}, teacher)).status).toBe(403);
+    const mine = await deploy(msi(), 2, {}, itSupport);
+    expect(mine.status).toBe(202);
+    const all = (await deploy(msi(), 3, both)).json.id as string;
+    expect((await call('GET', `/software/actions/${all}`, siteAdmin)).status).toBe(403);
+    expect((await call('POST', `/software/actions/${all}/cancel`, siteAdmin, {})).status).toBe(403);
+    expect((await call('GET', '/software/actions', siteAdmin)).json.actions.map((x: { id: string }) => x.id)).toEqual([
+      mine.json.id,
+    ]);
+  });
+
+  test('a computer cannot download or report what is not its own', async () => {
+    const a = await pc('a');
+    const other = await pc('far', { site: otherSiteId });
+    const file = msi();
+    const id = (await deploy(file, 1)).json.id as string;
+    expect((await helper(other, 'GET', `/packages/${sha(file)}`)).status).toBe(403);
+    expect((await helper(a, 'GET', `/packages/${'0'.repeat(64)}`)).status).toBe(403);
+    expect((await report(other, id)).status).toBe(403);
+  });
+});
+
+// Noshirlar ro'yxati hub server sozlamasidan: paketni yuklay oladigan admin uni paneldan o'zgartira olmaydi.
+describe('allowed publishers', () => {
+  const software = () => app.get<ApiConfig>(API_CONFIG).software as NonNullable<ApiConfig['software']>;
+  afterEach(() => {
+    software().publishers = [PUBLISHER];
+  });
+
+  test('every action carries the list to the helper', async () => {
+    const a = await pc('a');
+    await deploy(msi(), 1);
+    expect((await helper(a, 'GET', '/software-action')).json.action.publishers).toEqual([PUBLISHER]);
+  });
+
+  test('without a list nothing can be rolled out', async () => {
+    await pc('a');
+    const pkg = (await upload(msi())).json;
+    software().publishers = [];
+    const body = { type: 'install', packageId: pkg.id, scope: { kind: 'sites', siteIds: [siteId] }, batchSize: 1 };
+    const preview = await call('POST', '/software/actions/preview', boss, body);
+    expect(preview.json.error.reason).toBe('publishers_not_configured');
+    const created = await call('POST', '/software/actions', boss, { ...body, confirmDeviceCount: 1 }, idem());
+    expect(created.status).toBe(409);
+    expect(created.json.error.reason).toBe('publishers_not_configured');
+  });
+});

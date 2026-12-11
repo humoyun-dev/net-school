@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { outbox } from '../src/db/schema.ts';
 import { Outbox } from '../src/modules/events/event-log.ts';
 import { DEVICE_NOTIFIER, type Notifier, ROOM_NOTIFIER } from '../src/modules/events/notifier.ts';
+import { MediaService } from '../src/modules/media/media.service.ts';
 import { RemoteGateway } from '../src/modules/remote-sessions/remote-gateway.ts';
 import { OutboxWorker } from '../src/modules/workers/outbox.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
@@ -60,6 +61,7 @@ const enabledWorker = (signal = new Outbox(() => now)) =>
     app.get<Notifier>(ROOM_NOTIFIER),
     signal,
     app.get<RemoteGateway>(RemoteGateway),
+    app.get<MediaService>(MediaService),
   );
 
 describe('outbox worker', () => {

@@ -28,7 +28,10 @@ interface Receipt {
   body: Record<string, unknown>;
 }
 
-function setup(failures: { path: RegExp; times: number; error: HubError }[] = []) {
+function setup(
+  failures: { path: RegExp; times: number; error: HubError }[] = [],
+  receive?: (payload: unknown) => Promise<string>,
+) {
   const receipts: Receipt[] = [];
   const attempts: string[] = [];
   const hub = {
@@ -54,7 +57,8 @@ function setup(failures: { path: RegExp; times: number; error: HubError }[] = []
     hub,
     cache,
     overlay,
-    ui: { showMessage: (text) => messages.push(text) },
+    ui: { showMessage: (text) => messages.push(text), showFile: (name) => messages.push(`file:${name}`) },
+    ...(receive ? { files: { receive } } : {}),
     now: () => 1_800_000_000_000,
     retryDelayMs: 1,
   });
@@ -205,5 +209,67 @@ describe('command processor', () => {
     await expect(t.processor.handleBatch([cmd])).rejects.toBe(network);
     expect(t.messages).toEqual([]);
     expect(t.cache.outcomeOf(cmd.commandId)).toBeNull();
+  });
+});
+
+describe('file delivery', () => {
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  // Katta fayl yuklanayotganda dars buyruqlari (bloklash, xabar) kutmasligi kerak.
+  test('runs in the background and is not started twice', async () => {
+    let finish: (name: string) => void = () => {};
+    let calls = 0;
+    const { processor, receipts, messages } = setup([], () => {
+      calls++;
+      return new Promise<string>((resolve) => {
+        finish = resolve;
+      });
+    });
+    const file = command('file.deliver', '1', { fileId: 'x' });
+    await processor.handleBatch([file, command('message.show', '2', { text: 'keyingisi' })]);
+    expect(messages).toEqual(['keyingisi']);
+    expect(statusesOf(receipts, file.commandId)).toEqual(['acknowledged']);
+    await processor.handleBatch([file]);
+    expect(calls).toBe(1);
+    finish('Vazifa.docx');
+    await settle();
+    expect(messages).toContain('file:Vazifa.docx');
+    expect(statusesOf(receipts, file.commandId).at(-1)).toBe('succeeded');
+    await processor.handleBatch([file]);
+    expect(calls).toBe(1);
+  });
+
+  // Tarmoq uzilishi yakuniy emas: hub buyruqni qayta beradi va yuklash takrorlanadi.
+  test('a network failure is retried on redelivery, not reported as failed', async () => {
+    let calls = 0;
+    const { processor, receipts } = setup([], async () => {
+      if (++calls === 1) throw new HubError('network', 'down');
+      return 'a.txt';
+    });
+    const file = command('file.deliver', '1', { fileId: 'x' });
+    await processor.handleBatch([file]);
+    await settle();
+    expect(statusesOf(receipts, file.commandId)).toEqual(['acknowledged']);
+    await processor.handleBatch([file]);
+    await settle();
+    expect(calls).toBe(2);
+    expect(statusesOf(receipts, file.commandId).at(-1)).toBe('succeeded');
+  });
+
+  test('a failed download is reported', async () => {
+    const { processor, receipts } = setup([], async () => {
+      throw new Error('checksum');
+    });
+    const file = command('file.deliver', '1', { fileId: 'x' });
+    await processor.handleBatch([file]);
+    await settle();
+    expect(statusesOf(receipts, file.commandId)).toEqual(['acknowledged', 'failed:error']);
+  });
+
+  test('a Companion without file support says so', async () => {
+    const { processor, receipts } = setup();
+    const file = command('file.deliver', '1', {});
+    await processor.handleBatch([file]);
+    expect(statusesOf(receipts, file.commandId)).toEqual(['acknowledged', 'failed:unsupported']);
   });
 });

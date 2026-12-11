@@ -18,6 +18,13 @@ export interface ApiConfig {
   webDistDir?: string | null;
   // P2c: do'kondagi NetSchool extension ID'lari (Helper forcelist'i uchun); null — hali chiqarilmagan.
   extensionIds?: { chrome: string | null; edge: string | null };
+  // P2g: paketlar katalogi (PACKAGES_DIR) va bitta paket chegarasi; null — katalog o'chiq.
+  // publishers — o'rnatishga ruxsat berilgan Authenticode noshirlari (SOFTWARE_PUBLISHERS); bo'sh — tarqatib bo'lmaydi.
+  software?: { dir: string; maxBytes: number; publishers: string[] } | null;
+  // P2b: dars fayllari (FILES_DIR); null — o'chiq.
+  files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
+  // P2a: media server (LiveKit) — ichki HTTP manzili va API kaliti; null — o'qituvchi ekranini uzatish o'chiq.
+  media?: { url: string; apiKey: string; apiSecret: string } | null;
 }
 
 export interface GatewayConfig {
@@ -105,6 +112,43 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     edge: extensionId('NETSCHOOL_EXTENSION_ID_EDGE'),
   };
 
+  const packagesDir = read(env, 'PACKAGES_DIR') || null;
+  const maxBytes = Number(env.SOFTWARE_MAX_BYTES ?? 2 * 1024 ** 3);
+  // DB'da o'lcham 32 bitli butun son.
+  if (!Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > 2 ** 31)
+    problems.push('SOFTWARE_MAX_BYTES must be a positive integer up to 2147483648');
+
+  const filesDir = read(env, 'FILES_DIR') || null;
+  const number = (name: string, fallback: number, max: number) => {
+    const value = Number(env[name] || fallback);
+    if (!Number.isInteger(value) || value <= 0 || value > max) problems.push(`${name} must be a positive integer`);
+    return value;
+  };
+  const fileLimits = {
+    maxBytes: number('FILES_MAX_BYTES', 100 * 1024 ** 2, 2 ** 31 - 1),
+    quotaBytes: number('FILES_QUOTA_BYTES', 20 * 1024 ** 3, Number.MAX_SAFE_INTEGER),
+    retentionDays: number('FILES_RETENTION_DAYS', 30, 3650),
+  };
+
+  const mediaUrl = read(env, 'LIVEKIT_URL') || null;
+  let media: { url: string; apiKey: string; apiSecret: string } | null = null;
+  if (mediaUrl) {
+    // Ichki tarmoq manzili (compose ichida); brauzerlar hub'ning o'z TLS'i orqali ulanadi.
+    if (!/^http:\/\/[^/]+$/.test(mediaUrl)) problems.push('LIVEKIT_URL must be an internal http://host:port address');
+    const apiSecret = need('LIVEKIT_API_SECRET');
+    if (apiSecret && apiSecret.length < 32) problems.push('LIVEKIT_API_SECRET must be at least 32 characters');
+    media = { url: mediaUrl, apiKey: need('LIVEKIT_API_KEY'), apiSecret };
+  }
+
+  // Faqat server sozlamasidan (paneldan o'zgarmaydi). Windows ko'rsatadigan "Thumbprint" (SHA-1): sertifikat oynasidan
+  // nusxalangan bo'sh joy, ':' va ko'rinmas U+200E olib tashlanadi.
+  const publishers = (read(env, 'SOFTWARE_PUBLISHERS') || '')
+    .split(/[,;]/)
+    .map((entry) => entry.replace(/[\s:\u200e]/g, '').toLowerCase())
+    .filter(Boolean);
+  if (publishers.some((p) => !/^[0-9a-f]{40}$/.test(p)))
+    problems.push('SOFTWARE_PUBLISHERS must be certificate thumbprints (40 hex digits), separated by commas');
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -118,6 +162,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     gateway,
     webDistDir,
     extensionIds,
+    software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1), publishers } : null,
+    files: filesDir ? { dir: filesDir, ...fileLimits } : null,
+    media,
   };
 }
 

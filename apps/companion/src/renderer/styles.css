@@ -101,3 +101,23 @@ body.message .text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* O'qituvchi ekrani: qora fonda butun oyna. */
+body.show {
+  margin: 0;
+  padding: 0;
+  background: #000;
+}
+
+body.show video {
+  width: 100vw;
+  height: 100vh;
+  object-fit: contain;
+}
+
+body.show p {
+  position: fixed;
+  inset: auto 0 24px;
+  text-align: center;
+  color: #fff;
+}

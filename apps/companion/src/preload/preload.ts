@@ -16,6 +16,7 @@ const bridge: NetschoolBridge = {
   onMessage: subscribe('message:show'),
   raiseHelp: () => ipcRenderer.invoke('help:raise'),
   withdrawHelp: () => ipcRenderer.invoke('help:withdraw'),
+  submitWork: () => ipcRenderer.invoke('files:submit'),
   dismissMessage: (id) => ipcRenderer.send('message:dismiss', id),
   strings: () => ipcRenderer.invoke('i18n:strings'),
 };

@@ -40,7 +40,15 @@ describe('companion in real Electron', () => {
     expect(inPage.require).toBe('undefined');
     expect(inPage.process).toBe('undefined');
     // Rendererga faqat shu allowlist beriladi: kalit, DB yoki hub manzili yo'q.
-    expect(inPage.bridge).toEqual(['dismissMessage', 'onMessage', 'onStatus', 'raiseHelp', 'strings', 'withdrawHelp']);
+    expect(inPage.bridge).toEqual([
+      'dismissMessage',
+      'onMessage',
+      'onStatus',
+      'raiseHelp',
+      'strings',
+      'submitWork',
+      'withdrawHelp',
+    ]);
 
     const prefs = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().map((w) => {

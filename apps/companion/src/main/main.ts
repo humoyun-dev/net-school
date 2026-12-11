@@ -1,9 +1,10 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { type AgentStatus, CompanionAgent } from '../core/agent.ts';
 import { StateCache } from '../core/cache.ts';
 import { systemClock } from '../core/clock.ts';
 import { CommandProcessor } from '../core/commands.ts';
+import { LessonFiles } from '../core/files.ts';
 import { HardLock } from '../core/hard-lock.ts';
 import { HubClient } from '../core/hub-client.ts';
 import { pickLocale, strings } from '../core/i18n.ts';
@@ -12,6 +13,7 @@ import { LockPolicy } from '../core/lock-policy.ts';
 import { loadEnrollment, machineDir } from '../core/machine-store.ts';
 import { OverlayController } from '../core/overlay.ts';
 import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sync.ts';
+import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
 import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
@@ -84,6 +86,7 @@ async function main(): Promise<void> {
     // Ro'yxatdan o'tmagan kompyuter: agent ishga tushmaydi, holat oynasi sababni ko'rsatadi.
     ipcMain.handle('help:raise', () => Promise.reject(new Error('not enrolled')));
     ipcMain.handle('help:withdraw', () => Promise.reject(new Error('not enrolled')));
+    ipcMain.handle('files:submit', () => Promise.reject(new Error('not enrolled')));
     windows.showStatus();
   } else {
     const signer = new RequestSigner(enrollment.identity);
@@ -107,7 +110,18 @@ async function main(): Promise<void> {
     const overlay = new OverlayController(systemClock, cache, (view) => {
       void hardLock?.set(view.locked);
     });
-    const commands = new CommandProcessor({ hub, cache, overlay, ui: { showMessage: (t) => windows.showMessage(t) } });
+    // P2b: materiallar o'quvchining Documents\\NetSchool papkasiga (dars oxiridagi qayta yuklashdan keyin ham qoladi).
+    const files = new LessonFiles({ hub, folder: join(app.getPath('documents'), 'NetSchool') });
+    const commands = new CommandProcessor({
+      hub,
+      cache,
+      overlay,
+      files,
+      ui: {
+        showMessage: (t) => windows.showMessage(t),
+        showFile: (name) => windows.showMessage(text.fileReceived.replace('{name}', name)),
+      },
+    });
     const thumbnails = new ThumbnailUploader({ hub, signer, source: new ElectronFrameSource() });
     const onStatus = (status: AgentStatus) => {
       windows.update(status);
@@ -120,8 +134,23 @@ async function main(): Promise<void> {
         for (const fn of webListeners) fn(push);
       }),
     );
+    // P2a: o'qituvchi ekrani (hub'da media server sozlangan bo'lsagina heartbeat `show` bildiradi).
+    const origin = enrollment.config.hubOrigin;
+    const show: ShowController = new ShowController({
+      hub,
+      open: (access) =>
+        windows.showScreen({ ...access, connecting: text.showConnecting }, origin, join(here, 'show-preload.cjs'), () =>
+          show.windowGone(),
+        ),
+      close: () => windows.hideShow(),
+      locked: () => overlay.view().locked,
+    });
+    ipcMain.on('show:failed', (event) => {
+      if (windows.isShowSender(event.sender)) show.windowFailed();
+    });
     const agent = new CompanionAgent({
       hub,
+      show,
       cache,
       overlay,
       commands,
@@ -142,6 +171,14 @@ async function main(): Promise<void> {
     ipcMain.handle('help:withdraw', async (event) => {
       if (!trusted(event.senderFrame?.url)) throw new Error('forbidden');
       await agent.withdrawHelp();
+    });
+    ipcMain.handle('files:submit', async (event) => {
+      if (!trusted(event.senderFrame?.url)) throw new Error('forbidden');
+      const picked = await dialog.showOpenDialog({ properties: ['openFile'] });
+      const path = picked.canceled ? undefined : picked.filePaths[0];
+      if (!path) return false;
+      await files.submit(path);
+      return true;
     });
 
     // Oldingi ishga tushishdan qolgan siyosat qaytariladi; lock bo'lsa overlay tiklanishi uni qayta qo'llaydi.

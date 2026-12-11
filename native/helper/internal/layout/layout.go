@@ -29,6 +29,8 @@ type Paths struct {
 	OSState string
 	// P2h: o'tkazilgan hisoblar va bajarilgan hisob amallari jurnali; uninstall'dan keyin ham qoladi.
 	AccountsJournal string
+	// P2g: bajarilgan dastur amallari jurnali va vaqtinchalik yuklanmalar (faqat SYSTEM/Administrators).
+	SoftwareJournal, Packages string
 	// HelperKeyPending `helper-key` yangi kalitni shu yerga yozadi; hub claim'ni qabul qilgach `set-hub` uni
 	// helper.key o'rniga qo'yadi (claim yiqilsa ishlayotgan kalit buzilmaydi).
 	HelperKeyPending string
@@ -67,6 +69,8 @@ func New(programFiles, programData, windowsDir string) Paths {
 		BrowserDir:       join(dataRoot, "browser"),
 		OSState:          join(data, "os-state.json"),
 		AccountsJournal:  join(data, "accounts-journal.json"),
+		SoftwareJournal:  join(data, "software-journal.json"),
+		Packages:         join(data, "packages"),
 		EnrollDir:        join(dataRoot, "companion"),
 		Explorer:         join(windowsDir, "explorer.exe"),
 	}

@@ -14,6 +14,7 @@ describe('command gate', () => {
       'message.show': 'classroom.message',
       'overlay.lock': 'classroom.overlay',
       'overlay.unlock': 'classroom.overlay',
+      'file.deliver': 'classroom.files',
     });
     const caps = (state: string) => ({ 'classroom.overlay': { state } });
     expect(gateTarget('overlay.lock', caps('available'))).toEqual({ status: 'pending' });

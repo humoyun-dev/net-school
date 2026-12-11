@@ -285,6 +285,10 @@ export class LessonsService {
     // Xona voqeasidan oldin: qator lock'lari (yordam, sessiya) xona lock'idan oldin olinadi (closing.ts dagi lock tartibi);
     // yordam voqealari sessiyalardan keyin.
     const clearedHelp = await this.help.clearOpen(tx, { lessonId: lesson.id }, 'lesson_ended', endedBy);
+    // P2a: SFU sessiyasi alohida bekor qilinadi (spec §5).
+    if (lesson.showId) {
+      await this.outbox.enqueue(tx, lesson.organizationId, 'media.close', { roomName: lesson.showId });
+    }
     await closeRemoteSessions(tx, { lessonId: lesson.id }, 'lesson_ended', at, endedBy, correlationId, {
       events: this.events,
       outbox: this.outbox,

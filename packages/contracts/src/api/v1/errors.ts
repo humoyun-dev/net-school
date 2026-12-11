@@ -32,6 +32,13 @@ export const CONFLICT_REASONS = [
   'enrollment_not_pending',
   'device_bound_elsewhere',
   'mesh_node_not_found',
+  'package_exists',
+  'publishers_not_configured',
+  'action_not_paused',
+  'action_finished',
+  'quota_exceeded',
+  'lesson_ended',
+  'not_showing',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 

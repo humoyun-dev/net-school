@@ -217,4 +217,21 @@ describe('web panel in a headless browser', () => {
     await page.getByRole('button', { name: 'Kirish' }).click();
     await page.waitForURL('**/password');
   });
+
+  // P2g: haqiqiy brauzer faylni oqim bilan yuklaydi; Helper'siz kompyuterlar darhol sababi bilan ko'rinadi.
+  test('an org admin uploads a package and deploys it to a site', async () => {
+    await signIn('admin1', '/software');
+    const msi = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(5000, 1)]);
+    await page.getByLabel('MSI fayl').setInputFiles({ name: 'tool.msi', mimeType: 'application/x-msi', buffer: msi });
+    await page.getByLabel('Nomi').fill('Tool');
+    await page.getByLabel('Versiya').fill('1.0');
+    await page.getByRole('button', { name: 'Katalogga yuklash' }).click();
+    await expect.poll(() => page.getByRole('option', { name: 'Tool 1.0' }).count()).toBe(1);
+    await page.getByLabel('Maktab 1 bino A').check();
+    await page.getByRole('button', { name: 'Davom etish' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Qurilmalar sonini yozing').fill('2');
+    await dialog.getByRole('button', { name: 'Tasdiqlash' }).click();
+    await expect.poll(() => page.getByText("NetSchool Helper yo'q").count()).toBe(2);
+  });
 });

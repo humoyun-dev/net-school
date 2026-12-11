@@ -1,4 +1,8 @@
+import { createReadStream, createWriteStream } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import { Agent, type RequestOptions, request } from 'node:https';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { z } from 'zod';
 import type { RequestSigner } from './identity.ts';
 
@@ -26,6 +30,8 @@ export interface JsonOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+// Fayl uzatishda ma'lumot shuncha vaqt kelmasa uziladi (umumiy muddat cheklanmaydi).
+const STREAM_IDLE_MS = 60_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const RETRY_DELAY_MS = 50;
 // Node/OpenSSL sertifikat va TLS xatolarining kodlari: ularning hammasi fail-closed (qayta urinib ishonch yumshatilmaydi).
@@ -88,6 +94,75 @@ export class HubClient {
 
   close(): void {
     this.agent.destroy();
+  }
+
+  // Dars fayllari oqim bilan: control navbatini to'smaydi (buyruq va heartbeat kutmaydi). Imzo bo'sh tana ustida;
+  // yuklanadigan baytlar oldin imzolangan e'londagi SHA-256 bilan bog'langan.
+  download(path: string, to: string, maxBytes: number): Promise<void> {
+    return this.#stream('GET', path, null, async (res) => {
+      let size = 0;
+      const limit = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          size += chunk.length;
+          if (size > maxBytes) done(new HubError('network', 'file is larger than declared'));
+          else done(null, chunk);
+        },
+      });
+      await pipeline(res, limit, createWriteStream(to, { flags: 'wx' }));
+    });
+  }
+
+  upload(path: string, from: string, size: number): Promise<void> {
+    return this.#stream('PUT', path, { from, size }, async (res) => {
+      res.resume();
+    });
+  }
+
+  async #stream(
+    method: 'GET' | 'PUT',
+    path: string,
+    body: { from: string; size: number } | null,
+    consume: (res: IncomingMessage) => Promise<void>,
+  ): Promise<void> {
+    let res = await this.#open(method, path, body);
+    // 401: parallel so'rov imzo tartibini buzgan bo'lishi mumkin (JSON yo'lidagi kabi bir marta qayta imzolanadi).
+    if (res.statusCode === 401 && this.#signer) {
+      res.resume();
+      const hubTime = res.headers.date ? Date.parse(res.headers.date) : Number.NaN;
+      if (Number.isFinite(hubTime)) this.#signer.syncClock(hubTime);
+      await sleep(RETRY_DELAY_MS);
+      res = await this.#open(method, path, body);
+    }
+    const status = res.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      res.resume();
+      throw new HubError('http', `hub answered ${status}`, status);
+    }
+    await consume(res);
+  }
+
+  #open(method: 'GET' | 'PUT', path: string, body: { from: string; size: number } | null): Promise<IncomingMessage> {
+    const headers: Record<string, string | number> = {
+      ...(body ? { 'content-type': 'application/octet-stream', 'content-length': body.size } : {}),
+      ...this.#signer?.sign(method, path, Buffer.alloc(0)),
+    };
+    return new Promise<IncomingMessage>((resolve, reject) => {
+      const req = request(
+        {
+          agent: this.agent,
+          hostname: this.#url.hostname.replace(/^\[|\]$/g, ''),
+          port: this.#url.port || 443,
+          method,
+          path,
+          headers,
+        },
+        resolve,
+      );
+      req.setTimeout(STREAM_IDLE_MS, () => req.destroy(new HubError('timeout', 'file transfer stalled')));
+      req.on('error', (err) => reject(toHubError(err)));
+      if (!body) req.end();
+      else pipeline(createReadStream(body.from), req).catch((err) => reject(toHubError(err)));
+    });
   }
 
   async #exchange<T>(

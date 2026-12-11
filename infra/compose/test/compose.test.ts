@@ -106,7 +106,11 @@ describe('api to meshcentral wiring', () => {
   });
 
   test('meshcentral private data is not mounted into api', () => {
-    expect(services.api?.volumes).toEqual(['meshcentral-ca:/run/meshcentral-ca:ro']);
+    expect(services.api?.volumes).toEqual([
+      'meshcentral-ca:/run/meshcentral-ca:ro',
+      'packages:/var/lib/netschool/packages',
+      'lesson-files:/var/lib/netschool/files',
+    ]);
     expect(services.meshcentral?.volumes).toContain('meshcentral-ca:/run/meshcentral-ca');
     for (const name of ['api', 'api-migrate']) {
       const volumes = services[name]?.volumes ?? [];
@@ -279,5 +283,25 @@ describe('meshcentral config rendering', () => {
     expect(api.environment).toEqual({ MESHCENTRAL_URL: 'wss://meshcentral.hub.internal:4430/control.ashx' });
     expect(api.ports).toBeUndefined();
     expect(Object.keys(poc.services).sort()).toEqual(['api', 'meshcentral']);
+  });
+});
+
+describe('optional media overlay (P2a)', () => {
+  const overlay = parse(readFileSync(join(import.meta.dirname, '..', 'compose.media.yaml'), 'utf8')) as {
+    services: Record<string, Service & { image?: string }>;
+  };
+
+  test('the default stack has no media server', () => {
+    expect(Object.keys(services)).not.toContain('livekit');
+    expect(services.api?.environment).not.toHaveProperty('LIVEKIT_URL');
+  });
+
+  test('only media ports are published, signalling stays inside, the image is pinned', () => {
+    const livekit = overlay.services.livekit;
+    expect(livekit?.ports).toEqual(['7881:7881', '50000-50100:50000-50100/udp']);
+    expect(livekit?.image).toMatch(/^livekit\/livekit-server@sha256:[0-9a-f]{64}$/);
+    expect(String(livekit?.environment?.LIVEKIT_CONFIG)).toContain('auto_create: false');
+    expect(overlay.services.api?.environment?.LIVEKIT_URL).toBe('http://livekit:7880');
+    expect(overlay.services.api?.ports).toBeUndefined();
   });
 });

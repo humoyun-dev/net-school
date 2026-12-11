@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, screen, session } from 'electron';
 import type { AgentStatus } from '../core/agent.ts';
 import { onOverlayGone, ReloadBudget } from '../core/reload-budget.ts';
+import { allowedShowUrl } from '../core/show.ts';
+import type { ShowMessage } from '../preload/show-bridge.ts';
 import { hardenContents, windowPreferences } from './security.ts';
 
 const MESSAGE_AUTO_CLOSE_MS = 30_000;
@@ -19,6 +21,7 @@ export class Windows {
   #quitting = false;
   #overlays = new Map<number, BrowserWindow>();
   #statusWindow: BrowserWindow | null = null;
+  #showWindow: BrowserWindow | null = null;
   readonly #messages = new Map<string, BrowserWindow>();
 
   // Sinov rejimi: oynalar yaratiladi va tekshiriladi, lekin ekranda ko'rsatilmaydi (ishlab chiquvchi ekranini qoplamasligi uchun).
@@ -39,6 +42,7 @@ export class Windows {
   allowClose(): void {
     this.#quitting = true;
     this.#hideOverlays();
+    this.hideShow();
     for (const [id, win] of this.#messages) {
       this.#messages.delete(id);
       if (!win.isDestroyed()) win.destroy();
@@ -137,6 +141,49 @@ export class Windows {
       this.#overlays.delete(id);
       if (!win.isDestroyed()) win.destroy();
     }
+  }
+
+  // P2a: o'qituvchi ekrani. Alohida sessiya: faqat shu oyna tarmoqqa chiqadi va faqat hub'ga; sertifikat
+  // Chromium'ning standart tekshiruvidan o'tadi (hub CA'si OS'ga o'rnatiladi), almashtirilmaydi. Bloklash overlay'i
+  // ustida turmaydi (u yuqoriroq darajada).
+  showScreen(message: ShowMessage, hubOrigin: string, preload: string, onGone: () => void): void {
+    this.hideShow();
+    const viewer = session.fromPartition('netschool-show');
+    viewer.setPermissionRequestHandler((_c, _permission, callback) => callback(false));
+    viewer.setPermissionCheckHandler(() => false);
+    viewer.webRequest.onBeforeRequest((details, callback) =>
+      callback({ cancel: !allowedShowUrl(details.url, hubOrigin) }),
+    );
+    const win = new BrowserWindow({
+      show: false,
+      fullscreen: !this.#hidden,
+      frame: false,
+      closable: false,
+      minimizable: false,
+      skipTaskbar: true,
+      backgroundColor: '#000000',
+      webPreferences: { ...windowPreferences(preload), session: viewer },
+    });
+    hardenContents(win.webContents);
+    win.setMenu(null);
+    win.setAlwaysOnTop(true, 'floating');
+    win.webContents.once('did-finish-load', () => win.webContents.send('show:access', message));
+    win.once('ready-to-show', () => this.#reveal(win));
+    win.webContents.on('render-process-gone', () => {
+      this.hideShow();
+      onGone();
+    });
+    void win.loadFile(join(this.#rendererDir, 'show.html'));
+    this.#showWindow = win;
+  }
+
+  isShowSender(contents: Electron.WebContents): boolean {
+    return this.#showWindow !== null && !this.#showWindow.isDestroyed() && this.#showWindow.webContents === contents;
+  }
+
+  hideShow(): void {
+    if (this.#showWindow && !this.#showWindow.isDestroyed()) this.#showWindow.destroy();
+    this.#showWindow = null;
   }
 
   showMessage(text: string): void {

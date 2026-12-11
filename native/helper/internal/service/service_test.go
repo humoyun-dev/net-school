@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -213,11 +214,13 @@ func (c *fakeChild) State() string    { return c.state }
 func (c *fakeChild) LastError() error { return nil }
 
 type fakeMesh struct {
-	state  string
-	checks int
+	state    string
+	checks   int
+	restarts int
 }
 
 func (m *fakeMesh) Check() (string, error) { m.checks++; return m.state, nil }
+func (m *fakeMesh) Restart() error         { m.restarts++; return nil }
 
 type fakeSessions struct {
 	s   Session
@@ -400,7 +403,7 @@ func TestLockEngagesAllComponents(t *testing.T) {
 	st := h.lastReport()
 	want := hub.Status{Version: "test", Hook: "active", Policy: "active", ProcessGuard: "active", CAD: "blocked",
 		Companion: "running", MeshAgent: "running"}
-	if st != want {
+	if !reflect.DeepEqual(st, want) {
 		t.Fatalf("status = %+v, kutilgan %+v", st, want)
 	}
 }

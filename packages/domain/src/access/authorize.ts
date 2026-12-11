@@ -28,6 +28,8 @@ export type Action =
   | 'remote.control'
   | 'remote.manage'
   | 'power.manage'
+  | 'software.publish'
+  | 'software.deploy'
   | 'policy.read'
   | 'policy.manage'
   | 'lesson.policy'
@@ -72,6 +74,8 @@ const SITE_ADMIN_ACTIONS = new Set<Action>([
   'policy.manage',
   'lesson.policy',
   'lesson.restart',
+  // P2g: o'rnatish bino darajasida; katalogga yuklash (software.publish) faqat org admin.
+  'software.deploy',
 ]);
 // site.configure_mesh hech qaysi to'plamda yo'q: site → MeshCentral domain bog'lanishi faqat org admin'da.
 const IT_SUPPORT_ACTIONS = new Set<Action>([
@@ -87,6 +91,7 @@ const IT_SUPPORT_ACTIONS = new Set<Action>([
   // Bazaviy siyosat: site IT admini o'z site'ida (P2c dizayni §3).
   'policy.read',
   'policy.manage',
+  'software.deploy',
 ]);
 const TEACHER_ROOM_ACTIONS = new Set<Action>([
   'room.read',

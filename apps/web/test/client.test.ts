@@ -84,3 +84,13 @@ describe('api client', () => {
     expect(onUnauthenticated).not.toHaveBeenCalled();
   });
 });
+
+describe('api client upload', () => {
+  test('sends the file as raw bytes, not JSON', async () => {
+    const { api, calls } = setup(() => json(201, { ok: true }));
+    const file = new Blob(['MSI']);
+    await api.upload('/api/v1/software/packages?name=a', file, z.object({ ok: z.boolean() }));
+    expect(calls[0]?.init).toMatchObject({ method: 'POST', body: file });
+    expect(new Headers(calls[0]?.init.headers).get('content-type')).toBe('application/octet-stream');
+  });
+});

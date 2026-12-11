@@ -64,6 +64,27 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 - Windows o'rnatuvchisi: `docker compose exec api node dist/cli.mjs mesh-agent-installer --site "<bino>" --arch x64|arm64 --out /tmp/agent.exe`, keyin `docker compose cp api:/tmp/agent.exe .`.
 - Faqat shu Mac'dan sinash uchun `MESH_AGENT_BIND=127.0.0.1`.
 
+## O'qituvchi ekranini uzatish (P2a, ixtiyoriy)
+
+`.env`ga `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (kamida 32 belgi, masalan `openssl rand -hex 32`) va `LIVEKIT_NODE_IP` (hub'ning maktab tarmog'idagi IP'si) yozing, keyin `docker compose -f compose.yaml -f compose.media.yaml up -d --build`. Tarmoqda TCP 7881 va UDP 50000–50100 ochiq bo'lsin. Har o'quvchi kompyuterida hub CA'si Windows ishonch omboriga o'rnatilgan bo'lishi shart ([o'rnatish qo'llanmasi](../../docs/install/windows.md)).
+
+## Dars fayllari (P2b)
+
+`lesson-files` volume'i (`FILES_DIR`) tarqatilgan va topshirilgan fayllarni saqlaydi: fayl 100 MiB (`FILES_MAX_BYTES`), tashkilot jami 20 GiB (`FILES_QUOTA_BYTES`), 30 kundan keyin o'chiriladi (`FILES_RETENTION_DAYS`).
+
+## Dastur paketlari (P2g)
+
+`packages` volume'i (`PACKAGES_DIR`) markaziy katalogdagi MSI fayllarni saqlaydi. Bitta paket chegarasi `SOFTWARE_MAX_BYTES` (default 2 GiB). Zaxiraga shu volume ham kiradi.
+
+**Ruxsat berilgan noshirlar.** `SOFTWARE_PUBLISHERS` bo'sh bo'lsa hech narsa tarqatilmaydi. Qiymat — imzo sertifikati thumbprint'lari, vergul bilan (`infra/compose/.env`). Thumbprint'ni Windows PowerShell'da paketdan oling va noshir nomini tekshiring:
+
+```powershell
+$s = Get-AuthenticodeSignature .\dastur.msi
+$s.Status; $s.SignerCertificate.Subject; $s.SignerCertificate.Thumbprint
+```
+
+`Status` `Valid` bo'lishi shart. O'zgartirgach `docker compose up -d` bilan API qayta ishga tushiriladi.
+
 ## Cheklovlar
 
 - MeshCentral `autoBackup` o'chiq: backup rejasi (NetSchool DB + MeshCentral DB + MeshCentral data/sertifikatlar) alohida vazifa (spec §13).

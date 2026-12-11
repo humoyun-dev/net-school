@@ -9,7 +9,10 @@ import { deviceCapabilities, devices, lessonDevices, lessons } from '../../db/sc
 import { pendingAccountActionOf } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { HelpRequestsService } from '../help-requests/help-requests.service.ts';
+import { liveShow } from '../media/livekit.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
+import { pendingSoftwareOf } from '../software/rollout.service.ts';
+import { AgentStatus } from './agent-status.ts';
 import type { AuthenticatedDevice } from './device-auth.guard.ts';
 
 // O'zgargan capability kalitlari va yuqori darajadagi maydonlar (os, desktopSession, …).
@@ -34,20 +37,32 @@ export class PresenceService {
     @Inject(AuditWriter) private readonly audit: AuditWriter,
     @Inject(HelpRequestsService) private readonly help: HelpRequestsService,
     @Inject(PolicyDeliveryService) private readonly policy: PolicyDeliveryService,
+    @Inject(AgentStatus) private readonly agents: AgentStatus,
   ) {}
 
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
-  async #activeLock(
-    deviceId: string,
-  ): Promise<(Omit<HelperLockState, 'baseline' | 'accountAction'> & { lessonId: string }) | null> {
+  async #activeLock(deviceId: string): Promise<
+    | (Omit<HelperLockState, 'baseline' | 'accountAction' | 'softwareAction' | 'meshAgentOnline'> & {
+        lessonId: string;
+        show: string | null;
+      })
+    | null
+  > {
     const [joined] = await this.db
-      .select({ lessonId: lessonDevices.lessonId, locked: lessonDevices.overlayLocked, seq: lessonDevices.overlaySeq })
+      .select({
+        lessonId: lessonDevices.lessonId,
+        locked: lessonDevices.overlayLocked,
+        seq: lessonDevices.overlaySeq,
+        showId: lessons.showId,
+        showSeenAt: lessons.showSeenAt,
+      })
       .from(lessonDevices)
       .innerJoin(lessons, eq(lessons.id, lessonDevices.lessonId))
       .where(and(eq(lessonDevices.deviceId, deviceId), isNull(lessonDevices.releasedAt), eq(lessons.status, 'active')));
     if (!joined) return null;
     return {
       lessonId: joined.lessonId,
+      show: liveShow(joined, this.now()),
       locked: joined.locked,
       sequence: joined.seq === null ? null : String(joined.seq),
       // Qurilma lease'ni monoton taymer bilan hisoblaydi; absolyut vaqt faqat ma'lumot uchun (spec §10).
@@ -64,6 +79,8 @@ export class PresenceService {
       leaseSeconds: OVERLAY_LEASE_MS / 1000,
       baseline: await this.policy.baselineRevision(device.organizationId, device.siteId),
       accountAction: (await pendingAccountActionOf(this.db, device.id, this.now()))?.id ?? null,
+      softwareAction: (await pendingSoftwareOf(this.db, device.id))?.id ?? null,
+      meshAgentOnline: await this.agents.online(device.id),
     };
   }
 
@@ -96,6 +113,7 @@ export class PresenceService {
             },
             thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH },
             helpRequest: await this.help.openOfDevice(this.db, joined.lessonId, device.id),
+            show: joined.show,
           }
         : null,
       policy: await this.policy.hintOf(device, joined?.lessonId ?? null),
