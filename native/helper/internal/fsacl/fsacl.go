@@ -30,8 +30,8 @@ type DataResult struct {
 	// yaratgan, meros DACL'li) va butunlay o'chirib yangidan yaratildi: ichidagi Companion enrollment'i
 	// (`companion\device.json`, `device.key`) ham yo'qoldi — kompyuter yangi token bilan qayta ro'yxatdan o'tkaziladi.
 	RootReplaced bool
-	// HelperTrusted helper katalogi oldin ham ishonchli edi (Harden'dagi trusted).
-	HelperTrusted bool
+	// HelperReplaced helper katalogi bor edi, lekin ishonchsiz edi va qayta yaratildi (Harden'dagi replaced).
+	HelperReplaced bool
 }
 
 // RootReplacedWarning RootReplaced bo'lganda helper-key va install chiqaradigan ogohlantirish.
