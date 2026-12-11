@@ -16,7 +16,8 @@ type Rules = Record<string, { state: string; code?: string }>;
 const reasonsOf = (rules: Rules | undefined) =>
   Object.entries(rules ?? {})
     .filter(([, r]) => r.state !== 'applied')
-    .map(([k, r]) => r.code ?? k);
+    // Kodsiz `unsupported` qoida xom kalit ("os.blockAppInstall") o'rniga "OS qo'llab-quvvatlamaydi" matnini oladi.
+    .map(([k, r]) => r.code ?? (r.state === 'unsupported' ? 'unsupported_os' : k));
 
 // Xona qurilmalarining siyosat holati (har 10 s). Xato (ruxsat yo'q, hub eski) — belgisiz.
 export function usePolicyStatus(roomId: string): Map<string, TilePolicy> {

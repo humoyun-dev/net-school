@@ -18,7 +18,7 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| A1 | Panelda `os.standardUser`, `os.blockAppInstall`, `os.lockWallpaper` yoqilgach (soni tasdiqlanadi) | uchalasi `applied`; yoqilgandan keyin ~60 s gacha `failed/applocker_unavailable` bo'lishi mumkin, soxta `applied` yo'q | pending | pending |
+| A1 | Panelda `os.standardUser`, `os.blockAppInstall`, `os.lockWallpaper` yoqilgach (soni tasdiqlanadi) | uchalasi `applied`; natija tekshirilguncha receipt kelmaydi, `failed/applocker_unavailable` ko'rinmaydi (yoqishdan receipt kelguncha soniyani yozing), soxta `applied` yo'q | pending | pending |
 | A2 | "Yuklanmalar"dagi `.exe` installer | "заблокировано вашим системным администратором"; jurnalda 8004 | pending | pending |
 | A3 | "Yuklanmalar"dagi `.msi` | bloklanadi (MSI kolleksiyasi isboti) | pending | pending |
 | A4 | "Yuklanmalar"dagi `.cmd` va `.ps1` | bloklanadi (Script kolleksiyasi isboti) | pending | pending |
@@ -65,7 +65,7 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 | D5 | **Oflayn tugashi:** istisno paytida tarmoqni uzing, muddat o'tishini kuting | hub'siz ham muddat tugagach taqiq qaytadi; vaqtni yozing | pending | pending |
 | D6 | Istisno paytida kompyuter reboot (oflayn) | istisno tiklanmaydi, taqiq amalda | pending | pending |
 | D7 | Uyqu: istisno paytida uyquga yuborish | tugash uyqu vaqtiga kechikadi (ma'lum cheklov, ADR 0022 #5); kechikishni yozing | pending | pending |
-| D8 | Istisno tugagach, shuningdek reboot'dan keyin receipt | ~60 s gacha `failed/applocker_unavailable`, keyin `applied`; soxta `applied` yo'q | pending | pending |
+| D8 | Istisno tugagach, shuningdek reboot'dan keyin receipt | natija tekshirilguncha receipt kelmaydi, `failed/applocker_unavailable` ko'rinmaydi; receipt kelguncha soniyani yozing, keyin `applied`; soxta `applied` yo'q | pending | pending |
 
 ## E. Himoya va uninstall
 

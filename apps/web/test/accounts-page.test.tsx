@@ -3,6 +3,7 @@ import type { AccountAction, AccountPreview, MeResponse } from '@netschool/contr
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { AccountDetail } from '../src/accounts/account-results.tsx';
 import { AccountsPage } from '../src/accounts/accounts-page.tsx';
 import { ApiProvider } from '../src/api/api-context.tsx';
 import { type Api, ApiFailure } from '../src/api/client.ts';
@@ -239,7 +240,8 @@ describe('accounts page', () => {
     expect(screen.getByText("NetSchool Helper o'rnatilmagan")).toBeTruthy();
   });
 
-  test('device policy status explains os rule codes', async () => {
+  // Bitta qurilma, helper qoidalari berilgan holatda plitka.
+  const renderTile = (rules: Record<string, { state: string; code?: string }>) => {
     const api = {
       get: vi.fn(async () => ({
         devices: [
@@ -248,12 +250,7 @@ describe('accounts page', () => {
             baseline: {
               desired: { org: 1, site: 0 },
               companion: null,
-              helper: {
-                applied: null,
-                status: 'failed',
-                rules: { 'os.standardUser': { state: 'failed', code: 'user_is_admin' } },
-                reportedAt: AT,
-              },
+              helper: { applied: null, status: 'failed', rules, reportedAt: AT },
               status: 'failed',
             },
             lesson: null,
@@ -278,7 +275,43 @@ describe('accounts page', () => {
       );
     }
     wrap(api, orgAdmin, <Tile />);
-    const badge = await screen.findByText("Siyosat qo'llanmadi");
+    return screen.findByText("Siyosat qo'llanmadi");
+  };
+
+  test('device policy status explains os rule codes', async () => {
+    const badge = await renderTile({ 'os.standardUser': { state: 'failed', code: 'user_is_admin' } });
     expect(badge.getAttribute('title')).toBe('Kirgan foydalanuvchi administrator');
+  });
+
+  test('an unsupported rule without a code shows a translated reason', async () => {
+    const badge = await renderTile({
+      'os.blockAppInstall': { state: 'unsupported' },
+      'browser.managed': { state: 'unsupported', code: 'unsupported_os' },
+    });
+    // Ikkalasi ham bir xil matn: xom kalit ("os.blockAppInstall", "unsupported_os") ko'rinmaydi.
+    expect(badge.getAttribute('title')).toBe("Bu operatsion tizimda qo'llab-quvvatlanmaydi");
+  });
+
+  test('account detail stops polling after a 404 but keeps retrying on 5xx and network errors', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [error, polls] of [
+        [new ApiFailure(404, 'not_found', 'Not found', null), 1],
+        [new ApiFailure(503, 'device_offline', 'Down', null), 2],
+        [new TypeError('network'), 2],
+      ] as const) {
+        const get = vi.fn(async () => {
+          throw error;
+        });
+        const api = { get } as unknown as Api;
+        wrap(api, orgAdmin, <AccountDetail id={id(50)} onBack={() => {}} />);
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(2_100);
+        expect(get, String(error)).toHaveBeenCalledTimes(polls);
+        cleanup();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

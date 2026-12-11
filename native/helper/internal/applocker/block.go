@@ -69,7 +69,7 @@ type journal struct {
 	Want string `json:"want,omitempty"`
 }
 
-// Block osrules.AppBlock: bitta goroutine'dan (PolicyAgent) chaqiriladi.
+// Block osrules.AppBlock: bitta goroutine'dan (Async'ning fon goroutine'i) chaqiriladi.
 type Block struct {
 	sys                       System
 	journalPath, snapshotPath string
@@ -270,8 +270,8 @@ func (b *Block) remember(r hub.RuleResult) hub.RuleResult {
 	return r
 }
 
-// later bridge (PowerShell) xatosi yoki qayta o'qib bo'lmaslik: har Step'da qayta urinilmaydi (har chaqiruv
-// psTimeout'gacha Step goroutine'ini band qiladi, bloklash ham shu yerda), keyingisi readInterval'dan keyin.
+// later bridge (PowerShell) xatosi yoki qayta o'qib bo'lmaslik: har chaqiruvda qayta urinilmaydi (har chaqiruv
+// psTimeout'gacha Async'ning fon goroutine'ini band qiladi, Step'ni emas), keyingisi readInterval'dan keyin.
 func (b *Block) later(err error) (hub.RuleResult, bool, error) {
 	b.remember(failed(codeUnavailable))
 	return hub.RuleResult{}, false, err
@@ -280,6 +280,7 @@ func (b *Block) later(err error) (hub.RuleResult, bool, error) {
 // Suspend taqiqni vaqtincha olib turadi: qoidalar olib tashlanadi, jurnal (avvalgi start turi) va paketlar ro'yxati
 // qoladi. Yozilgan hech narsa bo'lmasa hech narsa chaqirilmaydi (har Step'da chaqiriladi).
 func (b *Block) Suspend() error {
+	b.last = nil // jurnal yo'q bo'lsa remove chaqirilmaydi: keshlangan hukm shu yerda tashlanadi
 	j, err := b.load()
 	if err != nil || j == nil {
 		return err
@@ -291,6 +292,7 @@ func (b *Block) Suspend() error {
 // admin ham, SYSTEM ham rad etildi). Xizmat xatosi logga yoziladi, Restore yiqilmaydi, avvalgi qiymat jurnalda
 // qoladi. Qoidalar olib tashlanmasa jurnal va paketlar ro'yxati saqlanadi.
 func (b *Block) Restore() error {
+	b.last = nil // jurnal yo'q bo'lsa remove chaqirilmaydi: keshlangan hukm shu yerda tashlanadi
 	j, err := b.load()
 	if err != nil || j == nil {
 		return err

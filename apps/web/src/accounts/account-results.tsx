@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { useApi } from '../api/api-context.tsx';
+import { ApiFailure } from '../api/client.ts';
 import { useErrorText, useT } from '../i18n/i18n.tsx';
 import { Notice } from '../layout/toolbar.tsx';
 import { Badge } from '../ui/badge.tsx';
@@ -106,6 +107,8 @@ export function AccountDetail(props: { id: string; onBack: () => void }) {
       } catch (err) {
         if (abort.signal.aborted) return;
         setError(err);
+        // 4xx (ruxsat yo'q, topilmadi) takrorlanganda ham o'zgarmaydi; tarmoq xatosi va 5xx qayta uriniladi.
+        if (err instanceof ApiFailure && err.status >= 400 && err.status < 500) return;
         timer = setTimeout(load, DETAIL_REFRESH_MS);
       }
     };

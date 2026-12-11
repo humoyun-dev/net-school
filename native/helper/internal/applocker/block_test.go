@@ -217,6 +217,27 @@ func TestForeignInstanceUntouched(t *testing.T) {
 	}
 }
 
+// Begona yozuv olib tashlangach Restore/Suspend keshlangan existing_policy hukmini tashlaydi (jurnal yo'q — remove
+// chaqirilmaydi), readInterval kutilmaydi.
+func TestRestoreClearsCachedVerdict(t *testing.T) {
+	foreign := Instance{Class: class("EXE"), ParentID: intuneParent, InstanceID: "EXE", Policy: "&lt;RuleCollection/&gt;"}
+	for name, reset := range map[string]func(*Block) error{
+		"Restore": (*Block).Restore,
+		"Suspend": (*Block).Suspend,
+	} {
+		w := newWorld(t)
+		w.sys.inst = []Instance{foreign}
+		b := w.block()
+		mustApply(t, b, existing, false)
+		w.sys.inst = nil
+		if err := reset(b); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// Soat siljimaydi: eski hukm keshdan qaytsa, natija existing_policy bo'lib qolardi.
+		mustApply(t, b, applied, false)
+	}
+}
+
 func TestSrpV2Rules(t *testing.T) {
 	for _, c := range []struct {
 		domain bool

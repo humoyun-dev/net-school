@@ -21,7 +21,7 @@ type userInfo2 struct {
 }
 
 // accountEnabled hisob bilan hozir kirish mumkinmi: o'chirilmagan va muddati (1970'dan soniyalar) o'tmagan.
-// Muddati o'tgan admin "boshqa admin" hisoblanmaydi. Bloklanish (lockout) va muddati o'tgan parol hisobga olinadi.
+// Muddati o'tgan admin "boshqa admin" hisoblanmaydi. Bloklanish (lockout) va muddati o'tgan parol e'tiborga olinmaydi, hisob yoqilgan sanaladi.
 func accountEnabled(flags, acctExpires uint32, now time.Time) bool {
 	if flags&ufAccountDisable != 0 {
 		return false
