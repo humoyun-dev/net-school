@@ -17,7 +17,10 @@ const eventID = 1
 
 // eventLogger Logger'ni Event Log'ga yozadi. Manba ochilmasa yozuvlar tashlab yuboriladi (xizmat jurnalsiz ham
 // ishlashi kerak).
-type eventLogger struct{ l *eventlog.Log }
+type eventLogger struct {
+	l    *eventlog.Log
+	warn logLimiter
+}
 
 func openEventLogger() *eventLogger {
 	l, err := eventlog.Open(EventSource)
@@ -29,8 +32,8 @@ func openEventLogger() *eventLogger {
 
 // Warn xato va tiklanish yozuvlari (Logger porti).
 func (e *eventLogger) Warn(format string, args ...any) {
-	if e.l != nil {
-		_ = e.l.Warning(eventID, fmt.Sprintf(format, args...))
+	if msg := fmt.Sprintf(format, args...); e.l != nil && e.warn.Allow(msg) {
+		_ = e.l.Warning(eventID, msg)
 	}
 }
 

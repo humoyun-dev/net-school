@@ -49,7 +49,7 @@ type journalData struct {
 	Processed []Processed `json:"processed"`
 }
 
-// Journal `accounts-journal.json`. Bitta goroutine'dan (xizmat tsikli) ishlatiladi.
+// Journal `accounts-journal.json`. Execute Worker goroutine'ida ishlaydi; Step esa `running` bayrog'i bilan chetlatiladi, shuning uchun ikkalasi bir vaqtda tegmaydi.
 type Journal struct {
 	data journalData
 	save func([]byte) error

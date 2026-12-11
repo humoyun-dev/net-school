@@ -21,7 +21,7 @@ func TestAccountEnabled(t *testing.T) {
 		{0, 1_800_000_000, false},
 		{0, 1_700_000_000, false},
 		{0, 0, false},
-		// Lockout (0x10) va muddati o'tgan parol (0x800000) hisobga olinadi.
+		// Lockout (0x10) va muddati o'tgan parol (0x800000) e'tiborga olinmaydi, hisob yoqilgan sanaladi.
 		{0x10 | 0x800000, timeqForever, true},
 	} {
 		if got := accountEnabled(c.flags, c.expires, now); got != c.want {
