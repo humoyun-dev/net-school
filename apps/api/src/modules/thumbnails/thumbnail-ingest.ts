@@ -8,8 +8,9 @@ import { ApiError } from '../../common/errors.ts';
 import { refuse, UpgradeRouter } from '../../common/upgrade-router.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { DeviceVerifier } from '../devices/device-verifier.ts';
-import { activeLessonOf } from './active-lesson.ts';
+import { thumbnailScopeOf } from './active-lesson.ts';
 import { ThumbnailStore } from './thumbnail-store.ts';
+import { ThumbnailWatch } from './thumbnail-watch.ts';
 
 export const THUMBNAIL_PATH = '/api/v1/device/thumbnails';
 const MEMBERSHIP_RECHECK_MS = 5_000;
@@ -18,7 +19,8 @@ const PING_INTERVAL_MS = 30_000;
 interface Connection {
   ws: WebSocket;
   deviceId: string;
-  lessonId: string;
+  // null — dars tashqarisida, admin kuzatuvi ostida.
+  lessonId: string | null;
   checkedAt: number;
   alive: boolean;
   // Kadrlar ketma-ket qayta ishlanadi: a'zolik tekshiruvi kutilayotganda kelgan kadr undan o'tib ketmaydi.
@@ -38,6 +40,7 @@ export class ThumbnailIngest implements OnApplicationBootstrap, OnModuleDestroy 
     @Inject(UpgradeRouter) private readonly router: UpgradeRouter,
     @Inject(DeviceVerifier) private readonly verifier: DeviceVerifier,
     @Inject(ThumbnailStore) private readonly store: ThumbnailStore,
+    @Inject(ThumbnailWatch) private readonly watch: ThumbnailWatch,
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
@@ -79,16 +82,16 @@ export class ThumbnailIngest implements OnApplicationBootstrap, OnModuleDestroy 
       }
       throw err;
     }
-    const lessonId = await activeLessonOf(this.db, device.id);
-    if (!lessonId) {
+    const scope = await thumbnailScopeOf(this.db, this.watch, device.id);
+    if (!scope) {
       refuse(socket, 409, 'Conflict');
       return;
     }
     if (socket.destroyed) return;
-    this.#wss.handleUpgrade(req, socket, head, (ws) => this.#accept(ws, device.id, lessonId));
+    this.#wss.handleUpgrade(req, socket, head, (ws) => this.#accept(ws, device.id, scope.lessonId));
   }
 
-  #accept(ws: WebSocket, deviceId: string, lessonId: string): void {
+  #accept(ws: WebSocket, deviceId: string, lessonId: string | null): void {
     // Bitta qurilmada bitta soket: yangisi eskisini almashtiradi.
     this.#connections.get(deviceId)?.ws.close(4000, 'replaced');
     const conn: Connection = { ws, deviceId, lessonId, checkedAt: this.now(), alive: true, queue: Promise.resolve() };
@@ -119,9 +122,10 @@ export class ThumbnailIngest implements OnApplicationBootstrap, OnModuleDestroy 
     if (conn.ws.readyState !== conn.ws.OPEN || !Buffer.isBuffer(data)) return;
     const at = this.now();
     if (at - conn.checkedAt >= MEMBERSHIP_RECHECK_MS) {
-      const current = await activeLessonOf(this.db, conn.deviceId);
+      const current = await thumbnailScopeOf(this.db, this.watch, conn.deviceId);
       conn.checkedAt = at;
-      if (current !== conn.lessonId) {
+      // Doira o'zgarsa (dars boshlandi/tugadi, kuzatuv tugadi) kadr eski doirada saqlanmaydi; Companion yangi doirada qayta ulanadi.
+      if (!current || current.lessonId !== conn.lessonId) {
         conn.ws.close(4409, 'left_lesson');
         return;
       }

@@ -72,6 +72,15 @@ describe('command contracts', () => {
     ).toBe(true);
   });
 
+  test('heartbeat top-level thumbnails are optional and validated like the lesson ones', () => {
+    const ok = (t: unknown) =>
+      heartbeatResponseSchema.safeParse({ heartbeatIntervalSeconds: 10, lesson: null, thumbnails: t }).success;
+    expect(ok(undefined)).toBe(true);
+    expect(ok({ intervalMs: 1000, maxWidth: 480 })).toBe(true);
+    expect(ok({ intervalMs: 1000, maxWidth: 481 })).toBe(false);
+    expect(ok(null)).toBe(false);
+  });
+
   test('heartbeat lesson requires thumbnails and helpRequest fields', () => {
     const { thumbnails: _t, ...noThumbnails } = lesson();
     const { helpRequest: _h, ...noHelp } = lesson();

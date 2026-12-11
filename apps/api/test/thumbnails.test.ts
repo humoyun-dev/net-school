@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { WebSocket } from 'ws';
 import { auditEvents, devices, events, outbox } from '../src/db/schema.ts';
 import { ThumbnailStore } from '../src/modules/thumbnails/thumbnail-store.ts';
+import { ThumbnailWatch } from '../src/modules/thumbnails/thumbnail-watch.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, makeDeviceKey, seedDevice, signingInput } from './support/device.ts';
 import { endLesson, startLesson } from './support/lesson.ts';
@@ -17,6 +18,7 @@ const PATH = '/api/v1/device/thumbnails';
 let now = 1_800_000_000_000;
 let app: TestApp;
 let store: ThumbnailStore;
+let watch: ThumbnailWatch;
 let orgId: string;
 let siteId: string;
 let roomId: string;
@@ -40,6 +42,7 @@ async function loginOnce(username: string): Promise<string> {
 beforeAll(async () => {
   app = await startTestApp({ now: () => now });
   store = app.get(ThumbnailStore);
+  watch = app.get(ThumbnailWatch);
 });
 beforeEach(async () => {
   now += 60_000;
@@ -130,24 +133,24 @@ describe('thumbnail ingest', () => {
     const ws = await open();
     const first = jpeg(1);
     await send(ws, first);
-    await until(() => store.latest(device.id, lessonId) !== null, 'first frame');
-    expect(store.latest(device.id, lessonId)).toMatchObject({ seq: 1, at: now });
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(first)).toBe(true);
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'first frame');
+    expect(store.latest(device.id, { lessonId })).toMatchObject({ seq: 1, at: now });
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(first)).toBe(true);
 
     now += 400;
     const second = jpeg(2, 32);
     await send(ws, second);
-    await until(() => store.latest(device.id, lessonId)?.seq === 2, 'second frame');
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(second)).toBe(true);
+    await until(() => store.latest(device.id, { lessonId })?.seq === 2, 'second frame');
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(second)).toBe(true);
 
     // Boshqa dars uchun berilmaydi; TTL o'tgach ham.
-    expect(store.latest(device.id, '00000000-0000-4000-8000-000000000000')).toBeNull();
-    expect(store.latest(device.id, lessonId)).not.toBeNull();
+    expect(store.latest(device.id, { lessonId: '00000000-0000-4000-8000-000000000000' })).toBeNull();
+    expect(store.latest(device.id, { lessonId })).not.toBeNull();
     now += 10_001;
-    expect(store.latest(device.id, lessonId)).toBeNull();
+    expect(store.latest(device.id, { lessonId })).toBeNull();
     store.sweep();
     now -= 10_001;
-    expect(store.latest(device.id, lessonId)).toBeNull();
+    expect(store.latest(device.id, { lessonId })).toBeNull();
   });
 
   test('an unsigned, replayed or retired-device upgrade is refused with 401', async () => {
@@ -213,7 +216,7 @@ describe('thumbnail ingest', () => {
   test('frames faster than the minimum interval are dropped', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId)?.seq === 1, 'first frame');
+    await until(() => store.latest(device.id, { lessonId })?.seq === 1, 'first frame');
     await send(ws, jpeg(2)); // aynan shu soniyada: tashlanadi
     await settle(ws);
     now += 399;
@@ -222,9 +225,9 @@ describe('thumbnail ingest', () => {
     now += 1;
     const last = jpeg(4);
     await send(ws, last); // 400 ms: qabul
-    await until(() => store.latest(device.id, lessonId)?.seq === 2, 'frame after interval');
+    await until(() => store.latest(device.id, { lessonId })?.seq === 2, 'frame after interval');
     // Tashlangan kadrlar ketma-ketlikni oshirmagan: ikkinchi saqlangan kadr aynan oxirgisi.
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(last)).toBe(true);
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(last)).toBe(true);
   });
 
   test('oversized frames close the stream and non-JPEG frames are ignored', async () => {
@@ -234,9 +237,9 @@ describe('thumbnail ingest', () => {
     now += 400;
     const good = jpeg(7);
     await send(ws, good);
-    await until(() => store.latest(device.id, lessonId) !== null, 'jpeg after garbage');
-    expect(store.latest(device.id, lessonId)).toMatchObject({ seq: 1 });
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(good)).toBe(true);
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'jpeg after garbage');
+    expect(store.latest(device.id, { lessonId })).toMatchObject({ seq: 1 });
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(good)).toBe(true);
 
     const text = await open(device, signedHeaders(device));
     const textClosed = closed(text);
@@ -248,7 +251,7 @@ describe('thumbnail ingest', () => {
     now += 400;
     await send(big, jpeg(9, 262_145));
     expect((await bigClosed).code).toBe(1009);
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(good)).toBe(true);
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(good)).toBe(true);
   });
 
   test('a second stream from the same device replaces the first', async () => {
@@ -258,13 +261,13 @@ describe('thumbnail ingest', () => {
     expect(await firstClosed).toEqual({ code: 4000, reason: 'replaced' });
     now += 400;
     await send(second, jpeg(5));
-    await until(() => store.latest(device.id, lessonId) !== null, 'frame on the new stream');
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'frame on the new stream');
   });
 
   test('the stream closes once the device has left the lesson', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId) !== null, 'first frame');
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'first frame');
     const moved = await app.request('PUT', `/api/v1/devices/${device.id}/room`, {
       body: { roomId: otherRoomId },
       cookie: admin,
@@ -274,13 +277,65 @@ describe('thumbnail ingest', () => {
     // 5 s dan oldin a'zolik qayta tekshirilmaydi, kadr qabul qilinadi.
     now += 4_000;
     await send(ws, jpeg(2));
-    await until(() => store.latest(device.id, lessonId)?.seq === 2, 'frame inside the recheck window');
+    await until(() => store.latest(device.id, { lessonId })?.seq === 2, 'frame inside the recheck window');
 
     now += 1_000;
     const gone = closed(ws);
     await send(ws, jpeg(3));
     expect(await gone).toEqual({ code: 4409, reason: 'left_lesson' });
-    expect(store.latest(device.id, lessonId)?.seq).toBe(2);
+    expect(store.latest(device.id, { lessonId })?.seq).toBe(2);
+  });
+
+  test('a device that is neither in a lesson nor watched is refused, and accepted while watched', async () => {
+    expect((await endLesson(app, teacher, lessonId)).status).toBe(200);
+    expect(await attempt(signedHeaders(device))).toEqual({ status: 409 });
+    const release = watch.watch([device.id]);
+    const ws = await open();
+    await send(ws, jpeg(1));
+    await until(() => store.latest(device.id, 'any') !== null, 'watched frame');
+    // Kuzatuvda olingan kadr hech bir dars doirasiga tegishli emas.
+    expect(store.latest(device.id, { lessonId })).toBeNull();
+    release();
+  });
+
+  test('a watched socket closes 4409 when a lesson starts on the device', async () => {
+    expect((await endLesson(app, teacher, lessonId)).status).toBe(200);
+    const release = watch.watch([device.id]);
+    const ws = await open();
+    await send(ws, jpeg(1));
+    await until(() => store.latest(device.id, 'any') !== null, 'watched frame');
+    await startLesson(app, teacher, roomId);
+    now += 5_000;
+    const gone = closed(ws);
+    await send(ws, jpeg(2));
+    expect(await gone).toMatchObject({ code: 4409 });
+    release();
+  });
+
+  test('a lesson socket closes 4409 when the lesson ends, even while watched', async () => {
+    const release = watch.watch([device.id]);
+    const ws = await open();
+    await send(ws, jpeg(1));
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'lesson frame');
+    expect((await endLesson(app, teacher, lessonId)).status).toBe(200);
+    now += 5_000;
+    const gone = closed(ws);
+    await send(ws, jpeg(2));
+    expect(await gone).toMatchObject({ code: 4409 });
+    release();
+  });
+
+  test('a watched socket closes 4409 when the last viewer leaves', async () => {
+    expect((await endLesson(app, teacher, lessonId)).status).toBe(200);
+    const release = watch.watch([device.id]);
+    const ws = await open();
+    await send(ws, jpeg(1));
+    await until(() => store.latest(device.id, 'any') !== null, 'watched frame');
+    release();
+    now += 5_000;
+    const gone = closed(ws);
+    await send(ws, jpeg(2));
+    expect(await gone).toMatchObject({ code: 4409 });
   });
 
   test('frames leave no trace in the database', async () => {
@@ -296,7 +351,7 @@ describe('thumbnail ingest', () => {
       await send(ws, jpeg(i));
       await settle(ws);
     }
-    await until(() => store.latest(device.id, lessonId)?.seq === 3, 'three frames');
+    await until(() => store.latest(device.id, { lessonId })?.seq === 3, 'three frames');
     expect(await tally()).toEqual(before);
   });
 });
@@ -310,11 +365,11 @@ describe('thumbnail read', () => {
   test('the lesson owner reads the latest frame', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId)?.seq === 1, 'first frame');
+    await until(() => store.latest(device.id, { lessonId })?.seq === 1, 'first frame');
     now += 400;
     const last = jpeg(2, 40);
     await send(ws, last);
-    await until(() => store.latest(device.id, lessonId)?.seq === 2, 'second frame');
+    await until(() => store.latest(device.id, { lessonId })?.seq === 2, 'second frame');
 
     const auditsBefore = (await app.db.db.select({ n: count() }).from(auditEvents))[0]?.n;
     for (const cookie of [teacher, admin]) {
@@ -340,7 +395,7 @@ describe('thumbnail read', () => {
   test('a frame from a previous lesson is never served in the next one', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId) !== null, 'frame in the first lesson');
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'frame in the first lesson');
     expect((await read(teacher)).status).toBe(200);
 
     expect((await endLesson(app, teacher, lessonId)).status).toBe(200);
@@ -354,7 +409,7 @@ describe('thumbnail read', () => {
   test('frames older than ten seconds are not served', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId) !== null, 'frame');
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'frame');
     now += 10_000;
     expect((await read(teacher)).status).toBe(200);
     now += 1;
@@ -366,7 +421,7 @@ describe('thumbnail read', () => {
   test('another teacher or it_support cannot read thumbnails', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId) !== null, 'frame');
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'frame');
     for (const cookie of [await loginOnce('teacher2'), await loginOnce('it1')]) {
       const res = await read(cookie);
       expect(res.status).toBe(403);
@@ -407,7 +462,7 @@ describe('thumbnail read', () => {
   test('a device that left the lesson no longer has a thumbnail', async () => {
     const ws = await open();
     await send(ws, jpeg(1));
-    await until(() => store.latest(device.id, lessonId) !== null, 'frame');
+    await until(() => store.latest(device.id, { lessonId }) !== null, 'frame');
     const moved = await app.request('PUT', `/api/v1/devices/${device.id}/room`, {
       body: { roomId: otherRoomId },
       cookie: admin,

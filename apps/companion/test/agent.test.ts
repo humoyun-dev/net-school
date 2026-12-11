@@ -1,6 +1,7 @@
 import { createPrivateKey } from 'node:crypto';
 import { makeCert } from '@netschool/test-support';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ThumbnailWatch } from '../../api/src/modules/thumbnails/thumbnail-watch.ts';
 import { startTestApp, type TestApp } from '../../api/test/support/app.ts';
 import { seedDevice } from '../../api/test/support/device.ts';
 import { issueCommand, startLesson } from '../../api/test/support/lesson.ts';
@@ -376,6 +377,37 @@ describe('companion agent', () => {
       });
       expect(end.status).toBe(200);
       await eventually(() => run.last().thumbnails === 'off' && run.last().lessonId === null);
+      expect(uploader.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('starts thumbnails on a top-level directive without a lesson', async () => {
+    const w = await world();
+    try {
+      const roomId = await seedRoom(w.app.db.db, w.orgId, w.siteId, `room-${++roomCounter}`);
+      const key = generateDeviceKey();
+      const deviceId = await seedDevice(w.app.db.db, w.orgId, w.siteId, key.publicKey, { roomId });
+      const identity: DeviceIdentity = {
+        deviceId,
+        publicKey: key.publicKey,
+        privateKey: createPrivateKey(key.privateKeyPem),
+      };
+      const uploader = { start: vi.fn(), stop: vi.fn() };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { thumbnails: uploader as unknown as ThumbnailUploader });
+      await run.agent.start();
+      await eventually(() => run.last().hub === 'online');
+      expect(uploader.start).not.toHaveBeenCalled();
+
+      const release = w.app.get<ThumbnailWatch>(ThumbnailWatch).watch([deviceId]);
+      await eventually(() => uploader.start.mock.calls.length > 0);
+      expect(uploader.start).toHaveBeenCalledWith({ intervalMs: 1_000, maxWidth: 480 });
+      expect(run.last().lessonId).toBeNull();
+      expect(run.last().thumbnails).toBe('on');
+
+      release();
+      await eventually(() => run.last().thumbnails === 'off');
       expect(uploader.stop).toHaveBeenCalled();
     } finally {
       await w.close();
