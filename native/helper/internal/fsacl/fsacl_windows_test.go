@@ -72,9 +72,9 @@ func TestHardenRecreatesUntrustedDir(t *testing.T) {
 	requireElevated(t)
 	dir := filepath.Join(t.TempDir(), "helper")
 	write(t, filepath.Join(dir, "sub", "planted.json"))
-	trusted, err := Harden(dir, Private)
-	if err != nil || trusted {
-		t.Fatalf("trusted=%v err=%v", trusted, err)
+	replaced, err := Harden(dir, Private)
+	if err != nil || !replaced {
+		t.Fatalf("replaced=%v err=%v", replaced, err)
 	}
 	assertHardened(t, dir)
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
@@ -82,8 +82,8 @@ func TestHardenRecreatesUntrustedDir(t *testing.T) {
 	}
 	// Endi bizniki: fayllar saqlanadi va handle orqali qayta o'rnatiladi.
 	write(t, filepath.Join(dir, "lock.json"))
-	if trusted, err := Harden(dir, Private); err != nil || !trusted {
-		t.Fatalf("qayta Harden: trusted=%v err=%v", trusted, err)
+	if replaced, err := Harden(dir, Private); err != nil || replaced {
+		t.Fatalf("qayta Harden: replaced=%v err=%v", replaced, err)
 	}
 	assertHardened(t, filepath.Join(dir, "lock.json"))
 }
@@ -91,9 +91,9 @@ func TestHardenRecreatesUntrustedDir(t *testing.T) {
 func TestHardenCreatesMissingDir(t *testing.T) {
 	requireElevated(t)
 	dir := filepath.Join(t.TempDir(), "a")
-	trusted, err := Harden(dir, Private)
-	if err != nil || trusted {
-		t.Fatalf("trusted=%v err=%v", trusted, err)
+	replaced, err := Harden(dir, Private)
+	if err != nil || replaced {
+		t.Fatalf("yangi katalog almashtirilgan deb xabar qilinmasin: replaced=%v err=%v", replaced, err)
 	}
 	assertHardened(t, dir)
 }
@@ -171,7 +171,7 @@ func TestHardenHelperDataHardensRootThenHelper(t *testing.T) {
 		write(t, filepath.Join(helper, "f"+strings.Repeat("x", 100)+strconv.Itoa(i)))
 	}
 	res, err := HardenHelperData(root, helper)
-	if err != nil || !res.HelperTrusted || res.RootReplaced {
+	if err != nil || res.HelperReplaced || res.RootReplaced {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	if ok, err := IsTrustedDir(root); err != nil || !ok {
@@ -194,7 +194,7 @@ func TestHardenHelperDataReportsReplacedRoot(t *testing.T) {
 		t.Fatalf("eski enrollment qoldi: %v", err)
 	}
 	fresh := filepath.Join(t.TempDir(), "NetSchool")
-	if res, err := HardenHelperData(fresh, filepath.Join(fresh, "helper")); err != nil || res.RootReplaced {
+	if res, err := HardenHelperData(fresh, filepath.Join(fresh, "helper")); err != nil || res.RootReplaced || res.HelperReplaced {
 		t.Fatalf("yangi root: res=%+v err=%v", res, err)
 	}
 }
