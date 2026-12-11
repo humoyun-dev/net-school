@@ -327,7 +327,7 @@ func dataDirVerifier(p paths, log *eventLogger) func() bool {
 		if res.RootReplaced {
 			log.Warn("%s", fsacl.RootReplacedWarning)
 		}
-		if !res.HelperTrusted {
+		if res.HelperReplaced {
 			log.Warn("helper katalogining egasi yoki DACL'i begona edi: katalog yangidan yaratildi (%s)", p.helperData)
 		}
 		if failedLogged {
