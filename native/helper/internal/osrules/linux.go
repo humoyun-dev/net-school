@@ -172,7 +172,7 @@ type dconfWallpaper struct {
 // shortcut: bu tekshiruv ishga tushganda bir marta; keyin o'rnatilgan dconf helper qayta ishga tushguncha ko'rinmaydi.
 //
 // Qulf mashina darajasida (foydalanuvchi bo'yicha emas): engine'ning per-SID chaqiruvlari shu bitta qulfga
-// tushadi. Admin konsolda Unlock hech narsa qilmaydi (qulf turadi, spec), qoida o'chganda UnlockAll olib tashlaydi.
+// tushadi. Qulf admin konsolda ham turadi; qoida o'chganda UnlockAll olib tashlaydi.
 func NewDconfWallpaper(root string, run Runner, have func(name string) bool, log func(string, ...any)) Wallpaper {
 	if !have("dconf") || !exists(root, gnomeShell) || !exists(root, gnomeSchema) {
 		return nil

@@ -202,7 +202,7 @@ func TestUnixLinuxOSRulesAreEnforcedAndReportedTruthfully(t *testing.T) {
 	for key, want := range map[string]hub.RuleResult{
 		"os.standardUser":    {State: hub.RuleFailed, Code: "user_is_admin"}, // alice sudo'da
 		"os.blockAppInstall": {State: hub.RuleApplied},
-		"os.lockWallpaper":   {State: hub.RuleFailed, Code: "user_is_admin"}, // engine: admin konsol
+		"os.lockWallpaper":   {State: hub.RuleApplied}, // qulf adminga ham (egasi 2026-12-11)
 	} {
 		if r.Rules[key] != want {
 			t.Fatalf("%s = %+v, want %+v (hamma %+v)", key, r.Rules[key], want, r.Rules)
