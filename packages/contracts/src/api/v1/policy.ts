@@ -147,6 +147,9 @@ export const helperPolicySchema = z.object({
   extensions: z.object({ chrome: extensionIdSchema.nullable(), edge: extensionIdSchema.nullable() }),
   // P2h (dizayn §5.5): dastur taqiqini vaqtincha olib turish lease'i; helper uni monoton taymer bilan sanaydi.
   appBlockSuspension: z.object({ id: z.uuid(), remainingSeconds: z.int().min(1).max(43200) }).nullable(),
+  // Dars qatlami (Companion bilan bir xil shakl): helper uni Chrome/Edge URLBlocklist/URLAllowlist'ga yozadi.
+  // `default(null)` — eski hub javobi ham o'qiladi.
+  lesson: deviceLessonPolicySchema.nullable().default(null),
 });
 export type HelperPolicy = z.infer<typeof helperPolicySchema>;
 
@@ -197,7 +200,12 @@ export const policyStatusSchema = z.object({
         status: layerStatusSchema,
       }),
       lesson: z
-        .object({ desired: lessonRevisionSchema, companion: receiptViewSchema.nullable(), status: layerStatusSchema })
+        .object({
+          desired: lessonRevisionSchema,
+          companion: receiptViewSchema.nullable(),
+          helper: receiptViewSchema.nullable().default(null),
+          status: layerStatusSchema,
+        })
         .nullable(),
       // Dastur taqiqi vaqtincha olib turilgan bo'lsa — tugash vaqti.
       suspendedUntil: timestamp.nullable(),

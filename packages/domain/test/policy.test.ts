@@ -160,11 +160,13 @@ describe('layer merge', () => {
 });
 
 describe('rules and receipt status', () => {
-  test('companion answers for web rules', () => {
-    expect(activeRules('baseline', base(), 'companion')).toEqual([]);
-    expect(activeRules('baseline', base({ web: { blocked: ['a.com'] } }), 'companion')).toEqual(['web.blocked']);
-    expect(activeRules('lesson', lesson('allowlist', []), 'companion')).toEqual(['web.lesson']);
-    expect(activeRules('lesson', lesson('off', []), 'companion')).toEqual([]);
+  test('web rules are expected from the helper', () => {
+    expect(activeRules('baseline', base(), 'helper')).toEqual([]);
+    expect(activeRules('baseline', base({ web: { blocked: ['a.com'] } }), 'helper')).toEqual(['web.blocked']);
+    expect(activeRules('baseline', base({ web: { blocked: ['a.com'] } }), 'companion')).toEqual([]);
+    expect(activeRules('lesson', lesson('allowlist', []), 'helper')).toEqual(['web.lesson']);
+    expect(activeRules('lesson', lesson('off', []), 'helper')).toEqual([]);
+    expect(activeRules('lesson', lesson('allowlist', []), 'companion')).toEqual([]);
   });
 
   test('helper answers for browser and os rules', () => {

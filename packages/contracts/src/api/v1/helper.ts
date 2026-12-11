@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { baselineRevisionSchema } from './policy.ts';
+import { baselineRevisionSchema, lessonRevisionSchema } from './policy.ts';
 
 // OS helper (SYSTEM xizmati) uchun hub shartnomalari: alohida helper kaliti bilan imzolangan so'rovlar (reja P2d1; imzo qoidasi ADR 0005'dagi bilan bir xil).
 
@@ -11,6 +11,8 @@ export const helperLockStateSchema = z.object({
   leaseSeconds: z.int().positive(),
   // P2c: bazaviy siyosat revision'i; o'zgarsa helper `/device/helper/policy`ni oladi.
   baseline: baselineRevisionSchema,
+  // Faol dars qatlami revision'i (Companion hint'i bilan bir xil); o'zgarsa helper `/device/helper/policy`ni oladi.
+  lesson: lessonRevisionSchema.nullable().default(null),
   // P2h: eng eski kutilayotgan hisob amali; bo'lsa helper `/device/helper/account-action`ni oladi.
   accountAction: z.uuid().nullable(),
   // P2g: kutilayotgan dastur amali; bo'lsa helper `/device/helper/software-action`ni oladi.

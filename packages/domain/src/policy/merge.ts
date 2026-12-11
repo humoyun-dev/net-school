@@ -99,14 +99,13 @@ export function activeRules(
   reporter: PolicyReporter,
 ): RuleKey[] {
   if (layer === 'lesson') {
-    return reporter === 'companion' && (doc as LessonDocument).web.mode !== 'off' ? ['web.lesson'] : [];
+    return reporter === 'helper' && (doc as LessonDocument).web.mode !== 'off' ? ['web.lesson'] : [];
   }
   const b = doc as EffectiveBaseline;
   const rules: RuleKey[] = [];
-  if (reporter === 'companion') {
-    if (b.web.blocked.length > 0) rules.push('web.blocked');
-    return rules;
-  }
+  // Veb qoidalari brauzer siyosati orqali helper'da (Chrome/Edge URLBlocklist); Companion bazaviy qoidalarga javob bermaydi.
+  if (reporter === 'companion') return rules;
+  if (b.web.blocked.length > 0) rules.push('web.blocked');
   if (b.browser.managed) rules.push('browser.managed', 'browser.onlyManaged');
   if (b.browser.incognito === 'disabled') rules.push('browser.incognito');
   if (b.browser.devTools === 'disabled') rules.push('browser.devTools');

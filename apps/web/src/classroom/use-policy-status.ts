@@ -45,6 +45,7 @@ export function usePolicyStatus(roomId: string): Map<string, TilePolicy> {
               ...reasonsOf(helperRules),
               ...reasonsOf(d.baseline.companion?.rules as Rules | undefined),
               ...reasonsOf(d.lesson?.companion?.rules as Rules | undefined),
+              ...reasonsOf(d.lesson?.helper?.rules as Rules | undefined),
             ];
             next.set(
               d.deviceId,
