@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -122,6 +123,8 @@ type BaselinePolicy struct {
 	// Lesson faol dars qatlami; nil — dars yo'q. Keshdan o'qilganda ham to'ldiriladi: restartdan keyin uni tiklamaslik
 	// agentning ishi (lease hub bilan tasdiqlanadi).
 	Lesson *LessonPolicy
+	// LessonDropped dars yaroqsiz bo'lgani uchun tashlandi (bazaviy siyosat saqlanadi; chaqiruvchi bir marta logga yozadi).
+	LessonDropped bool
 	// Suspension nil — istisno yo'q.
 	Suspension *Suspension
 	// DroppedApps yaroqsiz bo'lgani uchun tashlangan ruxsat etilgan dasturlar soni (chaqiruvchi bir marta logga yozadi).
@@ -172,19 +175,37 @@ type wirePolicy struct {
 		Edge   *string `json:"edge"`
 	} `json:"extensions"`
 	Suspension *Suspension `json:"appBlockSuspension"`
-	// Lesson eski hubda yo'q (nil).
-	Lesson *struct {
-		LessonID string `json:"lessonId"`
-		Version  int    `json:"version"`
-		Hash     string `json:"hash"`
-		Document struct {
-			Web struct {
-				Mode     string   `json:"mode"`
-				Patterns []string `json:"patterns"`
-			} `json:"web"`
-		} `json:"document"`
-		LeaseSeconds int `json:"leaseSeconds"`
-	} `json:"lesson"`
+	// Lesson xom ushlanadi: yaroqsiz dars butun siyosatni emas, faqat o'zini tashlaydi. Eski hubda yo'q.
+	Lesson json.RawMessage `json:"lesson"`
+}
+
+type wireLesson struct {
+	LessonID string `json:"lessonId"`
+	Version  int    `json:"version"`
+	Hash     string `json:"hash"`
+	Document struct {
+		Web struct {
+			Mode     string   `json:"mode"`
+			Patterns []string `json:"patterns"`
+		} `json:"web"`
+	} `json:"document"`
+	LeaseSeconds int `json:"leaseSeconds"`
+}
+
+// parseLesson dars qatlamini tekshiradi; ok false — yaroqsiz (chaqiruvchi darsni tashlaydi).
+func parseLesson(raw json.RawMessage) (*LessonPolicy, bool) {
+	var l wireLesson
+	if json.Unmarshal(raw, &l) != nil {
+		return nil, false
+	}
+	web := l.Document.Web
+	if !actionIDPattern.MatchString(l.LessonID) || l.Version < 1 || !contentHash.MatchString(l.Hash) ||
+		(web.Mode != "off" && web.Mode != "allowlist" && web.Mode != "blocklist") || !validWebPatterns(web.Patterns) ||
+		l.LeaseSeconds < 1 || l.LeaseSeconds > maxSuspensionSeconds {
+		return nil, false
+	}
+	return &LessonPolicy{LessonID: l.LessonID, Version: l.Version, Hash: l.Hash, Mode: web.Mode,
+		Patterns: web.Patterns, LeaseSeconds: l.LeaseSeconds}, true
 }
 
 // maxWebPatterns contracts MAX_POLICY_PATTERNS bilan bir xil; maxPatternLength domain MAX_PATTERN_LENGTH.
@@ -246,26 +267,24 @@ func ParseBaselinePolicy(raw []byte) (BaselinePolicy, error) {
 		return BaselinePolicy{}, errors.New("siyosat javobida bloklangan sayt ro'yxati yaroqsiz")
 	}
 	var lesson *LessonPolicy
-	if l := w.Lesson; l != nil {
-		web := l.Document.Web
-		if !actionIDPattern.MatchString(l.LessonID) || l.Version < 1 || !contentHash.MatchString(l.Hash) ||
-			(web.Mode != "off" && web.Mode != "allowlist" && web.Mode != "blocklist") || !validWebPatterns(web.Patterns) ||
-			l.LeaseSeconds < 1 || l.LeaseSeconds > maxSuspensionSeconds {
-			return BaselinePolicy{}, errors.New("siyosat javobida dars qatlami yaroqsiz")
+	lessonDropped := false
+	if raw := bytes.TrimSpace(w.Lesson); len(raw) > 0 && string(raw) != "null" {
+		var ok bool
+		if lesson, ok = parseLesson(raw); !ok {
+			lessonDropped = true
 		}
-		lesson = &LessonPolicy{LessonID: l.LessonID, Version: l.Version, Hash: l.Hash, Mode: web.Mode,
-			Patterns: web.Patterns, LeaseSeconds: l.LeaseSeconds}
 	}
 	return BaselinePolicy{
-		Revision:    b.Revision,
-		Hash:        b.Hash,
-		Web:         b.Document.Web,
-		Lesson:      lesson,
-		Browser:     b.Document.Browser,
-		OS:          b.Document.OS,
-		Extensions:  ids,
-		Suspension:  w.Suspension,
-		DroppedApps: dropped,
+		Revision:      b.Revision,
+		Hash:          b.Hash,
+		Web:           b.Document.Web,
+		Lesson:        lesson,
+		LessonDropped: lessonDropped,
+		Browser:       b.Document.Browser,
+		OS:            b.Document.OS,
+		Extensions:    ids,
+		Suspension:    w.Suspension,
+		DroppedApps:   dropped,
 	}, nil
 }
 

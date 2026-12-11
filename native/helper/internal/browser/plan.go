@@ -99,7 +99,12 @@ func chromeFilter(pattern string) string {
 	return "." + pattern
 }
 
-// covers b pattern'i a pattern'ining hamma URL'larini qamraydimi (a b ichida yoki unga teng).
+// covers lesson allow `a` baseline blok `b` ustidan yutmasligi uchun tashlanishi kerakmi. Chrome'da avval eng uzun host
+// yutadi, keyin eng uzun yo'l, to'liq tenglikda allowlist (boshdagi nuqta faqat subdomenni o'chiradi, daraja bermaydi).
+// Shuning uchun a tashlanadi, agar: b `*.` va a hosti b hostining qat'iy subdomeni (yo'llardan qat'i nazar), yoki hostlar
+// teng (wildcard belgisidan qat'i nazar) va b yo'lsiz yoki a yo'li b yo'liga teng/uning ostida. a keyin ham qoladi,
+// agar b yo'l bloki bo'lib a butun host yoki boshqa yo'l bo'lsa (b yo'l bo'yicha aniqroq), yoki a hosti b hostining
+// ota-hosti bo'lsa (b hosti uzunroq).
 func covers(b, a string) bool {
 	split := func(p string) (wild bool, host, path string) {
 		p, wild = strings.CutPrefix(p, "*.")
@@ -107,12 +112,14 @@ func covers(b, a string) bool {
 		return wild, host, path
 	}
 	bw, bh, bp := split(b)
-	aw, ah, ap := split(a)
-	hostOK := ah == bh || (bw && strings.HasSuffix(ah, "."+bh))
-	if !hostOK || (aw && !bw) { // `*.h` aniq `h`ni qamramaydi
+	_, ah, ap := split(a)
+	if bw && strings.HasSuffix(ah, "."+bh) {
+		return true
+	}
+	if ah != bh {
 		return false
 	}
-	return bp == "" || ap == bp || strings.HasPrefix(ap, strings.TrimSuffix(bp, "/")+"/")
+	return bp == "" || ap == bp || (ap != "" && strings.HasPrefix(ap, strings.TrimSuffix(bp, "/")+"/"))
 }
 
 // webLists Chrome ro'yxatlarini quradi (dizayn §3): bloklar = bazaviy (+ blocklist dars), allowlist darsida `*` +

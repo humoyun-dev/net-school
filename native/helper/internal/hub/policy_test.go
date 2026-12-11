@@ -207,22 +207,16 @@ func TestBaselinePolicyCarriesWebAndLesson(t *testing.T) {
 	}
 }
 
-func TestPolicyRejectsBadWebPatterns(t *testing.T) {
+func TestPolicyRejectsBadBaselineWebPatterns(t *testing.T) {
 	many := `["` + strings.Repeat(`a.com","`, 500) + `a.com"]`
 	long := `["` + strings.Repeat("a", 301) + `.com"]`
 	for _, patterns := range []string{`[1]`, `["http://a.com"]`, `["a.com/%2f"]`, `["a b.com"]`, `["*"]`, `[""]`, `["a.com/x*"]`, long, many} {
-		if _, err := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", patterns, 120))); err == nil {
-			t.Fatalf("dars patterns qabul qilindi: %.60s", patterns)
+		if p, err := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", patterns, 120))); err != nil || p.Lesson != nil || !p.LessonDropped {
+			t.Fatalf("yaroqsiz dars patterns: lesson=%+v err=%v: %.60s", p.Lesson, err, patterns)
 		}
 		raw := strings.Replace(policyJSON, `["bad.com"]`, patterns, 1)
 		if _, err := ParseBaselinePolicy([]byte(raw)); err == nil {
 			t.Fatalf("bazaviy blocked qabul qilindi: %.60s", patterns)
-		}
-	}
-	for _, bad := range []string{lessonJSON("nope", `[]`, 120), lessonJSON("blocklist", `[]`, 0), lessonJSON("blocklist", `[]`, 43201),
-		strings.Replace(lessonJSON("blocklist", `[]`, 120), lessonA, "x", 1), strings.Replace(lessonJSON("blocklist", `[]`, 120), lessonH, "h", 1)} {
-		if _, err := ParseBaselinePolicy(withLesson(bad)); err == nil {
-			t.Fatalf("yaroqsiz dars qabul qilindi: %s", bad)
 		}
 	}
 }
@@ -262,5 +256,25 @@ func TestReportLessonReceipt(t *testing.T) {
 	_ = json.Unmarshal(body, &got)
 	if canon, _ := json.Marshal(got); string(canon) != want {
 		t.Fatalf("body = %s", canon)
+	}
+}
+
+// Yaroqsiz dars butun siyosatni emas, faqat darsni tashlaydi: bazaviy yangilanishlar to'xtamasin.
+func TestBadLessonIsDroppedAndBaselineKept(t *testing.T) {
+	many := `["` + strings.Repeat(`a.com","`, 500) + `a.com"]`
+	for _, bad := range []string{
+		lessonJSON("blocklist", `[1]`, 120), lessonJSON("blocklist", `["http://a.com"]`, 120), lessonJSON("blocklist", many, 120),
+		lessonJSON("nope", `[]`, 120), lessonJSON("blocklist", `[]`, 0), lessonJSON("blocklist", `[]`, 43201),
+		strings.Replace(lessonJSON("blocklist", `[]`, 120), lessonA, "x", 1),
+		strings.Replace(lessonJSON("blocklist", `[]`, 120), lessonH, "h", 1),
+		`"not an object"`, `{"lessonId":5}`,
+	} {
+		p, err := ParseBaselinePolicy(withLesson(bad))
+		if err != nil || p.Lesson != nil || !p.LessonDropped || !slices.Equal(p.Web.Blocked, []string{"bad.com"}) {
+			t.Fatalf("lesson=%+v dropped=%v err=%v: %.80s", p.Lesson, p.LessonDropped, err, bad)
+		}
+	}
+	if p, _ := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", `[]`, 120))); p.LessonDropped || p.Lesson == nil {
+		t.Fatal("yaroqli dars tashlandi")
 	}
 }

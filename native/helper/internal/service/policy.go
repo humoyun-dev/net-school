@@ -138,6 +138,10 @@ type PolicyAgent struct {
 	lessonUntil  time.Duration
 	lessonSentAt time.Duration
 	lessonSent   *hub.Receipt
+	// hinted — oxirgi lock-state dars ishorasi; badLesson — hub bergan, ammo yaroqsiz bo'lgani uchun tashlangan dars
+	// (shu ishora qayta olishni takrorlamaydi); badLogged — yaroqsiz dars logga yozilgan.
+	hinted, badLesson *hub.LessonRevision
+	badLogged         bool
 }
 
 func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
@@ -168,11 +172,13 @@ func (a *PolicyAgent) Hint(rev *hub.Revision, suspension *string) {
 // HintLesson lock-state'dagi faol dars ishorasi (nil — dars yo'q). Bir xil dars: lease leaseSeconds'ga uzayadi;
 // nil: dars qoidalari darhol olib tashlanadi; boshqa yoki hali olinmagan dars: keyingi Step to'liq siyosatni oladi.
 func (a *PolicyAgent) HintLesson(now time.Duration, l *hub.LessonRevision) {
+	a.hinted = l
 	switch {
 	case l == nil:
 		a.dropLesson(now)
 	case a.lesson != nil && a.lesson.LessonID == l.LessonID && a.lesson.Version == l.Version:
 		a.lessonUntil = now + time.Duration(a.lesson.LeaseSeconds)*time.Second
+	case a.badLesson != nil && *a.badLesson == *l:
 	default:
 		a.needFetch = true
 	}
@@ -186,6 +192,7 @@ func (a *PolicyAgent) dropLesson(now time.Duration) {
 	if a.lesson != nil {
 		a.lesson = nil
 		a.nextApply = now
+		a.pendingBrowserAt = 0 // OS tekshiruvi kutilayotganda ham dars tugashi darhol qo'llanadi
 	}
 }
 
@@ -338,6 +345,17 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	p.Lesson = nil
 	if !sameLesson(a.lesson, lesson) {
 		a.nextApply = now
+		a.pendingBrowserAt = 0
+	}
+	a.badLesson = nil
+	if p.LessonDropped {
+		a.badLesson = a.hinted
+		if !a.badLogged {
+			a.badLogged = true
+			a.d.Log("hub bergan dars qatlami yaroqsiz va tashlandi (bazaviy siyosat qo'llanadi)")
+		}
+	} else {
+		a.badLogged = false
 	}
 	a.lesson = lesson
 	if lesson != nil {

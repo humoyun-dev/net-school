@@ -807,3 +807,57 @@ func TestServicePassesLessonHint(t *testing.T) {
 		t.Fatalf("fetches=%d applied=%d", w.fetches, len(w.applied))
 	}
 }
+
+// AppLocker natijasi kutilayotganda ham dars boshlanishi va tugashi brauzer siyosatiga drift oralig'ini kutmay yetadi.
+func TestLessonChangesApplyWhileOSCheckIsPending(t *testing.T) {
+	apps := &resultApps{result: hub.RuleResult{State: hub.RulePending}}
+	w := &policyWorld{raw: webPolicy("", 0)}
+	w.raw = []byte(strings.Replace(string(w.raw), `"blockAppInstall":false`, `"blockAppInstall":true`, 1))
+	a := w.agent()
+	worker := NewWorker()
+	engine := osrules.NewEngine(osrules.Deps{AppBlock: apps})
+	a.d.OSPending = engine.Pending
+	a.d.OS = osPort(engine, func(uint32) (hub.ConsoleUser, error) { return hub.ConsoleUser{SID: sidA}, nil },
+		worker, func(string, ...any) {})
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	step := func(now time.Duration) {
+		a.Step(context.Background(), now, Session{ID: 1, UserSID: sidA}, true, true)
+		worker.settle()
+	}
+	step(0)
+	step(time.Second)
+	if w.applies != 1 {
+		t.Fatalf("applies = %d", w.applies)
+	}
+	w.raw = []byte(strings.Replace(string(webPolicy("blocklist", 120)), `"blockAppInstall":false`, `"blockAppInstall":true`, 1))
+	a.HintLesson(2*time.Second, lessonRev)
+	step(2 * time.Second)
+	if w.applies != 2 || w.lastApplied().Lesson == nil {
+		t.Fatalf("dars boshlanishi kechikdi: applies=%d", w.applies)
+	}
+	a.HintLesson(3*time.Second, nil)
+	step(3 * time.Second)
+	if w.applies != 3 || w.lastApplied().Lesson != nil {
+		t.Fatalf("dars tugashi kechikdi: applies=%d", w.applies)
+	}
+	if len(w.receipts) != 0 {
+		t.Fatalf("pending paytida receipt: %+v", w.receipts)
+	}
+}
+
+// Yaroqsiz dars tashlanadi, bazaviy qoidalar qo'llanadi; hub shu ishorani qaytarsa ham har poll'da qayta olinmaydi.
+func TestBadLessonIsLoggedOnceAndNotRefetched(t *testing.T) {
+	w := &policyWorld{raw: []byte(strings.Replace(string(webPolicy("blocklist", 120)), `"mode":"blocklist"`, `"mode":"nope"`, 1))}
+	var logs []string
+	a := w.agent()
+	a.d.Log = func(f string, args ...any) { logs = append(logs, f) }
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	for i := range 4 {
+		now := time.Duration(i) * time.Second
+		a.HintLesson(now, lessonRev)
+		a.Step(context.Background(), now, Session{}, false, true)
+	}
+	if w.fetches != 1 || w.lastApplied().Lesson != nil || len(w.lastApplied().Web.Blocked) != 1 || len(logs) != 1 {
+		t.Fatalf("fetches=%d applied=%+v logs=%v", w.fetches, w.lastApplied(), logs)
+	}
+}

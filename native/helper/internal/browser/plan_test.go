@@ -189,3 +189,36 @@ func TestPlanAllowOnlyBlocksEverythingElse(t *testing.T) {
 		t.Fatalf("bo'sh allowlist: %v", got)
 	}
 }
+
+// Chrome'da avval eng uzun host, keyin eng uzun yo'l yutadi, to'liq teng bo'lsa allowlist: baseline blok doim ustun
+// turishi uchun shu qoidalardan kelib chiqqan allow yozuvlari tashlanadi.
+func TestLessonAllowNeverBeatsBaselineBlock(t *testing.T) {
+	for _, tc := range []struct {
+		name, block, allow string
+		keep               bool
+	}{
+		{"strict subdomain beats wildcard path block", "*.h.com/admin", "x.h.com", false},
+		{"wildcard subdomain beats wildcard path block", "*.h.com/admin", "*.x.h.com", false},
+		{"subdomain with other path under wildcard block", "*.h.com/admin", "x.h.com/other", false},
+		{"exact block vs wildcard allow tie", "h.com", "*.h.com", false},
+		{"wildcard block vs exact allow tie", "*.h.com", "h.com", false},
+		{"equal", "h.com", "h.com", false},
+		{"subdomain of wildcard block", "*.h.com", "x.h.com/a", false},
+		{"allow under block path", "h.com/admin", "h.com/admin/x", false},
+		{"allow equals block path", "*.h.com/admin", "h.com/admin", false},
+		{"exact host block beats nothing: allow subdomain of exact block kept", "h.com", "x.h.com", true},
+		{"path block, host allow", "h.com/admin", "h.com", true},
+		{"path block, other path allow", "h.com/admin", "h.com/docs", true},
+		{"path block, allow with longer shared prefix name", "h.com/admin", "h.com/administrator", true},
+		{"allow parent of blocked host", "mail.google.com", "*.google.com", true},
+		{"unrelated host", "bad.com", "good.com", true},
+	} {
+		p := policy(false, "allowed", "allowed", "", "")
+		p.Web.Blocked = []string{tc.block}
+		p.Lesson = &hub.LessonPolicy{Mode: "allowlist", Patterns: []string{tc.allow}}
+		got := listOf(Plan(p, ""), ChromePolicies+`\URLAllowlist`)
+		if kept := len(got) == 1; kept != tc.keep {
+			t.Errorf("%s: block %q allow %q: allowlist = %v, keep want %v", tc.name, tc.block, tc.allow, got, tc.keep)
+		}
+	}
+}
