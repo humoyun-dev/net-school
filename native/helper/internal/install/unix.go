@@ -257,6 +257,13 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// sameDir a va b bitta papkami (symlink'lar yechilgach). Biri yo'q bo'lsa false.
+func sameDir(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
+}
+
 // swapDir staged papkani dir o'rniga qo'yadi; eskisi muvaffaqiyatdan keyin o'chiriladi.
 func swapDir(staged, dir string) error {
 	old := dir + ".old"
@@ -320,16 +327,20 @@ func (u *Unix) Install(companionSrc string, out io.Writer) error {
 	if err := copyBinary(u.Self, u.abs(p.HelperExe)); err != nil {
 		return fmt.Errorf("helper nusxalanmadi: %w", err)
 	}
-	staged := u.abs(p.CompanionDir) + ".new"
-	if err := os.RemoveAll(staged); err != nil {
-		return err
-	}
-	if err := copyTree(companionSrc, staged); err != nil {
-		_ = os.RemoveAll(staged)
-		return fmt.Errorf("Companion nusxalanmadi: %w", err)
-	}
-	if err := swapDir(staged, u.abs(p.CompanionDir)); err != nil {
-		return fmt.Errorf("Companion almashtirilmadi: %w", err)
+	// Manba allaqachon o'rnatilgan Companion papkasi bo'lsa (paket menejeri uni joylagan: `install --companion-dir
+	// /opt/netschool/companion`) nusxalamaymiz: copyTree setuid'ni (chrome-sandbox) tashlaydi va paket fayllarini qayta yozadi.
+	if !sameDir(companionSrc, u.abs(p.CompanionDir)) {
+		staged := u.abs(p.CompanionDir) + ".new"
+		if err := os.RemoveAll(staged); err != nil {
+			return err
+		}
+		if err := copyTree(companionSrc, staged); err != nil {
+			_ = os.RemoveAll(staged)
+			return fmt.Errorf("Companion nusxalanmadi: %w", err)
+		}
+		if err := swapDir(staged, u.abs(p.CompanionDir)); err != nil {
+			return fmt.Errorf("Companion almashtirilmadi: %w", err)
+		}
 	}
 	if _, err := os.Stat(u.abs(p.DeviceJSON)); err != nil {
 		fmt.Fprintln(out, "ogohlantirish: qurilma hub'ga ulanmagan (device.json yo'q): keyin enroll'ni ishga tushiring")

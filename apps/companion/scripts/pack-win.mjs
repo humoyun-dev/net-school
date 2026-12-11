@@ -68,7 +68,7 @@ export function flipFuses(exe) {
   return out;
 }
 
-function filesUnder(root) {
+export function filesUnder(root) {
   const out = [];
   const walk = (d) => {
     for (const name of readdirSync(d)) {

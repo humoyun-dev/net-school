@@ -40,7 +40,7 @@ ADR 0007: markaziy dastur o'rnatish va OS cheklovlari har qo'llab-quvvatlanadiga
 
 - IT admin `.deb`/`.rpm`/`.pkg`ni panel orqali yuklaydi va tarqatadi; natija har qurilma bo'yicha halol (`done`, `failed` kodlari bilan); noto'g'ri OS yoki oila paketi o'rnatishga urinilmaydi.
 - Linux'da standart o'quvchi GUI (GNOME Software/PackageKit) va tizim darajasidagi Snap orqali o'rnata olmaydi; GNOME'da oboni o'zgartira olmaydi. Flatpak: `flatpak install --user` (`~/.local/share/flatpak`) polkit'dan o'tmasligi mumkin, shu sabab Flatpak bloki tasdiqlanmagan (ochiq band, AppImage yonida). Windows kodi va semantikasi o'zgarmagan.
-- Unix'da `update` (helper self-update) hamon yo'q: P2e.
+- Unix'da `update` (helper self-update) hamon yo'q: yangilash yangi paket bilan ([ADR 0029](0029-unix-packages.md), P2e'da paketlar bor, self-update yo'q).
 
 ## Qoldiq risklar va ochiq qolganlar
 

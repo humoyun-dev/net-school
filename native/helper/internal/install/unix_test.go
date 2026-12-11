@@ -263,6 +263,56 @@ func TestReinstallRestartsAnExistingLinuxService(t *testing.T) {
 	}
 }
 
+// Paket menejeri Companion'ni joylagan bo'lsa, qo'lda `install --companion-dir <o'sha papka>` uni qayta nusxalamaydi:
+// setuid chrome-sandbox va fayllar o'zgarmaydi. Boshqa manbadan o'rnatish esa nusxalaydi (yuqoridagi testlar).
+func TestInstallFromTheInstalledCompanionDirKeepsItInPlace(t *testing.T) {
+	u, _, root := newUnix(t, "linux")
+	dst := filepath.Join(root, u.Paths.CompanionDir)
+	exe := filepath.Join(root, u.Paths.CompanionExe)
+	sandbox := filepath.Join(dst, "chrome-sandbox")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("companion"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sandbox, []byte("sandbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sandbox, 0o755|os.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(exe)
+	// Symlink orqali ham o'sha papka deb tanilishi kerak.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dst, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{dst, link} {
+		if err := u.Install(src, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(sandbox)
+		if err != nil || fi.Mode()&os.ModeSetuid == 0 {
+			t.Fatalf("%s: chrome-sandbox setuid yo'qoldi: %v %v", src, fi, err)
+		}
+		after, _ := os.Stat(exe)
+		if !os.SameFile(before, after) {
+			t.Fatalf("%s: Companion fayllari qayta yozildi", src)
+		}
+		if _, err := os.Stat(dst + ".new"); err == nil {
+			t.Fatalf("%s: .new qoldi", src)
+		}
+	}
+	// Companion exe'si yo'q papkadan o'rnatish baribir rad etiladi.
+	if err := os.Remove(exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Install(dst, &bytes.Buffer{}); err == nil {
+		t.Fatal("exe yo'q papkadan o'rnatish rad etilishi kerak")
+	}
+}
+
 func TestStateFilesAre0600AndTheEnrollContractHolds(t *testing.T) {
 	u, _, root := newUnix(t, "linux")
 	p := u.Paths

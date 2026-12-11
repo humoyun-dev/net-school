@@ -1,6 +1,6 @@
 # Mac kompyuterni NetSchool'ga o'rnatish (IT admin uchun)
 
-Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [runbook](../poc/results/macos-helper-manual.md): hamma qator `pending`). Imzolangan va notarizatsiya qilingan paket (`.pkg`/`.app`) yo'q. **Unix uchun Companion paketi hali tayyor emas (P2e)**: tartib `install` → `enroll` (sudo bilan, repo'dan yig'ilgan `enroll.mjs`). Bu hujjat bugun mumkin bo'lgan qismni yozadi.
+Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helper.md), [ADR 0029](../adr/0029-unix-packages.md), [runbook](../poc/results/macos-helper-manual.md): hamma qator `pending`). `.pkg` bor (P2e), lekin **imzosiz**, `.app` esa faqat ad-hoc imzolangan; Developer ID imzosi va notarizatsiya yo'q (sertifikat egasida). Paket yig'ilgan va tarkibi tekshirilgan, lekin hech bir Mac'da o'rnatilmagan va ishga tushirilmagan. Tartib: `.pkg`ni o'rnatish → `sudo /Library/NetSchool/enroll`.
 
 ## 0. Kompyuterni tayyorlash
 
@@ -8,11 +8,37 @@ Holat: **kod bor, haqiqiy Mac'da sinalmagan** ([ADR 0027](../adr/0027-unix-helpe
 
 ## 1. Tayyorgarlik
 
-- Binary: `pnpm build:helper` → `native/helper/dist/netschool-helper-darwin-arm64` (Apple Silicon) yoki `-darwin-amd64` (Intel). Binary imzolanmagan: boshqa kompyuterdan ko'chirilganda Gatekeeper to'xtatsa `xattr -d com.apple.quarantine <fayl>`.
-- Companion daraxti: ichida `NetSchool Companion.app/Contents/MacOS/NetSchool Companion` bo'lgan papka. macOS uchun paketlash **hali yo'q** (P2e); `install` shu papkani `--companion-dir` bilan kutadi va `.app` bo'lmasa xato beradi.
+- Binary: `pnpm build:helper` → `native/helper/dist/netschool-helper-darwin-arm64` (Apple Silicon) yoki `-darwin-amd64` (Intel). `pack:mac` helper'ni o'zi qayta yig'adi (faqat shu arch uchun), Mach-O belgisini baribir tekshiradi. Qo'lda ko'chirilgan binary imzolanmagan: Gatekeeper to'xtatsa `xattr -d com.apple.quarantine <fayl>`.
+- Companion daraxti (qo'lda o'rnatish uchun): ichida `NetSchool Companion.app/Contents/MacOS/NetSchool Companion` bo'lgan papka; `install` shu papkani `--companion-dir` bilan kutadi va `.app` bo'lmasa xato beradi. `.pkg` buni o'zi beradi.
 - Screen Recording ruxsati: Companion miniaturasi uchun System Settings → Privacy & Security → Screen Recording'da NetSchool'ga ruxsat kerak (MDM PPPC profili bilan oldindan berish mumkin).
 
 ## 2. O'rnatish
+
+### 2.1. `.pkg`dan (tavsiya)
+
+Yig'ish (Mac'da, `pkgbuild` shu yerda ishlaydi; paket o'rnatilmaydi va ishga tushirilmaydi):
+
+```bash
+pnpm --filter @netschool/companion pack:mac --arch arm64     # yoki x64
+# → apps/companion/out/netschool-<ver>-<x64|arm64>.pkg
+```
+
+O'rnatish (kompyuterda, admin):
+
+```bash
+sudo installer -pkg netschool-<ver>-arm64.pkg -target /
+sudo NETSCHOOL_ENROLL_TOKEN=nse_... /Library/NetSchool/enroll --hub https://<hub> --ca <hub-ca.pem>
+```
+
+Yoki MDM orqali (MDM `.pkg`ni o'zi tarqatadi). **Finder'da ikki marta bosish ishlamaydi:** `.pkg` imzosiz, `.app` esa faqat ad-hoc imzolangan, Gatekeeper to'xtatadi; shu sabab `installer` yoki MDM. `installer` bilan o'rnatilgan fayllarga quarantine qo'yilmaydi; `.pkg` boshqa Mac'dan yuklab olingan bo'lsa Gatekeeper holati haqiqiy Mac'da tasdiqlanmagan (runbook 37).
+
+Paket `/Library/NetSchool/companion/NetSchool Companion.app`, `/Library/NetSchool/helper/netschool-helper` va `/Library/NetSchool/enroll`ni qo'yadi, so'ng `postinstall` helper'ning `install`ini ishga tushiradi (daemon va Companion avtostarti). Token `sudo`dan keyin, buyruq oldida beriladi (`sudo` muhitni tozalaydi: avval `export` qilingan o'zgaruvchi yetib bormaydi); muqobil: `--token nse_...`. `enroll` root bo'lmasa chiqish kodi 5 bilan to'xtaydi; Companion agenti keyingi grafik kirishda ishga tushadi.
+
+- Paket `-target /` dan boshqa tomga (boshqa disk) o'rnatilsa `postinstall` ogohlantirish chiqaradi va ishlayotgan tizimga tegmaydi: helper xizmati yoqilmaydi.
+- **Yangilash** (yangi `.pkg`ni ustidan o'rnatish): `helper.key` va `device.json` saqlanadi (`/Library/Application Support/NetSchool/helper`), qayta `enroll` kerak emas. Paket `BundleIsRelocatable=false` va versiya tekshiruvisiz yig'ilgan: Installer `.app`ni foydalanuvchi ko'chirgan joyda emas, doim `/Library/NetSchool/companion`da yangilaydi.
+- **O'chirish:** macOS'da paketni o'chirish buyrug'i yo'q, 5-bo'limdagi qadamlar.
+
+### 2.2. Qo'lda (paketsiz, repo'dan)
 
 Administrator sifatida (`sudo`), binary o'quvchi yoza olmaydigan papkada:
 
@@ -28,7 +54,7 @@ Enrollment (hub'ga ulash): `install`dan **keyin**, administrator sifatida (`sudo
 sudo NETSCHOOL_ENROLL_TOKEN=nse_... node <companion>/dist/enroll.mjs --hub https://<hub> --ca <hub-ca.pem>
 ```
 
-Bu qadam hozircha repo'dan yig'ilgan `apps/companion/dist/enroll.mjs` bilan bajariladi (`pnpm --filter @netschool/companion build`); Unix uchun tayyor Companion paketi P2e'da. Qayta ro'yxatdan o'tkazish: `--force`. Ishlayotgan daemon hub mijozini eslab qoladi: qayta enroll'dan keyin `sudo launchctl kickstart -k system/uz.netschool.helper`.
+`.pkg`dan o'rnatilganda shu buyruq `sudo /Library/NetSchool/enroll ...` (o'rash skripti, Electron'ni Node sifatida ishga tushiradi). Qo'lda o'rnatishda repo'dan yig'ilgan `apps/companion/dist/enroll.mjs` ishlatiladi (`pnpm --filter @netschool/companion build`). Qayta ro'yxatdan o'tkazish: `--force`. Ishlayotgan daemon hub mijozini eslab qoladi: qayta enroll'dan keyin `sudo launchctl kickstart -k system/uz.netschool.helper`.
 
 ## 3. Fayllar qayerda
 
@@ -61,6 +87,13 @@ MeshAgent `system/meshagent` label bilan yuklangan bo'lsa kuzatiladi: to'xtasa h
 sudo /Library/NetSchool/helper/netschool-helper uninstall
 ```
 
+`.pkg`ni o'chirish uchun alohida buyruq yo'q: shu `uninstall`, so'ng Installer'ning o'rnatish yozuvini olib tashlang:
+
+```bash
+sudo pkgutil --forget uz.netschool.pkg
+sudo rm -rf /Library/NetSchool   # `uninstall` helper va Companion papkalarini oladi, `enroll` va papkaning o'zi qoladi
+```
+
 Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari, shuningdek NetSchool yozgan brauzer siyosati (`/Library/Managed Preferences/com.google.Chrome.plist`, `com.microsoft.Edge.plist`; faqat NetSchool belgisi bor bo'lsa, MDM plist'i tegilmaydi) va native host manifestlari olib tashlanadi. Daemon yuklanib qolsa fayllar va holat saqlanadi va buyruq xato bilan tugaydi. Begona fayllar va Companion enrollment'i (`/Library/Application Support/NetSchool/companion`) o'chirilmaydi, xabar chiqadi. Keyin panelda kompyuterni **chiqarish**. O'quvchi fayllari o'chirilmaydi.
 
 ## 6. Dastur o'rnatish va OS cheklovlari ([ADR 0028](../adr/0028-unix-software-restrictions.md))
@@ -71,4 +104,4 @@ Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari, shuningdek 
 
 ## 7. Hozircha yo'q
 
-Qattiq blok, helper'ni yangilash (P2e), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).
+Qattiq blok, helper'ni paneldan yangilash (Unix self-update yo'q: yangilash uchun yangi `.pkg`ni o'rnating), paketda MeshAgent yo'q, imzo va notarizatsiya (Developer ID Application va Installer sertifikatlari kelgach: `productsign`, ichkaridan-tashqariga imzolash), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).
