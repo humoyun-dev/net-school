@@ -575,7 +575,8 @@ export const remoteSessions = pgTable(
     organizationId: uuid('organization_id').notNull(),
     siteId: uuid('site_id').notNull(),
     roomId: uuid('room_id').notNull(),
-    lessonId: uuid('lesson_id').notNull(),
+    // null — darssiz admin sessiyasi (qurilma bo'yicha); dars tugashi uni yopmaydi.
+    lessonId: uuid('lesson_id'),
     deviceId: uuid('device_id').notNull(),
     actorUserId: uuid('actor_user_id').notNull(),
     mode: text('mode').notNull(),
