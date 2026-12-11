@@ -99,32 +99,42 @@ func chromeFilter(pattern string) string {
 	return "." + pattern
 }
 
-// covers lesson allow `a` baseline blok `b` ustidan yutmasligi uchun tashlanishi kerakmi. Chrome'da avval eng uzun host
-// yutadi, keyin eng uzun yo'l, to'liq tenglikda allowlist (boshdagi nuqta faqat subdomenni o'chiradi, daraja bermaydi).
-// Shuning uchun a tashlanadi, agar: b `*.` va a hosti b hostining qat'iy subdomeni (yo'llardan qat'i nazar), yoki hostlar
-// teng (wildcard belgisidan qat'i nazar) va b yo'lsiz yoki a yo'li b yo'liga teng/uning ostida. a keyin ham qoladi,
-// agar b yo'l bloki bo'lib a butun host yoki boshqa yo'l bo'lsa (b yo'l bo'yicha aniqroq), yoki a hosti b hostining
-// ota-hosti bo'lsa (b hosti uzunroq).
-func covers(b, a string) bool {
-	split := func(p string) (wild bool, host, path string) {
-		p, wild = strings.CutPrefix(p, "*.")
+// allowBeatsBlock — lesson allow `a` baseline blok `b` ustidan Chrome'da yutadimi (u holda `a` tashlanadi: baseline
+// blok doim ustun turishi shart). Chromium FilterTakesPrecedence: avval aniq host filtri (`.host`, bizda `host`)
+// subdomen filtridan (`host`, bizda `*.host`) ustun; keyin uzunroq host; keyin uzunroq yo'l; to'liq tenglikda allowlist.
+// Faqat filtrlar kesishganda (ikkala host to'plami va yo'l to'plami umumiy URL beradi) ustuvorlik ahamiyatli: yo'l
+// Chrome'dagidek oddiy satr prefiksi (`ad` — `admin`ning prefiksi), bo'sh yo'l — hamma yo'llar.
+func allowBeatsBlock(b, a string) bool {
+	split := func(p string) (sub bool, host, path string) {
+		p, sub = strings.CutPrefix(p, "*.")
 		host, path, _ = strings.Cut(p, "/")
-		return wild, host, path
+		return sub, host, path
 	}
-	bw, bh, bp := split(b)
-	_, ah, ap := split(a)
-	if bw && strings.HasSuffix(ah, "."+bh) {
-		return true
+	bSub, bh, bp := split(b)
+	aSub, ah, ap := split(a)
+	under := func(x, y string) bool { return strings.HasSuffix(x, "."+y) }
+	var hostOverlap bool
+	switch {
+	case !bSub && !aSub:
+		hostOverlap = bh == ah
+	case !bSub: // B aniq, A subdomen
+		hostOverlap = bh == ah || under(bh, ah)
+	case !aSub: // B subdomen, A aniq
+		hostOverlap = bh == ah || under(ah, bh)
+	default:
+		hostOverlap = bh == ah || under(bh, ah) || under(ah, bh)
 	}
-	if ah != bh {
+	if !hostOverlap || !(strings.HasPrefix(ap, bp) || strings.HasPrefix(bp, ap)) {
 		return false
 	}
-	return bp == "" || ap == bp || (ap != "" && strings.HasPrefix(ap, strings.TrimSuffix(bp, "/")+"/"))
+	blockWins := !bSub && aSub ||
+		bSub == aSub && (len(bh) > len(ah) || len(bh) == len(ah) && len(bp) > len(ap))
+	return !blockWins
 }
 
 // webLists Chrome ro'yxatlarini quradi (dizayn §3): bloklar = bazaviy (+ blocklist dars), allowlist darsida `*` +
-// bazaviy bloklar va allowOnly. Bazaviy blokka teng yoki u qamragan allow yozuvi tashlanadi: Chrome'da teng
-// o'ziga xoslikda allowlist yutadi, bazaviy bloklangan sayt esa bloklangan qolishi shart.
+// bazaviy bloklar va allowOnly. Chrome'da bazaviy blokdan ustun keladigan allow yozuvi tashlanadi (allowBeatsBlock):
+// bazaviy bloklangan sayt bloklangan qolishi shart.
 func webLists(p hub.BaselinePolicy) (block, allow []Value) {
 	seen := map[string]bool{}
 	add := func(list *[]Value, name, filter, rule string) {
@@ -152,7 +162,7 @@ func webLists(p hub.BaselinePolicy) (block, allow []Value) {
 	next:
 		for _, a := range p.Lesson.Patterns {
 			for _, b := range p.Web.Blocked {
-				if covers(b, a) {
+				if allowBeatsBlock(b, a) {
 					continue next
 				}
 			}

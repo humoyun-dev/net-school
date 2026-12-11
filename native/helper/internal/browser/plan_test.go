@@ -190,35 +190,49 @@ func TestPlanAllowOnlyBlocksEverythingElse(t *testing.T) {
 	}
 }
 
-// Chrome'da avval eng uzun host, keyin eng uzun yo'l yutadi, to'liq teng bo'lsa allowlist: baseline blok doim ustun
-// turishi uchun shu qoidalardan kelib chiqqan allow yozuvlari tashlanadi.
+// Chromium FilterTakesPrecedence: avval aniq xost filtri (`.host`, subdomen'siz) subdomen filtridan ustun; keyin uzunroq
+// host; keyin uzunroq yo'l (oddiy satr prefiksi); to'liq tenglikda allowlist. Bizda aniq host = Chrome `.host`,
+// `*.host` = Chrome `host`. Jadval: block B, allow A; keep=true — A allowlist'da qoladi (B yutadi yoki kesishmaydi).
 func TestLessonAllowNeverBeatsBaselineBlock(t *testing.T) {
 	for _, tc := range []struct {
-		name, block, allow string
-		keep               bool
+		block, allow string
+		keep         bool
+		why          string
 	}{
-		{"strict subdomain beats wildcard path block", "*.h.com/admin", "x.h.com", false},
-		{"wildcard subdomain beats wildcard path block", "*.h.com/admin", "*.x.h.com", false},
-		{"subdomain with other path under wildcard block", "*.h.com/admin", "x.h.com/other", false},
-		{"exact block vs wildcard allow tie", "h.com", "*.h.com", false},
-		{"wildcard block vs exact allow tie", "*.h.com", "h.com", false},
-		{"equal", "h.com", "h.com", false},
-		{"subdomain of wildcard block", "*.h.com", "x.h.com/a", false},
-		{"allow under block path", "h.com/admin", "h.com/admin/x", false},
-		{"allow equals block path", "*.h.com/admin", "h.com/admin", false},
-		{"exact host block beats nothing: allow subdomain of exact block kept", "h.com", "x.h.com", true},
-		{"path block, host allow", "h.com/admin", "h.com", true},
-		{"path block, other path allow", "h.com/admin", "h.com/docs", true},
-		{"path block, allow with longer shared prefix name", "h.com/admin", "h.com/administrator", true},
-		{"allow parent of blocked host", "mail.google.com", "*.google.com", true},
-		{"unrelated host", "bad.com", "good.com", true},
+		// B subdomen, A aniq: aniq filtr birinchi yutadi -> allow yutadi -> tashlanadi.
+		{"*.h.com/admin", "h.com", false, "A exact beats B subdomain; paths overlap (A empty = all)"},
+		{"*.h.com/admin", "h.com/ad", false, "A exact beats B subdomain; 'ad' is a prefix of 'admin'"},
+		{"*.h.com/admin", "x.h.com", false, "A exact beats B subdomain; x.h.com is under h.com"},
+		{"*.h.com/admin", "h.com/admin", false, "A exact beats B subdomain; equal paths"},
+		{"*.h.com", "h.com", false, "A exact beats B subdomain"},
+		{"*.h.com", "x.h.com/a", false, "A exact beats B subdomain; x.h.com under h.com, B path empty"},
+		{"*.google.com", "mail.google.com", false, "A exact beats B subdomain (host length does not matter)"},
+		{"*.h.com/admin", "x.h.com/other", true, "paths do not overlap: block never matches /other"},
+		// sub/sub: uzunroq host yutadi; teng bo'lsa uzunroq yo'l; to'liq tenglikda allow.
+		{"*.h.com/admin", "*.x.h.com", false, "same class, A host longer -> allow wins"},
+		{"*.mail.google.com", "*.google.com", true, "same class, B host longer -> block wins"},
+		{"*.h.com", "*.h.com", false, "full tie -> allowlist wins"},
+		{"*.h.com/admin", "*.h.com/admin/x", false, "same class, equal host, A path longer -> allow wins"},
+		{"*.h.com/admin", "*.h.com", true, "same class, equal host, B path longer -> block wins"},
+		// B aniq, A subdomen: aniq B birinchi yutadi.
+		{"h.com", "*.h.com", true, "B exact beats A subdomain"},
+		{"mail.google.com", "*.google.com", true, "B exact beats A subdomain; mail.google.com under google.com"},
+		{"h.com", "*.h.com/x", true, "B exact beats A subdomain even though A has a path"},
+		// exact/exact.
+		{"h.com", "h.com", false, "full tie -> allowlist wins"},
+		{"h.com/admin", "h.com/admin/x", false, "same class, equal host, A path longer -> allow wins"},
+		{"h.com/admin", "h.com/administrator", false, "plain string prefix: A path longer -> allow wins (Chrome style)"},
+		{"h.com/admin", "h.com", true, "A empty path is shorter: block wins for /admin"},
+		{"h.com/admin", "h.com/docs", true, "paths do not overlap"},
+		{"h.com", "x.h.com", true, "exact hosts differ: no overlap"},
+		{"bad.com", "good.com", true, "unrelated hosts"},
 	} {
 		p := policy(false, "allowed", "allowed", "", "")
 		p.Web.Blocked = []string{tc.block}
 		p.Lesson = &hub.LessonPolicy{Mode: "allowlist", Patterns: []string{tc.allow}}
 		got := listOf(Plan(p, ""), ChromePolicies+`\URLAllowlist`)
 		if kept := len(got) == 1; kept != tc.keep {
-			t.Errorf("%s: block %q allow %q: allowlist = %v, keep want %v", tc.name, tc.block, tc.allow, got, tc.keep)
+			t.Errorf("block %q allow %q: allowlist = %v, keep want %v (%s)", tc.block, tc.allow, got, tc.keep, tc.why)
 		}
 	}
 }
