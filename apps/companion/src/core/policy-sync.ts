@@ -1,4 +1,10 @@
-import { type DevicePolicy, devicePolicySchema, type PolicyHint, type PolicyReceipt } from '@netschool/contracts';
+import {
+  type DevicePolicy,
+  devicePolicySchema,
+  type PolicyHint,
+  type PolicyReceipt,
+  type WallpaperImage,
+} from '@netschool/contracts';
 import type { LessonDocument, UrlPattern } from '@netschool/domain';
 import type { StateCache } from './cache.ts';
 import type { MonotonicClock } from './clock.ts';
@@ -114,6 +120,11 @@ export class PolicySync {
   // Bazaviy siyosatda oboi qulfi yoqilganmi (oxirgi olingan yoki keshdagi).
   lockWallpaper(): boolean {
     return this.#baseline?.document.os.lockWallpaper ?? false;
+  }
+
+  // Bazaviy siyosatdagi maktab oboi rasmi (yo'q bo'lsa null).
+  wallpaperImage(): WallpaperImage | null {
+    return this.#baseline?.document.os.wallpaperImage ?? null;
   }
 
   webFilterState(): 'available' | 'requires_setup' {

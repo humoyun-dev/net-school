@@ -33,6 +33,7 @@ export function windowsWallpaper(dir: string): { port: WallpaperPort; store: Wal
     out: Buffer,
   ) => number;
   const state = join(dir, 'wallpaper-lock.json');
+  const appliedState = join(dir, 'wallpaper-image.json');
 
   const port: WallpaperPort = {
     get() {
@@ -73,6 +74,18 @@ export function windowsWallpaper(dir: string): { port: WallpaperPort; store: Wal
       }
       mkdirSync(dir, { recursive: true });
       writeFileSync(state, JSON.stringify({ path }));
+    },
+    loadApplied() {
+      try {
+        const v = JSON.parse(readFileSync(appliedState, 'utf8')) as { sha256?: unknown };
+        return typeof v.sha256 === 'string' ? v.sha256 : null;
+      } catch {
+        return null;
+      }
+    },
+    saveApplied(sha256) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(appliedState, JSON.stringify({ sha256 }));
     },
   };
   return { port, store };
