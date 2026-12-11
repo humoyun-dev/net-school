@@ -54,6 +54,9 @@ export function useErrorText(): (err: unknown) => string {
   const t = useT();
   return (err) => {
     if (err instanceof ApiFailure) {
+      const specific = `error.${err.code}.${err.reason}` as StringKey;
+      // Sababli xato foydalanuvchining o'zi tuzatadigan holat: murojaat kodi shart emas.
+      if (err.reason && specific in strings.uz) return t(specific);
       const key = `error.${err.code}` as StringKey;
       const text = key in strings.uz ? t(key) : t('error.internal');
       return err.correlationId ? `${text}. ${t('error.correlation', { id: err.correlationId })}` : text;

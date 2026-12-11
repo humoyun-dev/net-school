@@ -28,6 +28,7 @@ const room = { roomId: 'room-assigned' };
 const ownSite: [Action, Target, Who[]][] = [
   ['organization.read', { organizationId: ORG }, ['orgAdmin', 'siteAdmin', 'itSupport', 'teacher', 'student']],
   ['site.create', { organizationId: ORG, siteId: null }, ['orgAdmin']],
+  ['site.update', site(SITE), ['orgAdmin']],
   ['site.read', site(SITE), ['orgAdmin', 'siteAdmin', 'itSupport', 'teacher']],
   ['room.create', site(SITE), ['orgAdmin', 'siteAdmin']],
   ['room.update', site(SITE, room), ['orgAdmin', 'siteAdmin']],

@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { authSessions, users } from '../db/schema.ts';
 import { AuditWriter } from '../modules/audit/audit.writer.ts';
-import { hashPassword } from '../modules/identity/password.ts';
-import { oneTimePassword } from './bootstrap.ts';
+import { hashPassword, oneTimePassword } from '../modules/identity/password.ts';
 import type { CliEnv, ExitCode } from './types.ts';
 
 // Oflayn tiklash: yangi bir martalik parol, qulf yechiladi, o'chirilgan hisob qayta yoqiladi, barcha sessiyalar bekor.

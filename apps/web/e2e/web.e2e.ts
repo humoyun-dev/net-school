@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { ThumbnailStore } from '../../api/src/modules/thumbnails/thumbnail-store.ts';
+import { makeDeviceKey } from '../../api/test/support/device.ts';
 import { PASSWORD } from '../../api/test/support/seed.ts';
 import { startWorld, type World } from './harness.ts';
 
@@ -120,5 +121,100 @@ describe('web panel in a headless browser', () => {
     await signIn('teacher1', '/power');
     await expect.poll(() => page.getByText("Bu sahifaga ruxsatingiz yo'q").count()).toBe(1);
     await expect.poll(() => page.getByRole('link', { name: 'Quvvat' }).count()).toBe(0);
+  });
+
+  // P1f2 dizayni §8: yangi binoni API'ga tegmasdan, faqat brauzerdan ishga tushirish.
+  test('an org admin sets up a new site from the browser', async () => {
+    const dialog = () => page.getByRole('dialog');
+    const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+    const goTo = (name: string) => page.getByRole('link', { name, exact: true }).click();
+    const submit = async (name: string) => {
+      await dialog().getByRole('button', { name, exact: true }).click();
+      await expect.poll(() => dialog().count()).toBe(0);
+    };
+
+    await signIn('admin1', '/admin/sites');
+    await click("Bino qo'shish");
+    await dialog().getByLabel('Nomi').fill('Yangi bino');
+    await submit('Saqlash');
+    await click('Yangi bino');
+    await click("Domenni o'zgartirish");
+    await dialog().getByLabel('MeshCentral domeni').fill('lab');
+    await submit('Saqlash');
+    await click("Xona qo'shish");
+    await dialog().getByLabel('Nomi').fill('201');
+    await submit('Saqlash');
+
+    await goTo('Foydalanuvchilar');
+    await click("Foydalanuvchi qo'shish");
+    await dialog().getByLabel('Ism').fill('Yangi Ustoz');
+    await dialog().getByLabel('Login').fill('ustoz2');
+    await dialog().getByLabel('Bino').selectOption({ label: 'Yangi bino' });
+    await dialog().getByRole('button', { name: "Qo'shish", exact: true }).click();
+    await expect.poll(() => dialog().locator('code').count()).toBe(1);
+    const password = (await dialog().locator('code').textContent()) ?? '';
+    await submit('Yopish');
+
+    await goTo('Binolar va xonalar');
+    await click('Yangi bino');
+    await click("201 o'qituvchilari");
+    await dialog().getByLabel('Yangi Ustoz').check();
+    await expect
+      .poll(() => page.locator('.group-row', { hasText: '201' }).first().textContent())
+      .toContain('Yangi Ustoz');
+    await submit('Yopish');
+
+    await goTo('Kompyuterlar');
+    await page.getByLabel('Bino').selectOption({ label: 'Yangi bino' });
+    await goTo("Ro'yxatdan o'tkazish tokenlari");
+    await click('Token chiqarish');
+    await dialog().getByLabel('Xona').selectOption({ label: '201' });
+    await dialog().getByLabel('Soni').fill('3');
+    await dialog().getByRole('button', { name: "Qo'shish", exact: true }).click();
+    await expect.poll(() => dialog().locator('li code').count()).toBe(3);
+    const tokens = await dialog().locator('li code').allTextContents();
+    await submit('Yopish');
+    for (const [i, token] of tokens.slice(0, 2).entries()) {
+      const key = makeDeviceKey();
+      const res = await world.app.request('POST', '/api/v1/enrollments/claim', {
+        origin: null,
+        body: {
+          token,
+          publicKey: key.publicKey,
+          proof: key.sign(`NSCLAIM1\n${token}\n${key.publicKey}`),
+          hostname: `pc-new-${i + 1}`,
+          capabilities: {
+            protocolVersion: 1,
+            os: 'windows',
+            architecture: 'x64',
+            desktopSession: 'windows',
+            capabilities: {},
+          },
+        },
+      });
+      expect(res.status).toBe(201);
+    }
+
+    world.mesh.nodes.set('node-new', { domain: 'lab', name: 'pc-new-1', online: true });
+    // Orqaga havolasi tanlangan binoni saqlaydi.
+    await goTo('← Kompyuterlar');
+    await expect.poll(() => page.getByText('pc-new-2', { exact: true }).count()).toBe(1);
+    await click("pc-new-1ni bog'lash");
+    await expect.poll(() => dialog().getByRole('option').count()).toBe(1);
+    await submit('Tasdiqlash');
+    await expect.poll(() => page.getByRole('button', { name: 'pc-new-1ni ajratish' }).count()).toBe(1);
+
+    await goTo('Audit');
+    await expect.poll(() => page.getByRole('button', { name: /Tokenlar chiqarildi/ }).count()).toBe(1);
+    await expect.poll(() => page.getByRole('button', { name: /Kompyuter ro'yxatdan o'tdi/ }).count()).toBe(2);
+
+    await context.close();
+    context = await world.browser.newContext({ locale: 'uz-UZ' });
+    page = await context.newPage();
+    await page.goto(`${world.app.origin}/login`);
+    await page.getByLabel('Login').fill('ustoz2');
+    await page.getByLabel('Parol').fill(password);
+    await page.getByRole('button', { name: 'Kirish' }).click();
+    await page.waitForURL('**/password');
   });
 });

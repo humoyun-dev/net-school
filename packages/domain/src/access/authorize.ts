@@ -3,6 +3,7 @@ import type { Actor, RoleAssignment } from './roles.ts';
 export type Action =
   | 'organization.read'
   | 'site.create'
+  | 'site.update'
   | 'site.read'
   | 'room.create'
   | 'room.update'

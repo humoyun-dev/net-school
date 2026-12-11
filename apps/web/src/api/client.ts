@@ -5,13 +5,22 @@ export class ApiFailure extends Error {
   readonly status: number;
   readonly code: string;
   readonly correlationId: string | null;
+  // `conflict` sababi (CONFLICT_REASONS), bo'lsa.
+  readonly reason: string | null;
 
-  constructor(status: number, code: string, message: string, correlationId: string | null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    correlationId: string | null,
+    reason: string | null = null,
+  ) {
     super(message);
     this.name = 'ApiFailure';
     this.status = status;
     this.code = code;
     this.correlationId = correlationId;
+    this.reason = reason;
   }
 }
 
@@ -63,8 +72,12 @@ export function createApi(fetchImpl: typeof fetch, onUnauthenticated: () => void
       let code = 'internal';
       let message = res.statusText;
       let correlationId: string | null = res.headers.get('x-correlation-id');
+      let reason: string | null = null;
       try {
-        const env = (await res.json()) as { error?: { code?: unknown; message?: unknown; correlationId?: unknown } };
+        const env = (await res.json()) as {
+          error?: { code?: unknown; message?: unknown; correlationId?: unknown; reason?: unknown };
+        };
+        if (typeof env.error?.reason === 'string') reason = env.error.reason;
         if (typeof env.error?.code === 'string') code = env.error.code;
         if (typeof env.error?.message === 'string') message = env.error.message;
         if (typeof env.error?.correlationId === 'string') correlationId = env.error.correlationId;
@@ -74,7 +87,7 @@ export function createApi(fetchImpl: typeof fetch, onUnauthenticated: () => void
       // noAuthRedirect: 401 sahifaning o'z xatosi (masalan noto'g'ri joriy parol), sessiya tugagani emas.
       if (res.status === 401 && !opts.noAuthRedirect) onUnauthenticated();
       if (code === 'password_change_required') onPasswordChange();
-      throw new ApiFailure(res.status, code, message, correlationId);
+      throw new ApiFailure(res.status, code, message, correlationId, reason);
     }
     if (res.status === 204 || schema === null) return null as T;
     const parsed = schema.safeParse(await res.json());

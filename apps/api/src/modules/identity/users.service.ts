@@ -10,7 +10,7 @@ import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { roleAssignments, sites, users } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
-import { hashPassword } from './password.ts';
+import { hashPassword, oneTimePassword } from './password.ts';
 import { SessionService } from './sessions.ts';
 
 type UserRow = typeof users.$inferSelect;
@@ -26,6 +26,9 @@ function present(user: UserRow, roles: RoleRow[]) {
     roles: roles.map((r) => ({ id: r.id, role: r.role as Role, siteId: r.siteId })),
   };
 }
+
+const sitesOf = (roles: { siteId: string | null }[]): (string | null)[] =>
+  roles.length ? [...new Set(roles.map((r) => r.siteId))] : [null];
 
 @Injectable()
 export class UsersService {
@@ -104,11 +107,11 @@ export class UsersService {
             })),
           )
           .returning();
-        await this.#ok(tx, ctx, 'user.create', user.id, { roles: input.roles });
+        await this.#ok(tx, ctx, 'user.create', user.id, sitesOf(input.roles), { roles: input.roles });
         return present(user, roles);
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Username or role already exists');
+      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Username or role already exists', 'username_taken');
       throw err;
     }
   }
@@ -123,11 +126,11 @@ export class UsersService {
           .values({ organizationId: user.organizationId, userId: user.id, ...role })
           .returning();
         if (!row) throw new Error('role insert failed');
-        await this.#ok(tx, ctx, 'role.assign', user.id, { role: role.role, siteId: role.siteId });
+        await this.#ok(tx, ctx, 'role.assign', user.id, [role.siteId], { role: role.role, siteId: role.siteId });
         return { id: row.id, role: row.role as Role, siteId: row.siteId };
       });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Role already assigned');
+      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Role already assigned', 'role_exists');
       throw err;
     }
   }
@@ -160,19 +163,64 @@ export class UsersService {
         user.disabledAt === null &&
         (await this.#orgAdminCount(tx, row.organizationId)) <= 1
       ) {
-        throw new ApiError('conflict', 'Cannot remove the last organization admin');
+        throw new ApiError('conflict', 'Cannot remove the last organization admin', 'last_org_admin');
       }
       await tx.delete(roleAssignments).where(eq(roleAssignments.id, row.id));
       await this.sessions.revokeAllForUser(tx, user.id);
-      await this.#ok(tx, ctx, 'role.remove', user.id, { role: row.role, siteId: row.siteId });
+      await this.#ok(tx, ctx, 'role.remove', user.id, [row.siteId], { role: row.role, siteId: row.siteId });
     });
+  }
+
+  // Parol tiklash o'chirilgan hisobni yoqmaydi (CLI'dan farqli: CLI — oflayn favqulodda yo'l).
+  async resetPassword(ctx: RequestContext, userId: string) {
+    const actor = this.access.actor(ctx);
+    const { user, roles } = await this.#wholeUser(ctx, userId);
+    if (user.id === actor.userId) throw new ApiError('conflict', 'Change your own password instead', 'self_action');
+    const password = oneTimePassword();
+    const passwordHash = await hashPassword(password);
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({ passwordHash, mustChangePassword: true, failedLoginCount: 0, lockedUntil: null })
+        .where(eq(users.id, user.id));
+      await this.sessions.revokeAllForUser(tx, user.id);
+      await this.#ok(tx, ctx, 'auth.password_reset', user.id, sitesOf(roles), { via: 'panel' });
+    });
+    return { password };
   }
 
   async setDisabled(ctx: RequestContext, userId: string, disabled: boolean) {
     const actor = this.access.actor(ctx);
+    const { user, roles } = await this.#wholeUser(ctx, userId);
+    if (disabled && user.id === actor.userId) throw new ApiError('conflict', 'Cannot disable yourself', 'self_action');
+    const isOrgAdmin = roles.some((r) => r.role === 'school_admin' && r.siteId === null);
+    return this.db.transaction(async (tx) => {
+      // Faol org adminlar qulflanib sanaladi: ikki admin bir-birini bir vaqtda o'chira olmaydi.
+      if (
+        disabled &&
+        isOrgAdmin &&
+        user.disabledAt === null &&
+        (await this.#orgAdminCount(tx, user.organizationId)) <= 1
+      ) {
+        throw new ApiError('conflict', 'Cannot disable the last organization admin', 'last_org_admin');
+      }
+      const [row] = await tx
+        .update(users)
+        .set({ disabledAt: disabled ? new Date(this.now()) : null })
+        .where(eq(users.id, user.id))
+        .returning();
+      if (!row) throw new Error('user update failed');
+      if (disabled) await this.sessions.revokeAllForUser(tx, user.id);
+      await this.#ok(tx, ctx, disabled ? 'user.disable' : 'user.enable', user.id, sitesOf(roles));
+      return present(row, roles);
+    });
+  }
+
+  // Faqat foydalanuvchining hamma rolini olib tashlay oladigan actor uni boshqara oladi (o'chirish, parol).
+  async #wholeUser(ctx: RequestContext, userId: string) {
+    const actor = this.access.actor(ctx);
     const user = await this.#user(ctx, userId, 'role.remove');
     const roles = await this.db.select().from(roleAssignments).where(eq(roleAssignments.userId, user.id));
-    // Faqat foydalanuvchining hamma rolini olib tashlay oladigan actor uni o'chira oladi.
     const targets = roles.length
       ? roles.map((r) => ({
           organizationId: r.organizationId,
@@ -185,28 +233,7 @@ export class UsersService {
       if (!authorize(actor, action, target).allowed)
         return this.access.deny(ctx, 'role.remove', { targetType: 'user', targetId: user.id });
     }
-    if (disabled && user.id === actor.userId) throw new ApiError('conflict', 'Cannot disable yourself');
-    const isOrgAdmin = roles.some((r) => r.role === 'school_admin' && r.siteId === null);
-    return this.db.transaction(async (tx) => {
-      // Faol org adminlar qulflanib sanaladi: ikki admin bir-birini bir vaqtda o'chira olmaydi.
-      if (
-        disabled &&
-        isOrgAdmin &&
-        user.disabledAt === null &&
-        (await this.#orgAdminCount(tx, user.organizationId)) <= 1
-      ) {
-        throw new ApiError('conflict', 'Cannot disable the last organization admin');
-      }
-      const [row] = await tx
-        .update(users)
-        .set({ disabledAt: disabled ? new Date(this.now()) : null })
-        .where(eq(users.id, user.id))
-        .returning();
-      if (!row) throw new Error('user update failed');
-      if (disabled) await this.sessions.revokeAllForUser(tx, user.id);
-      await this.#ok(tx, ctx, disabled ? 'user.disable' : 'user.enable', user.id);
-      return present(row, roles);
-    });
+    return { user, roles };
   }
 
   async #requireRoles(ctx: RequestContext, roles: { role: Role; siteId: string | null }[], targetId: string) {
@@ -258,20 +285,31 @@ export class UsersService {
     return rows.length;
   }
 
-  #ok(tx: Db, ctx: RequestContext, action: string, userId: string, details?: Record<string, unknown>) {
+  // Har tegishli bino uchun bittadan yozuv: bino admini o'z jurnalida ko'radi (bitta correlationId).
+  async #ok(
+    tx: Db,
+    ctx: RequestContext,
+    action: string,
+    userId: string,
+    siteIds: (string | null)[],
+    details?: Record<string, unknown>,
+  ) {
     const actor = this.access.actor(ctx);
-    return this.audit.write(
-      tx,
-      {
-        organizationId: actor.organizationId,
-        actorUserId: actor.userId,
-        action,
-        targetType: 'user',
-        targetId: userId,
-        result: 'succeeded',
-        details,
-      },
-      ctx.correlationId,
-    );
+    for (const siteId of siteIds) {
+      await this.audit.write(
+        tx,
+        {
+          organizationId: actor.organizationId,
+          siteId,
+          actorUserId: actor.userId,
+          action,
+          targetType: 'user',
+          targetId: userId,
+          result: 'succeeded',
+          details,
+        },
+        ctx.correlationId,
+      );
+    }
   }
 }

@@ -19,7 +19,28 @@ export const API_ERROR_CODES = [
 export const apiErrorCodeSchema = z.enum(API_ERROR_CODES);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 
+// `conflict` sabablari: panel tarjima qiladi; kod o'zgarmaydi, eski klientlar buzilmaydi.
+export const CONFLICT_REASONS = [
+  'last_org_admin',
+  'self_action',
+  'name_taken',
+  'username_taken',
+  'role_exists',
+  'site_has_bound_devices',
+  'mesh_domain_taken',
+  'not_a_teacher',
+  'enrollment_not_pending',
+  'device_bound_elsewhere',
+  'mesh_node_not_found',
+] as const;
+export type ConflictReason = (typeof CONFLICT_REASONS)[number];
+
 export const errorEnvelopeSchema = z.object({
-  error: z.object({ code: z.string(), message: z.string(), correlationId: z.string().nullable().optional() }),
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    reason: z.string().optional(),
+    correlationId: z.string().nullable().optional(),
+  }),
 });
 export type ErrorEnvelope = z.infer<typeof errorEnvelopeSchema>;

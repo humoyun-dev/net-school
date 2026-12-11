@@ -12,7 +12,7 @@ import { AuditWriter } from '../audit/audit.writer.ts';
 type SiteRow = typeof sites.$inferSelect;
 type RoomRow = typeof rooms.$inferSelect;
 
-const site = (s: SiteRow) => ({ id: s.id, name: s.name });
+const site = (s: SiteRow) => ({ id: s.id, name: s.name, meshDomainId: s.meshDomainId });
 const room = (r: RoomRow) => ({ id: r.id, siteId: r.siteId, name: r.name });
 
 @Injectable()
@@ -50,6 +50,40 @@ export class OrganizationService {
         return site(row);
       }),
     );
+  }
+
+  async renameSite(ctx: RequestContext, siteId: string, name: string) {
+    const found = await this.#site(ctx, siteId, 'site.update');
+    await this.access.require(
+      ctx,
+      'site.update',
+      { organizationId: found.organizationId, siteId: found.id },
+      { targetType: 'site', targetId: found.id },
+    );
+    return this.#unique(() =>
+      this.db.transaction(async (tx) => {
+        const [row] = await tx.update(sites).set({ name }).where(eq(sites.id, found.id)).returning();
+        if (!row) throw new Error('site update failed');
+        await this.#ok(tx, ctx, 'site.update', row.organizationId, row.id, 'site', row.id);
+        return site(row);
+      }),
+    );
+  }
+
+  async listTeachers(ctx: RequestContext, roomId: string) {
+    const found = await this.#room(ctx, roomId, 'room.assign_teacher');
+    await this.access.require(
+      ctx,
+      'room.assign_teacher',
+      { organizationId: found.organizationId, siteId: found.siteId, roomId: found.id },
+      { targetType: 'room', targetId: found.id },
+    );
+    return this.db
+      .select({ userId: users.id, username: users.username, displayName: users.displayName })
+      .from(roomMemberships)
+      .innerJoin(users, eq(users.id, roomMemberships.userId))
+      .where(eq(roomMemberships.roomId, found.id))
+      .orderBy(asc(users.displayName));
   }
 
   async listRooms(ctx: RequestContext, siteId: string) {
@@ -114,7 +148,7 @@ export class OrganizationService {
       { organizationId: found.organizationId, siteId: found.siteId, roomId: found.id },
       { targetType: 'room', targetId: found.id },
     );
-    if (!isUuid(userId)) throw new ApiError('conflict', 'User is not a teacher in this site');
+    if (!isUuid(userId)) throw new ApiError('conflict', 'User is not a teacher in this site', 'not_a_teacher');
     await this.db.transaction(async (tx) => {
       if (assigned) {
         const [teacher] = await tx
@@ -129,7 +163,7 @@ export class OrganizationService {
               eq(roleAssignments.siteId, found.siteId),
             ),
           );
-        if (!teacher) throw new ApiError('conflict', 'User is not a teacher in this site');
+        if (!teacher) throw new ApiError('conflict', 'User is not a teacher in this site', 'not_a_teacher');
         await tx
           .insert(roomMemberships)
           .values({ organizationId: found.organizationId, roomId: found.id, userId })
@@ -152,7 +186,11 @@ export class OrganizationService {
     });
   }
 
-  async #site(ctx: RequestContext, siteId: string, action: 'room.read' | 'room.create'): Promise<SiteRow> {
+  async #site(
+    ctx: RequestContext,
+    siteId: string,
+    action: 'room.read' | 'room.create' | 'site.update',
+  ): Promise<SiteRow> {
     const actor = this.access.actor(ctx);
     const [row] = isUuid(siteId)
       ? await this.db
@@ -178,7 +216,7 @@ export class OrganizationService {
     try {
       return await fn();
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Name already exists');
+      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Name already exists', 'name_taken');
       throw err;
     }
   }

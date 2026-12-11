@@ -7,7 +7,7 @@ import { ApiError } from '../../common/errors.ts';
 import { requestContext } from '../../common/request-context.ts';
 import { parseBody } from '../../common/validation.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { auditEvents } from '../../db/schema.ts';
+import { auditEvents, users } from '../../db/schema.ts';
 
 // Cursor: oxirgi yozuvning (at, id) juftligi, base64url JSON. `at` PostgreSQL matn ko'rinishida —
 // mikrosekund aniqligi saqlanadi (JS Date millisekundgacha qisqartirib, qatorlarni tashlab yuborardi).
@@ -38,7 +38,7 @@ export class AuditController {
   @Get()
   async list(@Query() query: unknown, @Req() req: Request) {
     const ctx = requestContext(req);
-    const { siteId, limit, before } = parseBody(auditQuerySchema, query);
+    const { siteId, limit, before, actorUserId, action } = parseBody(auditQuerySchema, query);
     const actor = this.access.actor(ctx);
     await this.access.require(
       ctx,
@@ -48,12 +48,20 @@ export class AuditController {
     );
     const cursor = before ? decodeCursor(before) : undefined;
     const rows = await this.db
-      .select({ event: auditEvents, atText: sql<string>`${auditEvents.at}::text` })
+      .select({ event: auditEvents, atText: sql<string>`${auditEvents.at}::text`, actorName: users.displayName })
       .from(auditEvents)
+      .leftJoin(users, eq(users.id, auditEvents.actorUserId))
       .where(
         and(
           eq(auditEvents.organizationId, actor.organizationId),
           siteId ? eq(auditEvents.siteId, siteId) : undefined,
+          actorUserId ? eq(auditEvents.actorUserId, actorUserId) : undefined,
+          // starts_with: LIKE'dagi `_` (remote_session) namuna belgisi bo'lib qolmasin.
+          action?.endsWith('.*')
+            ? sql`starts_with(${auditEvents.action}, ${action.slice(0, -1)})`
+            : action
+              ? eq(auditEvents.action, action)
+              : undefined,
           cursor
             ? sql`(${auditEvents.at}, ${auditEvents.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`
             : undefined,
@@ -64,11 +72,12 @@ export class AuditController {
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
-      events: page.map(({ event: e }) => ({
+      events: page.map(({ event: e, actorName }) => ({
         id: e.id,
         at: e.at.toISOString(),
         siteId: e.siteId,
         actorUserId: e.actorUserId,
+        actorName,
         action: e.action,
         targetType: e.targetType,
         targetId: e.targetId,
