@@ -67,3 +67,10 @@ Maktab kompyuterida o'quvchi Companion'i: IT admin uni bir marta ro'yxatdan o'tk
 - Hub: `apps/api/test/help-requests.test.ts`, `thumbnails.test.ts`, `db-invariants.test.ts`, `device-presence.test.ts`, `concurrency.pg.test.ts` (`raising help while the lesson ends leaves no open request`, `ending a lesson with open help never deadlocks with remote session close`); `packages/domain/test/authorize.test.ts`; `packages/contracts/test/help-requests.test.ts`.
 - Companion (Node, real hub'ga qarshi): `apps/companion/test/{identity,machine-store,hub-client,capabilities,enroll,cache,overlay,thumbnails,commands,agent,security,ipc,i18n}.test.ts`.
 - Haqiqiy Electron: `apps/companion/e2e/companion.e2e.ts` (sandbox va Node yo'qligi, lock/unlock, xabar oddiy matn sifatida, help, qayta ishga tushganda lock keshdan) — CI `companion-e2e` (xvfb, Chromium sandbox yoqilgan).
+
+## Qo'shimcha: admin xona kuzatuvi (2026-12-11)
+
+- `GET /api/v1/rooms/{roomId}/thumbnails/stream` (WS, cookie, Origin = `PUBLIC_ORIGIN`): `remote.view` xona target'ida `ownerUserId`'siz (faqat `school_admin`). A'zolar — xonadagi retire qilinmagan qurilmalar; recheck (`THUMBNAIL_STREAM_RECHECK_MS`) sessiya, ruxsat va a'zolarni yangilaydi, ruxsat yo'qolsa `4401`.
+- Ulangan admin oqimi xona qurilmalarini `ThumbnailWatch`da (jarayon xotirasi, hisoblagich) "kuzatilmoqda" qiladi; oqim yopilishi (recheck paytida ham) kuzatuvni aniq bir marta bo'shatadi. Heartbeat darssiz va kuzatilayotgan qurilmaga yuqori darajadagi `thumbnails` yo'riqnomasini beradi (optional; eski hub bermaydi, eski Companion e'tiborsiz qoldiradi). Hech kim qaramasa yo'riqnoma yo'q — Companion ≤ 10 s da to'xtaydi.
+- Qabul qoidasi bitta (`thumbnailScopeOf`, WS va HTTP POST uchun): faol dars a'zosi → dars doirasi; aks holda kuzatilsa → `lessonId: null`; aks holda 409. Doira o'zgarsa (dars boshlandi/tugadi, kuzatuv tugadi) soket `4409 scope_changed` bilan yopiladi, Companion keyingi heartbeat'da (≤ 10 s) qayta ulanadi.
+- Kadr qaysi doirada olinganini saqlaydi: teacher dars oqimi faqat o'sha dars kadrini oladi (`null` doiradagi kadr hech qachon berilmaydi), admin xona oqimi istalgan kadrni oladi.

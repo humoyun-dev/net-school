@@ -115,3 +115,7 @@ Tillar: uz, ru, en.
 
 MeshCentral viewer sahifasi iframe ichida eski interfeysi bilan ochilardi va "Connect" qo'lda bosilishi kerak edi. Gateway endi sahifaga (`rewriteViewerHtml`) kichik ko'prik qo'shadi (`viewer-embed.ts`): MeshCentral'ning boshqaruv satrlari va jarayonlar paneli yashiriladi, ekran o'zi ulanadi, holat (`connecting`/`connected`/`disconnected`) panelga `postMessage` bilan faqat panel origin'iga yuboriladi. Paneldan faqat `connect` va `cad` buyruqlari qabul qilinadi (manba — aynan ota oyna va panel origin'i). Ruxsatlar o'zgarmaydi: har kadr baribir viewer-policy filtridan o'tadi, ko'rish rejimida kiritish (Ctrl+Alt+Del ham) tashlanadi.
 
+
+## Qo'shimcha: admin xona sahifasi (2026-12-11)
+
+`school_admin` (butun tashkilot yoki xonaning site'i) uchun xona sahifasi: setka dars bo'lmasa ham xira emas, feed doim xona oqimi (`/api/v1/rooms/{roomId}/thumbnails/stream`, xonadagi hamma qurilma), har kartada "Ko'rish"/"Boshqarish" doim — sessiya qurilma yo'li orqali (`lessonId = null`, dars bo'lsa ham). Dars paytida setka hamon dars a'zolarini ko'rsatadi; darsga oid tugmalar (buyruqlar, o'quvchi ekrani, fayllar) avvalgidek `lesson && canCommand` bilan. Teacher yo'li o'zgarmagan. `FeedFactory` birinchi argumenti — oqim yo'li.
