@@ -1,0 +1,2 @@
+ALTER TABLE "power_actions" ADD COLUMN "lesson_id" uuid;--> statement-breakpoint
+ALTER TABLE "power_actions" ADD CONSTRAINT "power_actions_lesson_fk" FOREIGN KEY ("organization_id","lesson_id") REFERENCES "public"."lessons"("organization_id","id") ON DELETE no action ON UPDATE no action;

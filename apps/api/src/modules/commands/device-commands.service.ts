@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { DeviceCommand, ReceiptRequest } from '@netschool/contracts';
 import { applyReceipt, type CommandType, type TargetStatus } from '@netschool/domain';
-import { and, asc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, or } from 'drizzle-orm';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
@@ -45,7 +45,8 @@ export class DeviceCommandsService {
             eq(commandTargets.deviceId, device.id),
             inArray(commandTargets.status, ['pending', 'sent']),
             gt(commands.expiresAt, now),
-            eq(lessons.status, 'active'),
+            // Yopilgan darsda ochiq qolgan yagona buyruq — qayta yuklash ogohlantirishi (qolganlari dars bilan bekor).
+            or(eq(lessons.status, 'active'), eq(commands.type, 'message.show')),
           ),
         )
         .orderBy(asc(commands.seq))
