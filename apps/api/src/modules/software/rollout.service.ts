@@ -178,9 +178,10 @@ export class RolloutService {
         deviceCount: rows.length,
         unable: unable.length,
         batchSize: input.batchSize,
+        ...(ctx.centralActor ? { centralActor: ctx.centralActor } : {}),
       });
       if (keyed.length === 0) await this.#setStatus(tx, action.id, 'completed', at);
-      return this.#view(tx, action.id);
+      return this.view(tx, action.id);
     });
   }
 
@@ -211,7 +212,7 @@ export class RolloutService {
 
   async get(ctx: RequestContext, id: string): Promise<SoftwareAction> {
     const action = await this.#manageable(ctx, id);
-    return this.#view(this.db, action.id, true);
+    return this.view(this.db, action.id, true);
   }
 
   async resume(ctx: RequestContext, id: string): Promise<SoftwareAction> {
@@ -222,7 +223,7 @@ export class RolloutService {
       const at = new Date(this.now());
       await this.#release(tx, action, at);
       await this.#ok(tx, ctx, 'software.resume', action);
-      return this.#view(tx, action.id);
+      return this.view(tx, action.id);
     });
   }
 
@@ -245,7 +246,7 @@ export class RolloutService {
         );
       await this.#setStatus(tx, action.id, 'cancelled', at);
       await this.#ok(tx, ctx, 'software.cancel', action);
-      return this.#view(tx, action.id);
+      return this.view(tx, action.id);
     });
   }
 
@@ -636,7 +637,8 @@ export class RolloutService {
     });
   }
 
-  async #view(db: Db, id: string, withTargets = false): Promise<SoftwareAction> {
+  // Kampus executor'i ham o'qiydi (markaz amali natijasi).
+  async view(db: Db, id: string, withTargets = false): Promise<SoftwareAction> {
     const [row] = await db.select().from(softwareActions).where(eq(softwareActions.id, id));
     const [view] = row ? await this.#views(db, [row]) : [];
     if (!view) throw new Error('software action view missing');

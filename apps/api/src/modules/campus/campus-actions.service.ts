@@ -1,28 +1,35 @@
 import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
 import type { CampusAction, CampusSnapshot, CreateCampusAction } from '@netschool/contracts';
-import { and, desc, eq, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import { Idempotency } from '../../common/idempotency.ts';
 import type { RequestContext } from '../../common/request-context.ts';
+import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { campusActions, campusHubs, users } from '../../db/schema.ts';
+import { campusActions, campusHubs, softwarePackages, users } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { requireConfirmation } from '../power/power.service.ts';
 import { scopeSummary } from '../power/power-scope.ts';
+import { packageFile, packageKind } from '../software/catalog.service.ts';
 import { STALE_MS } from './campus.service.ts';
+import type { AuthenticatedHub } from './campus-verifier.ts';
 
 // Kampus amalni shu vaqtgacha olmasa — expired (kech bajarilgan "o'chirish" anti-maqsad).
 export const CAMPUS_ACTION_TTL_MS = 10 * 60_000;
 // Yetkazilgan, lekin kampus expires_at'dan keyin ham shuncha vaqt hech narsa demagan amal — expired/no_answer
 // (masalan yangilanmagan kampus `actions`ni tashlab yuboradi). Kech kelgan natija baribir qabul qilinadi.
 export const CAMPUS_NO_ANSWER_MS = 10 * 60_000;
+// Amal bekor/tugagan bo'lsa ham kampus paketni shuncha vaqt yuklay oladi (yarim yuklangan amalni tugatish uchun).
+const PACKAGE_GRACE_MS = 24 * 3_600_000;
 
 type Row = typeof campusActions.$inferSelect;
 type Power = Extract<CreateCampusAction, { kind: 'power' }>['payload'];
+type Software = Extract<CreateCampusAction, { kind: 'software' }>['payload'];
 
 const selectWithRequester = (db: Db) =>
   db
@@ -48,7 +55,7 @@ function view({ action: a, name }: { action: Row; name: string }): CampusAction 
 
 // Ko'lam faqat kampus snapshot'idagi ID'lardan (markaz yoki boshqa kampus ID'si — 400). Qurilmalar soni snapshot
 // bo'yicha (online yoki yo'qligidan qat'i nazar) — kampus o'z hisobini alohida tekshiradi.
-function snapshotDeviceCount(snapshot: CampusSnapshot, { scope }: Power): number {
+function snapshotDeviceCount(snapshot: CampusSnapshot, { scope }: Pick<Power | Software, 'scope'>): number {
   const [wanted, known, field] =
     scope.kind === 'sites'
       ? [scope.siteIds, snapshot.sites, 'siteId' as const]
@@ -73,10 +80,15 @@ export class CampusActionsService {
     @Inject(Access) private readonly access: Access,
     @Inject(AuditWriter) private readonly audit: AuditWriter,
     @Inject(Idempotency) private readonly idempotency: Idempotency,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
   // Faqat butun tashkilot IT admini (siteId: null). Topilmagan yoki begona hub — ruxsatsizlik kabi.
-  async #hub(ctx: RequestContext, action: 'power.manage' | 'policy.manage' | 'site.create', hubId: string) {
+  async #hub(
+    ctx: RequestContext,
+    action: 'power.manage' | 'policy.manage' | 'software.deploy' | 'site.create',
+    hubId: string,
+  ) {
     const actor = this.access.actor(ctx);
     const on = { targetType: 'campus_hub', targetId: hubId };
     await this.access.require(ctx, action, { organizationId: actor.organizationId, siteId: null }, on);
@@ -95,7 +107,17 @@ export class CampusActionsService {
     input: CreateCampusAction,
     key: string,
   ): Promise<{ status: number; body: CampusAction }> {
-    const { actor, hub } = await this.#hub(ctx, input.kind === 'power' ? 'power.manage' : 'policy.manage', hubId);
+    const permission = { power: 'power.manage', baseline: 'policy.manage', software: 'software.deploy' } as const;
+    const { actor, hub } = await this.#hub(ctx, permission[input.kind], hubId);
+    // Mahalliy P2g bilan bir xil: netschool yangilanishi uchun software.deploy'dan tashqari software.publish ham kerak.
+    if (input.kind === 'software' && input.payload.type === 'update') {
+      await this.access.require(
+        ctx,
+        'software.publish',
+        { organizationId: actor.organizationId, siteId: null },
+        { targetType: 'software_package', targetId: input.payload.packageId },
+      );
+    }
     const scope = 'POST /campus-hubs/:id/actions';
     // Hub so'rov xeshida: bir kalit bilan boshqa hub'ga yuborilgani conflict.
     const request = { hubId: hub.id, ...input };
@@ -112,7 +134,43 @@ export class CampusActionsService {
       .where(eq(campusHubs.id, hub.id));
     const snapshot = row?.snapshot as CampusSnapshot;
     let details: Record<string, unknown>;
-    if (input.kind === 'power') {
+    let payload: Record<string, unknown> = input.payload;
+    if (input.kind === 'software') {
+      const { packageId, ...rest } = input.payload;
+      const deviceCount = snapshotDeviceCount(snapshot, rest);
+      if (deviceCount === 0) throw new ApiError('conflict', 'No devices in scope');
+      requireConfirmation(deviceCount, rest.confirmDeviceCount);
+      const [pkg] = isUuid(packageId)
+        ? await this.db
+            .select()
+            .from(softwarePackages)
+            .where(
+              and(
+                eq(softwarePackages.id, packageId),
+                eq(softwarePackages.organizationId, actor.organizationId),
+                isNull(softwarePackages.retiredAt),
+              ),
+            )
+        : [];
+      if (!pkg) throw new ApiError('validation_failed', 'Package is missing or retired');
+      const kind = packageKind(pkg.fileName);
+      if ((rest.type === 'update') !== (kind === 'netschool')) {
+        throw new ApiError('validation_failed', 'This package cannot be used for this action');
+      }
+      payload = {
+        ...rest,
+        package: {
+          id: pkg.id,
+          kind,
+          name: pkg.name,
+          version: pkg.version,
+          fileName: pkg.fileName,
+          size: pkg.size,
+          sha256: pkg.sha256,
+        },
+      };
+      details = { type: rest.type, packageId, sha256: pkg.sha256, scope: scopeSummary(rest.scope), deviceCount };
+    } else if (input.kind === 'power') {
       const deviceCount = snapshotDeviceCount(snapshot, input.payload);
       if (deviceCount === 0) throw new ApiError('conflict', 'No devices in scope');
       requireConfirmation(deviceCount, input.payload.confirmDeviceCount);
@@ -136,7 +194,7 @@ export class CampusActionsService {
           organizationId: actor.organizationId,
           hubId: hub.id,
           kind: input.kind,
-          payload: input.payload,
+          payload,
           requestedBy: actor.userId,
           createdAt: now,
           expiresAt: new Date(now.getTime() + CAMPUS_ACTION_TTL_MS),
@@ -160,6 +218,28 @@ export class CampusActionsService {
       );
       return this.#get(tx, action.id);
     });
+  }
+
+  // Hub faqat o'z `software` amali havola qilgan paketni oladi: amal ochiq (pending|delivered) yoki so'nggi 24 soatda
+  // yaratilgan (paket keyin katalogdan olib tashlangan bo'lsa ham). Boshqasi — 403. Fayl markaz diskidan oqim.
+  async downloadPackage(hub: AuthenticatedHub, sha256: string) {
+    const since = new Date(this.now() - PACKAGE_GRACE_MS);
+    const [row] = /^[0-9a-f]{64}$/.test(sha256)
+      ? await this.db
+          .select({ size: sql<number>`(${campusActions.payload}->'package'->>'size')::int` })
+          .from(campusActions)
+          .where(
+            and(
+              eq(campusActions.hubId, hub.id),
+              eq(campusActions.kind, 'software'),
+              sql`${campusActions.payload}->'package'->>'sha256' = ${sha256}`,
+              or(inArray(campusActions.status, ['pending', 'delivered']), gte(campusActions.createdAt, since)),
+            ),
+          )
+          .limit(1)
+      : [];
+    if (!row || !this.config.software) throw new ApiError('scope_denied');
+    return { size: row.size, stream: createReadStream(packageFile(this.config.software.dir, sha256)) };
   }
 
   // Yangidan eskiga.

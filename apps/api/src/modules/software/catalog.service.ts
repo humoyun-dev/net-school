@@ -103,7 +103,12 @@ export class CatalogService {
           })
           .returning();
         if (!row) throw new Error('package insert failed');
-        await this.#ok(tx, ctx, 'software.package_upload', row.id, { ...stored, size, sha256 });
+        await this.#ok(tx, ctx, 'software.package_upload', row.id, {
+          ...stored,
+          size,
+          sha256,
+          ...(ctx.centralActor ? { centralActor: ctx.centralActor } : {}),
+        });
         // Fayl yozuvdan keyin joyiga qo'yiladi: rename yiqilsa yozuv ham bekor bo'ladi.
         await rename(temp, packageFile(dir, sha256));
         return presentPackage(row);

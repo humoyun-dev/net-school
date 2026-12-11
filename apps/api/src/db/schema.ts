@@ -1243,7 +1243,7 @@ export const campusActions = pgTable(
       columns: [t.organizationId, t.requestedBy],
       foreignColumns: [users.organizationId, users.id],
     }),
-    check('campus_actions_kind', sql`${t.kind} in ('power', 'baseline')`),
+    check('campus_actions_kind', sql`${t.kind} in ('power', 'baseline', 'software')`),
     check(
       'campus_actions_status',
       sql`${t.status} in ('pending', 'delivered', 'done', 'failed', 'rejected', 'expired', 'cancelled')`,
@@ -1274,7 +1274,9 @@ export const centralLink = pgTable(
 );
 
 // P3c 2-bo'lak, kampus tomoni: markaz amali bir marta bajariladi (PK = markaz amal ID'si). Natija markaz 200
-// qaytarguncha har sinxronlashda yuboriladi; o'zgarsa reported_at yana null. local_ref — kampus quvvat amali.
+// qaytarguncha har sinxronlashda yuboriladi; o'zgarsa reported_at yana null. local_ref — kampus quvvat amali
+// (software'da — kampus rollout'i). action — faqat software: yetkazilgan amal, yuklash qayta ishga tushgach shundan
+// qaytadan boshlanadi (markaz `running` natijali amalni qayta yubormaydi).
 export const campusActionReceipts = pgTable(
   'campus_action_receipts',
   {
@@ -1288,6 +1290,7 @@ export const campusActionReceipts = pgTable(
     summary: jsonb('summary').notNull(),
     localRef: uuid('local_ref'),
     reportedAt: timestamp('reported_at', { withTimezone: true }),
+    action: jsonb('action'),
   },
   (t) => [check('campus_action_receipts_status', sql`${t.status} in ('running', 'done', 'failed', 'rejected')`)],
 );

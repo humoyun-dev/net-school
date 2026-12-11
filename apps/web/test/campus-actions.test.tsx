@@ -65,8 +65,21 @@ const action = (n: number, over = {}) => ({
   ...over,
 });
 
+const pkg = (n: number, kind: 'msi' | 'netschool', name: string) => ({
+  id: id(400 + n),
+  kind,
+  name,
+  version: '1.0',
+  fileName: `${name}.${kind === 'msi' ? 'msi' : 'nsu'}`,
+  size: 1000,
+  sha256: 'a'.repeat(64),
+  createdAt: '2026-12-09T08:00:00.000Z',
+});
+const packages = [pkg(1, 'msi', 'Chrome'), pkg(2, 'netschool', 'NetSchool')];
+
 const fake = (over: { hub?: object; actions?: object[] } & Partial<Fake> = {}): Fake => ({
   get: (p) => {
+    if (p === '/api/v1/software/packages') return { packages };
     if (p === '/api/v1/campus-hubs') return [hub(over.hub)];
     if (p === `/api/v1/campus-hubs/${HUB}`) return { ...hub(over.hub), snapshot, snapshotAt: snapshot.takenAt };
     if (p.startsWith(`/api/v1/campus-hubs/${HUB}/audit`)) return { events: [], next: null };
@@ -209,5 +222,124 @@ describe('campus actions', () => {
     await openCampus({ hub: { revokedAt: '2026-12-09T10:00:00.000Z' } });
     expect(screen.getByText("Kampus uzilgan: amal yuborib bo'lmaydi")).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Quvvat amali' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('software action picks a central catalog package, type, scope and batch size and confirms the count', async () => {
+    const { sent } = await openCampus({ send: () => action(6, { kind: 'software' }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Dastur' }));
+    const form = await screen.findByRole('dialog');
+    await within(form).findByRole('option', { name: 'Chrome 1.0' });
+    const next = within(form).getByRole('button', { name: 'Davom etish' }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.change(within(form).getByLabelText('Dastur', { selector: 'select' }), {
+      target: { value: packages[0]?.id },
+    });
+    fireEvent.change(within(form).getByLabelText('Tarqatish'), { target: { value: 'uninstall' } });
+    fireEvent.click(within(form).getByLabelText('Binolar'));
+    fireEvent.click(within(form).getByLabelText('Shimoliy bino'));
+    fireEvent.change(within(form).getByLabelText('Bir partiyada nechta kompyuter'), { target: { value: '7' } });
+    fireEvent.click(next);
+    const confirm = await screen.findByRole('dialog', { name: "O'chirish: Chrome 1.0" });
+    expect(within(confirm).getByText('2 ta kompyuter')).toBeTruthy();
+    fireEvent.change(within(confirm).getByLabelText('Qurilmalar sonini yozing'), { target: { value: '2' } });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Tasdiqlash' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      method: 'POST',
+      path: `/api/v1/campus-hubs/${HUB}/actions`,
+      body: {
+        kind: 'software',
+        payload: {
+          type: 'uninstall',
+          packageId: packages[0]?.id,
+          scope: { kind: 'sites', siteIds: [SITE] },
+          batchSize: 7,
+          confirmDeviceCount: 2,
+        },
+      },
+    });
+  });
+
+  test('netschool bundle offers only update', async () => {
+    await openCampus();
+    fireEvent.click(screen.getByRole('button', { name: 'Dastur' }));
+    const form = await screen.findByRole('dialog');
+    await within(form).findByRole('option', { name: 'NetSchool 1.0' });
+    expect(within(form).getAllByRole('option', { name: /O'rnatish yoki yangilash|O'chirish/ })).toHaveLength(2);
+    fireEvent.change(within(form).getByLabelText('Dastur', { selector: 'select' }), {
+      target: { value: packages[1]?.id },
+    });
+    const types = within(form)
+      .getAllByRole('option')
+      .filter((o) => o.textContent?.includes('yangilash'));
+    expect(types.map((o) => o.textContent)).toEqual(["NetSchool'ni yangilash"]);
+    expect(within(form).queryByRole('option', { name: "O'chirish" })).toBeNull();
+  });
+
+  test('software result shows stage and counts', async () => {
+    await openCampus({
+      actions: [
+        action(7, {
+          kind: 'software',
+          payload: { type: 'install', package: { name: 'Chrome', version: '1.0' } },
+          status: 'delivered',
+          result: { code: null, summary: { stage: 'deploying', total: 10, done: 4, failed: 1, pending: 5 } },
+        }),
+        action(8, {
+          kind: 'software',
+          payload: { type: 'install', package: { name: 'Chrome', version: '1.0' } },
+          status: 'failed',
+          result: { code: 'hash_mismatch', summary: {} },
+        }),
+      ],
+    });
+    const rows = within(await screen.findByRole('list', { name: "Amallar ro'yxati" })).getAllByRole('listitem');
+    expect(within(rows[0] as HTMLElement).getByText('Dastur: Chrome 1.0')).toBeTruthy();
+    expect(
+      within(rows[0] as HTMLElement).getByText('Tarqatilmoqda: jami 10, bajarildi 4, xato 1, kutilmoqda 5'),
+    ).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText('paket fayli markazdagi nusxaga mos kelmadi')).toBeTruthy();
+  });
+
+  test('a downloading action shows only its stage and campus result codes read in plain words', async () => {
+    const sw = (n: number, status: string, code: string | null, summary = {}) =>
+      action(n, {
+        kind: 'software',
+        payload: { type: 'install', package: { name: 'Chrome', version: '1.0' } },
+        status,
+        result: { code, summary },
+      });
+    const cases: [object, string][] = [
+      [sw(10, 'delivered', null, { stage: 'downloading' }), 'Paket yuklanmoqda'],
+      [sw(11, 'failed', 'download_failed'), "paketni markazdan 24 soat ichida yuklab bo'lmadi"],
+      [
+        sw(12, 'rejected', 'publishers_not_configured'),
+        "kampus hub'ida ruxsat berilgan noshirlar sozlanmagan (SOFTWARE_PUBLISHERS)",
+      ],
+      [sw(13, 'rejected', 'package_kind'), "bu paketni shu amal bilan tarqatib bo'lmaydi"],
+      [sw(14, 'rejected', 'package_exists'), 'bu fayl kampus katalogida allaqachon bor; amalni qayta yuboring'],
+      [sw(15, 'rejected', 'confirmation_required'), 'kampusdagi kompyuterlar soni tasdiqlangan sondan farq qiladi'],
+      [sw(16, 'rejected', 'capability_unavailable'), "kampus hub'ida dastur katalogi sozlanmagan (PACKAGES_DIR)"],
+      [sw(17, 'failed', 'conflict'), "kampusda bu ko'lamda kompyuter yo'q"],
+      [
+        action(19, { status: 'failed', result: { code: 'capability_unavailable', summary: {} } }),
+        "kampus hub'ida bu binoda MeshCentral sozlanmagan",
+      ],
+      // Bazaviy siyosatda conflict — versiya o'zgargan: umumiy matn qoladi.
+      [
+        action(18, {
+          kind: 'baseline',
+          payload: { siteId: SITE },
+          status: 'rejected',
+          result: { code: 'conflict', summary: {} },
+        }),
+        "Holat o'zgargan, sahifani yangilang",
+      ],
+    ];
+    await openCampus({ actions: cases.map(([a]) => a) });
+    const rows = within(await screen.findByRole('list', { name: "Amallar ro'yxati" })).getAllByRole('listitem');
+    cases.forEach(([, text], i) => {
+      expect(within(rows[i] as HTMLElement).getByText(text)).toBeTruthy();
+    });
   });
 });

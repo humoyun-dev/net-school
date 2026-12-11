@@ -1,0 +1,1 @@
+ALTER TABLE "campus_action_receipts" ADD COLUMN "action" jsonb;

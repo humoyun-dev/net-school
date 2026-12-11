@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { baselineDocumentSchema } from './policy.ts';
 import { powerActionTypeSchema, powerScopeSchema } from './power.ts';
+import { softwarePackageSchema, softwareTypeSchema } from './software.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -125,9 +126,27 @@ export const campusBaselinePayloadSchema = z.strictObject({
   // Faqat dastur taqiqini yoqishda kerak (kampus o'z qurilmalar soniga solishtiradi).
   confirmDeviceCount: z.int().min(0).optional(),
 });
+// P3c 3-bo'lak: dastur tarqatish. So'rovda faqat packageId; markaz katalogdan `package`ni o'zi to'ldiradi, kampus
+// shu (qat'iy) shaklni oladi va paketni sha256 bo'yicha markazdan yuklaydi.
+export const campusSoftwareRequestSchema = z.strictObject({
+  type: softwareTypeSchema,
+  packageId: z.uuid(),
+  scope: campusPowerScopeSchema,
+  batchSize: z.int().min(1).max(500),
+  confirmDeviceCount: z.int().min(0),
+});
+export const campusSoftwarePayloadSchema = z.strictObject({
+  type: softwareTypeSchema,
+  package: z.strictObject(softwarePackageSchema.omit({ createdAt: true }).shape),
+  scope: campusPowerScopeSchema,
+  batchSize: z.int().min(1).max(500),
+  confirmDeviceCount: z.int().min(0),
+});
+export type CampusSoftwarePayload = z.infer<typeof campusSoftwarePayloadSchema>;
 export const createCampusActionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('power'), payload: campusPowerPayloadSchema }),
   z.strictObject({ kind: z.literal('baseline'), payload: campusBaselinePayloadSchema }),
+  z.strictObject({ kind: z.literal('software'), payload: campusSoftwareRequestSchema }),
 ]);
 export type CreateCampusAction = z.infer<typeof createCampusActionSchema>;
 
@@ -145,7 +164,7 @@ const requestedBySchema = z.object({ id: z.uuid(), name: z.string() });
 export const campusActionSchema = z.object({
   id: z.uuid(),
   hubId: z.uuid(),
-  kind: z.enum(['power', 'baseline']),
+  kind: z.enum(['power', 'baseline', 'software']),
   payload: z.record(z.string(), z.unknown()),
   requestedBy: requestedBySchema,
   createdAt: timestamp,

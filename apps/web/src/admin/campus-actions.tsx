@@ -4,6 +4,8 @@ import {
   campusActionSchema,
   type PowerActionType,
   type PowerScope,
+  type SoftwareType,
+  softwarePackageSchema,
 } from '@netschool/contracts';
 import { useRef, useState } from 'react';
 import { z } from 'zod';
@@ -17,15 +19,24 @@ import { TypePicker } from '../power/type-picker.tsx';
 import { useConfirmedFlow } from '../power/use-confirmed-request.tsx';
 import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
+import { Field, Input, Select } from '../ui/input.tsx';
 import { ChoiceRow, Section } from '../ui/section.tsx';
 import { FormDialog, useLoad } from './common.tsx';
 
 const listSchema = z.object({ actions: z.array(campusActionSchema) });
+const packagesSchema = z.object({ packages: z.array(softwarePackageSchema) });
 const LIMIT = 50;
 
 type Scope = Exclude<PowerScope, { kind: 'organization' }>;
 type Site = CampusSnapshot['sites'][number];
 type Flow<R> = { preview: (request: R) => Promise<void> };
+type SoftwareReq = {
+  type: SoftwareType;
+  packageId: string;
+  packageName: string; // faqat tasdiq sarlavhasi uchun, serverga ketmaydi
+  scope: Scope;
+  batchSize: number;
+};
 type BaselineReq = { site: Site; document: ReturnType<typeof documentOf>['document'] };
 
 const STATUS_TONE: Record<CampusAction['status'], 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
@@ -58,7 +69,7 @@ export function CampusActions(props: { hubId: string; snapshot: CampusSnapshot; 
   const { snapshot, hubId, blocked } = props;
   const base = `/api/v1/campus-hubs/${hubId}/actions`;
   const list = useLoad(`actions:${hubId}`, (signal) => api.get(`${base}?limit=${LIMIT}`, listSchema, signal));
-  const [dialog, setDialog] = useState<'power' | Site | null>(null);
+  const [dialog, setDialog] = useState<'power' | 'software' | Site | null>(null);
 
   const powerFlow = useConfirmedFlow<{ type: PowerActionType; scope: Scope }, { deviceCount: number }>(
     {
@@ -68,6 +79,18 @@ export function CampusActions(props: { hubId: string; snapshot: CampusSnapshot; 
           idempotencyKey: key,
         }),
       title: ({ type }) => t('power.confirm.title', { type: t(`power.type.${type}`) }),
+      facts: () => <li className="text-muted-foreground">{t('campuses.actions.hint')}</li>,
+    },
+    list.reload,
+  );
+  const softwareFlow = useConfirmedFlow<SoftwareReq, { deviceCount: number }>(
+    {
+      preview: async ({ scope }) => ({ deviceCount: countDevices(snapshot, scope) }),
+      submit: ({ packageName: _name, ...r }, count, key) =>
+        api.send('POST', base, { kind: 'software', payload: { ...r, confirmDeviceCount: count } }, campusActionSchema, {
+          idempotencyKey: key,
+        }),
+      title: (r) => t('software.confirm.title', { type: t(`software.type.${r.type}`), name: r.packageName }),
       facts: () => <li className="text-muted-foreground">{t('campuses.actions.hint')}</li>,
     },
     list.reload,
@@ -94,6 +117,9 @@ export function CampusActions(props: { hubId: string; snapshot: CampusSnapshot; 
         <Button disabled={blocked !== null} onClick={() => setDialog('power')}>
           {t('campuses.actions.power')}
         </Button>
+        <Button disabled={blocked !== null} onClick={() => setDialog('software')}>
+          {t('campuses.actions.software')}
+        </Button>
       </div>
       {snapshot.sites.map((site) => (
         <div key={site.id} className="group-row flex-wrap text-[13px]">
@@ -118,7 +144,10 @@ export function CampusActions(props: { hubId: string; snapshot: CampusSnapshot; 
         reload={list.reload}
       />
       {dialog === 'power' && <PowerDialog snapshot={snapshot} flow={powerFlow} onClose={() => setDialog(null)} />}
-      {dialog && dialog !== 'power' && (
+      {dialog === 'software' && (
+        <SoftwareDialog snapshot={snapshot} flow={softwareFlow} onClose={() => setDialog(null)} />
+      )}
+      {dialog && dialog !== 'power' && dialog !== 'software' && (
         <BaselineDialog
           site={dialog}
           url={base}
@@ -128,6 +157,7 @@ export function CampusActions(props: { hubId: string; snapshot: CampusSnapshot; 
         />
       )}
       {powerFlow.dialog}
+      {softwareFlow.dialog}
       {baselineFlow.dialog}
     </Section>
   );
@@ -141,14 +171,9 @@ const baselinePayload = ({ site, document }: BaselineReq, confirmDeviceCount?: n
   ...(confirmDeviceCount !== undefined ? { confirmDeviceCount } : {}),
 });
 
-function PowerDialog(props: {
-  snapshot: CampusSnapshot;
-  flow: Flow<{ type: PowerActionType; scope: Scope }>;
-  onClose: () => void;
-}) {
+// Ko'lam tanlash (binolar/xonalar/kompyuterlar) kampus snapshot'idan: quvvat va dastur dialoglari uchun umumiy.
+function useScopeChoice(snapshot: CampusSnapshot) {
   const { t } = useI18n();
-  const { snapshot } = props;
-  const [type, setType] = useState<PowerActionType>('shutdown');
   const [kind, setKind] = useState<Scope['kind']>('sites');
   const [chosen, setChosen] = useState<string[]>([]);
   const siteName = (id: string) => snapshot.sites.find((s) => s.id === id)?.name;
@@ -167,18 +192,8 @@ function PowerDialog(props: {
           ? { kind, roomIds: chosen }
           : { kind, deviceIds: chosen };
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
-  return (
-    <FormDialog
-      title={t('campuses.actions.power')}
-      submitLabel={t('campuses.actions.next')}
-      className="max-h-[90vh] w-[min(92vw,520px)] overflow-y-auto"
-      disabled={scope === null}
-      onSubmit={async () => {
-        if (scope) await props.flow.preview({ type, scope });
-      }}
-      onClose={props.onClose}
-    >
-      <TypePicker value={type} onChange={setType} />
+  const fields = (
+    <>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="px-3.5 pb-1.5 text-[12px] font-semibold text-muted-foreground">{t('power.scope')}</legend>
         <div className="group-box">
@@ -214,6 +229,98 @@ function PowerDialog(props: {
           </ChoiceRow>
         ))}
       </fieldset>
+    </>
+  );
+  return { scope, fields };
+}
+
+function PowerDialog(props: {
+  snapshot: CampusSnapshot;
+  flow: Flow<{ type: PowerActionType; scope: Scope }>;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [type, setType] = useState<PowerActionType>('shutdown');
+  const { scope, fields } = useScopeChoice(props.snapshot);
+  return (
+    <FormDialog
+      title={t('campuses.actions.power')}
+      submitLabel={t('campuses.actions.next')}
+      className="max-h-[90vh] w-[min(92vw,520px)] overflow-y-auto"
+      disabled={scope === null}
+      onSubmit={async () => {
+        if (scope) await props.flow.preview({ type, scope });
+      }}
+      onClose={props.onClose}
+    >
+      <TypePicker value={type} onChange={setType} />
+      {fields}
+    </FormDialog>
+  );
+}
+
+// Markaz katalogidagi paketni kampusga yuborish. NetSchool relizi faqat `update`, MSI — install/uninstall.
+function SoftwareDialog(props: { snapshot: CampusSnapshot; flow: Flow<SoftwareReq>; onClose: () => void }) {
+  const api = useApi();
+  const { t } = useI18n();
+  const errorText = useErrorText();
+  const catalog = useLoad('packages', (signal) => api.get('/api/v1/software/packages', packagesSchema, signal));
+  const [msiType, setMsiType] = useState<SoftwareType>('install');
+  const [chosen, setChosen] = useState('');
+  const [batch, setBatch] = useState('10');
+  const { scope, fields } = useScopeChoice(props.snapshot);
+  const packages = catalog.data?.packages ?? [];
+  const packageId = packages.some((p) => p.id === chosen) ? chosen : (packages[0]?.id ?? '');
+  const release = packages.find((p) => p.id === packageId)?.kind === 'netschool';
+  const type: SoftwareType = release ? 'update' : msiType;
+  const types: SoftwareType[] = release ? ['update'] : ['install', 'uninstall'];
+  const batchSize = Number(batch);
+  const ready = scope !== null && packageId !== '' && Number.isInteger(batchSize) && batchSize >= 1 && batchSize <= 500;
+  return (
+    <FormDialog
+      title={t('campuses.actions.software')}
+      submitLabel={t('campuses.actions.next')}
+      className="max-h-[90vh] w-[min(92vw,520px)] overflow-y-auto"
+      disabled={!ready}
+      onSubmit={async () => {
+        if (ready) {
+          const p = packages.find((x) => x.id === packageId);
+          await props.flow.preview({
+            type,
+            packageId,
+            packageName: p ? `${p.name} ${p.version}` : '',
+            scope,
+            batchSize,
+          });
+        }
+      }}
+      onClose={props.onClose}
+    >
+      {catalog.error ? <Notice tone="error">{errorText(catalog.error)}</Notice> : null}
+      {catalog.data && packages.length === 0 && <Notice>{t('software.catalog.empty')}</Notice>}
+      <Field label={t('software.package')}>
+        <Select value={packageId} onChange={(e) => setChosen(e.target.value)}>
+          {packages.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} {p.version}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t('software.deploy')}>
+        <Select value={type} onChange={(e) => setMsiType(e.target.value as SoftwareType)}>
+          {types.map((o) => (
+            <option key={o} value={o}>
+              {t(`software.type.${o}`)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {fields}
+      <Field label={t('software.batch')}>
+        <Input type="number" min={1} max={500} value={batch} onChange={(e) => setBatch(e.target.value)} />
+      </Field>
+      <p className="text-[11px] text-muted-foreground">{t('software.batch.hint')}</p>
     </FormDialog>
   );
 }
@@ -282,32 +389,48 @@ function ActionsList(props: {
     }
     reload();
   };
-  const codeText = (code: string) => {
-    const own = `campuses.actions.code.${code}` as StringKey;
-    const generic = `error.${code}` as StringKey;
-    return own in strings.uz ? t(own) : generic in strings.uz ? t(generic) : code;
+  // Kod ma'nosi amal turiga bog'liq bo'lishi mumkin (software'da conflict — ko'lamda kompyuter yo'q, baseline'da —
+  // versiya o'zgargan): avval tur bo'yicha matn.
+  const codeText = (kind: CampusAction['kind'], code: string) => {
+    const keys = [`campuses.actions.code.${kind}.${code}`, `campuses.actions.code.${code}`, `error.${code}`];
+    const key = keys.find((k) => k in strings.uz) as StringKey | undefined;
+    return key ? t(key) : code;
   };
   const resultText = (a: CampusAction) => {
     if (!a.result) return null;
     const s = a.result.summary;
     const num = (k: string) => (typeof s[k] === 'number' ? s[k] : 0);
+    const stage = s.stage === 'downloading' || s.stage === 'deploying' ? s.stage : null;
     const parts = [
-      typeof s.total === 'number'
-        ? t('campuses.actions.counts', {
-            total: num('total'),
-            succeeded: num('succeeded'),
-            failed: num('failed'),
-            unknown: num('unknown'),
-          })
-        : typeof s.version === 'number'
-          ? t('campuses.actions.version', { version: s.version })
-          : null,
-      a.result.code ? codeText(a.result.code) : null,
+      stage
+        ? // Yuklash bosqichida sonlar hali yo'q — faqat bosqich.
+          stage === 'downloading' || typeof s.total !== 'number'
+          ? t(`campuses.actions.stage.${stage}`)
+          : t('campuses.actions.stage', {
+              stage: t(`campuses.actions.stage.${stage}`),
+              total: num('total'),
+              done: num('done'),
+              failed: num('failed'),
+              pending: num('pending'),
+            })
+        : typeof s.total === 'number'
+          ? t('campuses.actions.counts', {
+              total: num('total'),
+              succeeded: num('succeeded'),
+              failed: num('failed'),
+              unknown: num('unknown'),
+            })
+          : typeof s.version === 'number'
+            ? t('campuses.actions.version', { version: s.version })
+            : null,
+      a.result.code ? codeText(a.kind, a.result.code) : null,
     ].filter(Boolean);
     return parts.length > 0 ? parts.join('; ') : null;
   };
   const label = (a: CampusAction) => {
-    const p = a.payload as { type?: PowerActionType; siteId?: string };
+    const p = a.payload as { type?: PowerActionType; siteId?: string; package?: { name: string; version: string } };
+    if (a.kind === 'software')
+      return t('campuses.actions.software.label', { name: p.package ? `${p.package.name} ${p.package.version}` : '' });
     if (a.kind === 'power') return p.type ? t(`power.type.${p.type}`) : t('campuses.actions.power');
     const site = props.snapshot.sites.find((x) => x.id === p.siteId)?.name;
     return t('campuses.actions.baseline', { site: site ?? '' });

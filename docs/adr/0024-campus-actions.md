@@ -1,10 +1,10 @@
 # ADR 0024: Markazdan kampus hub'lariga amal (P3c, 2-bo'lak)
 
-Sana: 2026-12-10 · Holat: qabul qilingan (kod bajarildi; ikki haqiqiy hub bilan qo'lda sinov qilinmagan) · Kontekst: P3c · Dizayn: [p3c-campus-actions-design](../superpowers/specs/2026-12-10-p3c-campus-actions-design.md) · Reja: [p3c-campus-actions](../superpowers/plans/2026-12-10-p3c-campus-actions.md) · Kengaytiradi: [ADR 0023](0023-campus-hubs.md), [ADR 0007](0007-central-university-management.md) · Bog'liq: [compose README](../../infra/compose/README.md)
+Sana: 2026-12-10 · Holat: qabul qilingan (kod bajarildi; ikki haqiqiy hub bilan qo'lda sinov qilinmagan) · Kontekst: P3c · Dizayn: [p3c-campus-actions-design](../superpowers/specs/2026-12-10-p3c-campus-actions-design.md) · Reja: [p3c-campus-actions](../superpowers/plans/2026-12-10-p3c-campus-actions.md) · Kengaytiradi: [ADR 0023](0023-campus-hubs.md), [ADR 0007](0007-central-university-management.md) · Bog'liq: [compose README](../../infra/compose/README.md) · Davomi: [ADR 0025](0025-campus-software.md)
 
 ## Kontekst
 
-ADR 0007: markaziy IT admin butun universitetda quvvat, siyosat va dasturni boshqaradi. 1-bo'lakdan (ADR 0023) keyin kampus hub'lari markazga faqat holat va audit yuboradi; markaz kampus kompyuterlariga ta'sir qila olmaydi. 2-bo'lak shu bo'shliqni yopadi: markaziy IT admin kampus binolari, xonalari yoki kompyuterlariga **quvvat amali** va kampus binosining **bazaviy siyosati**ni yuboradi; kampus uni o'zi tekshirib, o'z xizmatlari bilan bajaradi. Egasi dizayn savollarisiz boshlashga ruxsat berdi, qarorlarni builder qabul qildi. Dastur o'rnatish (3-bo'lak) paket baytlarini kampuslarga tarqatishni talab qiladi, shuning uchun bu yerga kirmaydi.
+ADR 0007: markaziy IT admin butun universitetda quvvat, siyosat va dasturni boshqaradi. 1-bo'lakdan (ADR 0023) keyin kampus hub'lari markazga faqat holat va audit yuboradi; markaz kampus kompyuterlariga ta'sir qila olmaydi. 2-bo'lak shu bo'shliqni yopadi: markaziy IT admin kampus binolari, xonalari yoki kompyuterlariga **quvvat amali** va kampus binosining **bazaviy siyosati**ni yuboradi; kampus uni o'zi tekshirib, o'z xizmatlari bilan bajaradi. Egasi dizayn savollarisiz boshlashga ruxsat berdi, qarorlarni builder qabul qildi. Dastur o'rnatish (3-bo'lak) paket baytlarini kampuslarga tarqatishni talab qiladi, shuning uchun bu yerga kirmaydi: u [ADR 0025](0025-campus-software.md) da.
 
 ## Qarorlar
 
