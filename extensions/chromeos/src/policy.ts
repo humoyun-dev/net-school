@@ -165,8 +165,10 @@ async function sendReceipts(hub: Hub, cache: Cache, results: Results): Promise<v
   const base = cache.baseline;
   const baseRules: Extract<PolicyReceipt, { layer: 'baseline' }>['rules'] = {};
   if (base.document.web.blocked.length > 0) baseRules['web.blocked'] = results.baseline;
+  // `web.*` helper qoidalari ro'yxatida (Windows/macOS/Linux'da helper brauzer siyosatini yozadi), lekin ChromeOS'da
+  // ularni shu kengaytma DNR bilan bajaradi: yuqoridagi natija ustiga yozilmaydi.
   for (const key of activeRules('baseline', base.document, 'helper')) {
-    baseRules[key] = { state: 'unsupported', code: 'chromeos' };
+    if (!key.startsWith('web.')) baseRules[key] = { state: 'unsupported', code: 'chromeos' };
   }
   await send(hub, 'baseline', { layer: 'baseline', revision: base.revision, hash: base.hash, rules: baseRules });
   const l = cache.lesson;

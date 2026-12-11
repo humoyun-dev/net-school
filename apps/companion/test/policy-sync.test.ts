@@ -13,7 +13,7 @@ const baseline = (org: number, hash: string, blocked: string[] = ['bad.com']): D
   document: {
     web: { blocked },
     browser: { managed: false, incognito: 'allowed', devTools: 'allowed' },
-    os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
+    os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [], wallpaperImage: null },
   },
 });
 const lesson = (version = 1): NonNullable<DevicePolicy['lesson']> => ({

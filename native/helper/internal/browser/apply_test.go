@@ -3,6 +3,7 @@ package browser
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -102,5 +103,56 @@ func TestApplyUnmanagedRemovesOnlyOwnValues(t *testing.T) {
 		if len(names) != 0 {
 			t.Fatalf("%s qoldi: %v", k, names)
 		}
+	}
+}
+
+func TestForeignURLListValuesAreRemoved(t *testing.T) {
+	reg := newFake()
+	reg.values[ChromePolicies+`\URLBlocklist`] = map[string]any{"1": "evil.com", "7": "stale.com"}
+	reg.values[EdgePolicies+`\URLAllowlist`] = map[string]any{"1": "open.com"}
+	changed, err := Apply(reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.values[ChromePolicies+`\URLBlocklist`]) != 0 || len(reg.values[EdgePolicies+`\URLAllowlist`]) != 0 {
+		t.Fatalf("begona qiymatlar qoldi: %v", reg.values)
+	}
+	if !reflect.DeepEqual(changed, []string{RuleWebBlocked, RuleWebLesson}) {
+		t.Fatalf("changed = %v", changed)
+	}
+	// Reja ro'yxatni to'ldirib, ortiqchasini olib tashlaydi; ro'yxatdan tashqari qiymatga tegilmaydi.
+	reg.values[ChromePolicies] = map[string]any{"HomepageLocation": "https://school"}
+	reg.values[ChromePolicies+`\URLBlocklist`] = map[string]any{"1": "old.com", "2": "old2.com", "3": "old3.com"}
+	p := policy(false, "allowed", "allowed", "", "")
+	p.Web.Blocked = []string{"new.com"}
+	if _, err := Apply(reg, Plan(p, "")); err != nil {
+		t.Fatal(err)
+	}
+	if got := reg.values[ChromePolicies+`\URLBlocklist`]; !reflect.DeepEqual(got, map[string]any{"1": ".new.com"}) {
+		t.Fatalf("blocklist = %v", got)
+	}
+	if reg.values[ChromePolicies]["HomepageLocation"] != "https://school" {
+		t.Fatal("begona siyosatga tegildi")
+	}
+}
+
+// dropWrites URL ro'yxatiga yozuvni jimgina yutadi: Apply qaytib o'qib farqni ushlashi shart.
+type dropWrites struct{ *fakeRegistry }
+
+func (d dropWrites) Write(key, name string, v any) error {
+	if strings.HasSuffix(key, "URLBlocklist") {
+		return nil
+	}
+	return d.fakeRegistry.Write(key, name, v)
+}
+
+func TestWebListsAreReadBackAfterWrite(t *testing.T) {
+	p := policy(false, "allowed", "allowed", "", "")
+	p.Web.Blocked = []string{"bad.com"}
+	if _, err := Apply(dropWrites{newFake()}, Plan(p, "")); err == nil {
+		t.Fatal("o'qilganda farq topilmadi")
+	}
+	if _, err := Apply(newFake(), Plan(p, "")); err != nil {
+		t.Fatal(err)
 	}
 }

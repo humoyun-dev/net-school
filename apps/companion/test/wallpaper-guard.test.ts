@@ -15,7 +15,13 @@ function world(initial: string, normalize = (p: string) => p) {
     keep: (p) => `C:\\copy\\${p.split('\\').pop()}`,
     refreshPolicy: () => calls.push('refresh'),
   };
-  const store: WallpaperStore = { load: () => saved, save: (p) => (saved = p) };
+  let applied: string | null = null;
+  const store: WallpaperStore = {
+    load: () => saved,
+    save: (p) => (saved = p),
+    loadApplied: () => applied,
+    saveApplied: (sha) => (applied = sha),
+  };
   const errors: unknown[] = [];
   return {
     calls,
@@ -114,5 +120,53 @@ describe('wallpaper guard', () => {
     g.tick(true);
     expect(w.calls).toEqual(['refresh', 'set ']);
     expect(w.current()).toBe('');
+  });
+
+  const img = (n: string) => ({ sha256: n.repeat(64), path: `C:\\img\\${n.repeat(64)}.jpg` });
+
+  test('with the lock on the image is enforced', () => {
+    const w = world('C:\\cat.jpg');
+    const g = w.guard();
+    g.tick(true, img('a'));
+    expect(w.current()).toBe(img('a').path);
+    w.change('C:\\dog.png');
+    g.tick(true, img('a'));
+    expect(w.current()).toBe(img('a').path);
+    expect(w.saved()).toBe(img('a').path);
+  });
+
+  test('with the lock on a not yet downloaded image does not lock the old wallpaper', () => {
+    const w = world('C:\\cat.jpg');
+    const g = w.guard();
+    g.tick(true, { sha256: 'a'.repeat(64), path: null });
+    expect(w.saved()).toBeNull();
+    g.tick(true, img('a'));
+    expect(w.current()).toBe(img('a').path);
+  });
+
+  test('with the lock off the image is set once per new sha256', () => {
+    const w = world('C:\\cat.jpg');
+    const g = w.guard();
+    g.tick(false, img('a'));
+    expect(w.current()).toBe(img('a').path);
+    w.change('C:\\dog.png');
+    g.tick(false, img('a'));
+    expect(w.current()).toBe('C:\\dog.png');
+    g.tick(false, img('b'));
+    expect(w.current()).toBe(img('b').path);
+    // Qayta ishga tushganda ham eslab qolinadi.
+    w.change('C:\\dog.png');
+    w.guard().tick(false, img('b'));
+    expect(w.current()).toBe('C:\\dog.png');
+  });
+
+  test('removing the image keeps the current wallpaper', () => {
+    const w = world('C:\\cat.jpg');
+    const g = w.guard();
+    g.tick(true, img('a'));
+    g.tick(true, null);
+    expect(w.current()).toBe(img('a').path);
+    g.tick(false, null);
+    expect(w.current()).toBe(img('a').path);
   });
 });

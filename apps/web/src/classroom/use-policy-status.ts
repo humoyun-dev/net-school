@@ -13,9 +13,12 @@ const POLL_MS = 10_000;
 const ORDER = ['failed', 'partial', 'pending', 'applied'] as const;
 
 type Rules = Record<string, { state: string; code?: string }>;
-const reasonsOf = (rules: Rules | undefined) =>
+// Helper'li qurilmada veb qoidalariga faqat helper (brauzer siyosati) javob beradi: Companion'ning eski/begona
+// `web.*` yozuvi (masalan `extension_missing`) tilni chalkashtirmasin.
+const WEB_RULES = ['web.blocked', 'web.lesson'];
+const reasonsOf = (rules: Rules | undefined, helperReported = false) =>
   Object.entries(rules ?? {})
-    .filter(([, r]) => r.state !== 'applied')
+    .filter(([k, r]) => r.state !== 'applied' && !(helperReported && WEB_RULES.includes(k)))
     // Kodsiz `unsupported` qoida xom kalit ("os.blockAppInstall") o'rniga "OS qo'llab-quvvatlamaydi" matnini oladi.
     .map(([k, r]) => r.code ?? (r.state === 'unsupported' ? 'unsupported_os' : k));
 
@@ -43,8 +46,9 @@ export function usePolicyStatus(roomId: string): Map<string, TilePolicy> {
             if (status === 'applied') continue;
             const reasons = [
               ...reasonsOf(helperRules),
-              ...reasonsOf(d.baseline.companion?.rules as Rules | undefined),
-              ...reasonsOf(d.lesson?.companion?.rules as Rules | undefined),
+              ...reasonsOf(d.baseline.companion?.rules as Rules | undefined, d.baseline.helper !== null),
+              ...reasonsOf(d.lesson?.companion?.rules as Rules | undefined, d.lesson?.helper != null),
+              ...reasonsOf(d.lesson?.helper?.rules as Rules | undefined),
             ];
             next.set(
               d.deviceId,

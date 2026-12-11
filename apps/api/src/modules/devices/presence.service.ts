@@ -45,7 +45,7 @@ export class PresenceService {
   async #activeLock(deviceId: string): Promise<
     | (Omit<
         HelperLockState,
-        'baseline' | 'accountAction' | 'softwareAction' | 'appBlockSuspension' | 'meshAgentOnline'
+        'baseline' | 'lesson' | 'accountAction' | 'softwareAction' | 'appBlockSuspension' | 'meshAgentOnline'
       > & {
         lessonId: string;
         show: string | null;
@@ -77,11 +77,13 @@ export class PresenceService {
   // OS helper uchun bloklash holati: faol dars overlay'ining ko'zgusi, dars yo'q bo'lsa ochiq. Holat yaratmaydi va presence'ni yangilamaydi.
   async lockStateOf(device: AuthenticatedDevice): Promise<HelperLockState> {
     const active = await this.#activeLock(device.id);
+    const hint = await this.policy.hintOf(device, active?.lessonId ?? null);
     return {
       locked: active?.locked ?? false,
       sequence: active?.sequence ?? null,
       leaseSeconds: OVERLAY_LEASE_MS / 1000,
-      baseline: await this.policy.baselineRevision(device.organizationId, device.siteId),
+      baseline: hint.baseline,
+      lesson: hint.lesson,
       accountAction: (await pendingAccountActionOf(this.db, device.id, this.now()))?.id ?? null,
       softwareAction: (await pendingSoftwareOf(this.db, device.id))?.id ?? null,
       appBlockSuspension: (await suspensionsOf(this.db, [device.id], this.now())).get(device.id)?.id ?? null,

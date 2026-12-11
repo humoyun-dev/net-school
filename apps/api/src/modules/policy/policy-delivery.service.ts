@@ -68,7 +68,7 @@ function expectedRules(
   reporter: PolicyReporter,
   noHelper: boolean,
 ): RuleKey[] {
-  if (!noHelper || layer !== 'baseline') return activeRules(layer, doc, reporter);
+  if (!noHelper) return activeRules(layer, doc, reporter);
   return reporter === 'helper' ? [] : [...activeRules(layer, doc, 'companion'), ...activeRules(layer, doc, 'helper')];
 }
 
@@ -116,21 +116,21 @@ export class PolicyDeliveryService {
 
   async devicePolicy(device: PolicyDevice): Promise<DevicePolicy> {
     const baseline = await this.policies.effectiveBaseline(device.organizationId, device.siteId);
+    return { baseline, lesson: await this.#lessonPolicyOf(device) };
+  }
+
+  async #lessonPolicyOf(device: PolicyDevice): Promise<DevicePolicy['lesson']> {
     const lessonId = await this.#activeLessonOf(device.id);
     const layer = lessonId ? await this.policies.lessonLayerOf(device.organizationId, device.siteId, lessonId) : null;
-    return {
-      baseline,
-      lesson:
-        layer && lessonId
-          ? {
-              lessonId,
-              version: layer.version,
-              hash: layer.contentHash,
-              document: layer.document,
-              leaseSeconds: LESSON_POLICY_LEASE_SECONDS,
-            }
-          : null,
-    };
+    return layer && lessonId
+      ? {
+          lessonId,
+          version: layer.version,
+          hash: layer.contentHash,
+          document: layer.document,
+          leaseSeconds: LESSON_POLICY_LEASE_SECONDS,
+        }
+      : null;
   }
 
   async helperPolicy(device: PolicyDevice): Promise<HelperPolicy> {
@@ -143,6 +143,7 @@ export class PolicyDeliveryService {
       appBlockSuspension: suspension
         ? { id: suspension.id, remainingSeconds: remainingSeconds(suspension.endsAt, now) }
         : null,
+      lesson: await this.#lessonPolicyOf(device),
     };
   }
 
@@ -153,7 +154,6 @@ export class PolicyDeliveryService {
     receipt: PolicyReceipt,
     correlationId: string,
   ): Promise<void> {
-    if (reporter === 'helper' && receipt.layer !== 'baseline') throw new ApiError('validation_failed');
     const applied =
       receipt.layer === 'baseline' ? receipt.revision : { lessonId: receipt.lessonId, version: receipt.version };
     const at = new Date(this.now());
@@ -242,6 +242,12 @@ export class PolicyDeliveryService {
         const lessonId = lessonsOf.get(d.id);
         const layer = lessonId ? layers.get(lessonId) : null;
         const lessonReceipt = pick('lesson', 'companion');
+        const lessonHelper = pick('lesson', 'helper');
+        // Bir xil allowlist'li yangi dars eski darsning receipt'ini meros qilmaydi.
+        const sameLesson = (applied: unknown) => {
+          const a = applied as { lessonId?: string; version?: number };
+          return a.lessonId === lessonId && a.version === layer?.version;
+        };
         return {
           deviceId: d.id,
           baseline: {
@@ -255,18 +261,27 @@ export class PolicyDeliveryService {
               ? {
                   desired: { lessonId, version: layer.version },
                   companion: view(lessonReceipt, layer.document, 'lesson', 'companion', none),
-                  status: this.#layerStatus(
-                    layer.document,
-                    'lesson',
-                    'companion',
-                    layer.contentHash,
-                    lessonReceipt,
-                    // Bir xil allowlist'li yangi dars eski darsning receipt'ini meros qilmaydi.
-                    (applied) => {
-                      const a = applied as { lessonId?: string; version?: number };
-                      return a.lessonId === lessonId && a.version === layer.version;
-                    },
-                  ),
+                  helper: view(lessonHelper, layer.document, 'lesson', 'helper', none),
+                  status: worst([
+                    this.#layerStatus(
+                      layer.document,
+                      'lesson',
+                      'companion',
+                      layer.contentHash,
+                      lessonReceipt,
+                      sameLesson,
+                      none,
+                    ),
+                    this.#layerStatus(
+                      layer.document,
+                      'lesson',
+                      'helper',
+                      layer.contentHash,
+                      lessonHelper,
+                      sameLesson,
+                      none,
+                    ),
+                  ]),
                 }
               : null,
           suspendedUntil: suspended.get(d.id)?.endsAt.toISOString() ?? null,

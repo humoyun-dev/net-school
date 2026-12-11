@@ -170,7 +170,7 @@ function PoliciesPanel() {
             void save();
           }}
         >
-          <BaselineFields form={form} onChange={setForm} />
+          <BaselineFields form={form} onChange={setForm} wallpaper={{ siteId }} />
           {confirmFlow.error ? (
             <p role="alert" className="text-[12px] text-destructive">
               {confirmFlow.error}

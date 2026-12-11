@@ -16,6 +16,7 @@ import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sy
 import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
 import { WallpaperGuard } from '../core/wallpaper-guard.ts';
+import { WallpaperImages } from '../core/wallpaper-image.ts';
 import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
 import { currentSessionId, platformFacts } from './platform.ts';
@@ -195,9 +196,16 @@ async function main(): Promise<void> {
     let wallpaperTimer: NodeJS.Timeout | null = null;
     if (process.platform === 'win32') {
       try {
-        const { port, store } = windowsWallpaper(join(app.getPath('userData'), 'wallpaper'));
-        const guard = new WallpaperGuard(port, store, (message, err) => console.error(message, err));
-        wallpaperTimer = setInterval(() => guard.tick(policy.lockWallpaper()), 2000);
+        const wallpaperDir = join(app.getPath('userData'), 'wallpaper');
+        const { port, store } = windowsWallpaper(wallpaperDir);
+        const log = (message: string, err: unknown) => console.error(message, err);
+        const guard = new WallpaperGuard(port, store, log);
+        // Maktab rasmi fonda yuklanadi; 2 soniyalik tick faqat tayyor holatni o'qiydi.
+        const images = new WallpaperImages({ hub, dir: wallpaperDir, log });
+        wallpaperTimer = setInterval(
+          () => guard.tick(policy.lockWallpaper(), images.target(policy.wallpaperImage())),
+          2000,
+        );
         wallpaperTimer.unref();
       } catch (err) {
         console.error('wallpaper guard: skipped', err);

@@ -437,7 +437,14 @@ export function devicePolicy(
       document: {
         web: { blocked: opts.blocked ?? [] },
         browser: { managed: false, incognito: 'allowed', devTools: 'allowed', ...opts.browser },
-        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [], ...opts.os },
+        os: {
+          standardUser: false,
+          blockAppInstall: false,
+          lockWallpaper: false,
+          allowedApps: [],
+          wallpaperImage: null,
+          ...opts.os,
+        },
       },
     },
     lesson: opts.lesson

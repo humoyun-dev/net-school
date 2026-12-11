@@ -12,7 +12,7 @@ import { loadCampusConfig } from '../src/config/config.ts';
 import { auditEvents, campusAuditEvents, centralLink, devices, rooms, sites } from '../src/db/schema.ts';
 import { CampusSyncWorker } from '../src/modules/campus/campus-sync.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
-import { deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
+import { deviceRequest, helperRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { loginAs } from './support/login.ts';
 import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
 
@@ -182,7 +182,11 @@ describe('campus link', () => {
     await seedUser(campus.db.db, campusOrg, 'admin1', [{ role: 'school_admin', siteId: null }]);
     const admin = await loginAs(campus, 'admin1');
     const key = makeDeviceKey();
-    const online = await seedDevice(campus.db.db, campusOrg, campusSite, key.publicKey, { hostname: 'pc-01' });
+    const helperKey = makeDeviceKey();
+    const online = await seedDevice(campus.db.db, campusOrg, campusSite, key.publicKey, {
+      hostname: 'pc-01',
+      helperKey,
+    });
     const offline = await seedDevice(campus.db.db, campusOrg, campusSite, makeDeviceKey().publicKey, {
       hostname: 'pc-02',
     });
@@ -196,12 +200,12 @@ describe('campus link', () => {
     const policy = await deviceRequest(campus, key, online, 'GET', '/api/v1/device/policy', undefined, now);
     const { revision, hash } = policy.json.baseline;
     now += 1;
-    const receipt = await deviceRequest(
+    const receipt = await helperRequest(
       campus,
-      key,
+      helperKey,
       online,
       'PUT',
-      '/api/v1/device/policy/receipt',
+      '/api/v1/device/helper/policy/receipt',
       { layer: 'baseline', revision, hash, rules: { 'web.blocked': { state: 'failed', code: 'no_extension' } } },
       now,
     );

@@ -14,7 +14,7 @@ import {
 const base = (over: Partial<EffectiveBaseline> = {}): EffectiveBaseline => ({
   web: { blocked: [] },
   browser: { managed: false, incognito: 'allowed', devTools: 'allowed' },
-  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
+  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [], wallpaperImage: null },
   ...over,
 });
 const lesson = (mode: LessonDocument['web']['mode'], patterns: string[]): LessonDocument => ({
@@ -116,7 +116,13 @@ describe('layer merge', () => {
     };
     const merged = mergeBaseline(org, site);
     expect(merged.web.blocked).toEqual(['a.com', 'b.com', 'c.com']);
-    expect(merged.os).toEqual({ standardUser: false, blockAppInstall: false, lockWallpaper: true, allowedApps: [] });
+    expect(merged.os).toEqual({
+      standardUser: false,
+      blockAppInstall: false,
+      lockWallpaper: true,
+      allowedApps: [],
+      wallpaperImage: null,
+    });
   });
 
   test('allowed apps union by publisher+product case-insensitively, first name kept, sorted', () => {
@@ -129,6 +135,18 @@ describe('layer merge', () => {
     };
     expect(mergeBaseline(org, site).os.allowedApps).toEqual([tg, zoom]);
     expect(mergeBaseline(null, site).os.allowedApps).toHaveLength(1);
+  });
+
+  test('site image wins over the organisation image', () => {
+    const img = (c: string) => ({ sha256: c.repeat(64), contentType: 'image/png' as const, size: 10 });
+    const org: BaselineDocument = { schemaVersion: 1, os: { wallpaperImage: img('a') } };
+    const site: BaselineDocument = { schemaVersion: 1, os: { wallpaperImage: img('b') } };
+    expect(mergeBaseline(org, site).os.wallpaperImage).toEqual(img('b'));
+    expect(mergeBaseline(org, null).os.wallpaperImage).toEqual(img('a'));
+    // Sayt `null` yoki maydonsiz bo'lsa tashkilot rasmi qoladi.
+    expect(mergeBaseline(org, { schemaVersion: 1, os: { wallpaperImage: null } }).os.wallpaperImage).toEqual(img('a'));
+    expect(mergeBaseline(org, { schemaVersion: 1 }).os.wallpaperImage).toEqual(img('a'));
+    expect(mergeBaseline(null, site).os.wallpaperImage).toEqual(img('b'));
   });
 
   test('no documents give defaults', () => {
@@ -160,11 +178,13 @@ describe('layer merge', () => {
 });
 
 describe('rules and receipt status', () => {
-  test('companion answers for web rules', () => {
-    expect(activeRules('baseline', base(), 'companion')).toEqual([]);
-    expect(activeRules('baseline', base({ web: { blocked: ['a.com'] } }), 'companion')).toEqual(['web.blocked']);
-    expect(activeRules('lesson', lesson('allowlist', []), 'companion')).toEqual(['web.lesson']);
-    expect(activeRules('lesson', lesson('off', []), 'companion')).toEqual([]);
+  test('web rules are expected from the helper', () => {
+    expect(activeRules('baseline', base(), 'helper')).toEqual([]);
+    expect(activeRules('baseline', base({ web: { blocked: ['a.com'] } }), 'helper')).toEqual(['web.blocked']);
+    expect(activeRules('baseline', base({ web: { blocked: ['a.com'] } }), 'companion')).toEqual([]);
+    expect(activeRules('lesson', lesson('allowlist', []), 'helper')).toEqual(['web.lesson']);
+    expect(activeRules('lesson', lesson('off', []), 'helper')).toEqual([]);
+    expect(activeRules('lesson', lesson('allowlist', []), 'companion')).toEqual([]);
   });
 
   test('helper answers for browser and os rules', () => {
@@ -175,7 +195,9 @@ describe('rules and receipt status', () => {
       'browser.onlyManaged',
       'browser.incognito',
     ]);
-    const os = base({ os: { standardUser: true, blockAppInstall: false, lockWallpaper: true, allowedApps: [] } });
+    const os = base({
+      os: { standardUser: true, blockAppInstall: false, lockWallpaper: true, allowedApps: [], wallpaperImage: null },
+    });
     expect(activeRules('baseline', os, 'helper')).toEqual(['os.standardUser', 'os.lockWallpaper']);
     expect(activeRules('baseline', managed, 'companion')).toEqual([]);
   });

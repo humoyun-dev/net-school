@@ -34,6 +34,16 @@ export const allowedAppSchema = z.strictObject({
 
 const allowedDisabled = z.enum(['allowed', 'disabled']);
 
+// Hamma kompyuterga qo'yiladigan oboi rasmi (spec §3): baytlar hub'da `FILES_DIR/wallpapers/<sha256>.<jpg|png>`da,
+// siyosatda faqat uning izi. POST /policies/wallpaper-image javobi ham shu shakl.
+export const WALLPAPER_MAX_BYTES = 10 * 1024 * 1024;
+export const wallpaperImageSchema = z.strictObject({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  contentType: z.enum(['image/jpeg', 'image/png']),
+  size: z.int().min(1).max(WALLPAPER_MAX_BYTES),
+});
+export type WallpaperImage = z.infer<typeof wallpaperImageSchema>;
+
 export const baselineDocumentSchema = z.strictObject({
   schemaVersion: z.literal(1),
   web: z.strictObject({ blocked: patternListSchema }).optional(),
@@ -50,6 +60,7 @@ export const baselineDocumentSchema = z.strictObject({
       blockAppInstall: z.boolean().optional(),
       lockWallpaper: z.boolean().optional(),
       allowedApps: z.array(allowedAppSchema).max(MAX_ALLOWED_APPS).optional(),
+      wallpaperImage: wallpaperImageSchema.nullable().optional(),
     })
     .optional(),
 });
@@ -68,6 +79,8 @@ export const effectiveBaselineSchema = z.object({
     lockWallpaper: z.boolean(),
     // Eski hub (maydonsiz) javobi va eski kesh qatori ham o'qiladi: bo'sh ro'yxat.
     allowedApps: z.array(allowedAppSchema).default([]),
+    // Eski hub ham, eski kesh ham maydonsiz: rasm yo'q.
+    wallpaperImage: wallpaperImageSchema.nullable().default(null),
   }),
 });
 
@@ -147,6 +160,9 @@ export const helperPolicySchema = z.object({
   extensions: z.object({ chrome: extensionIdSchema.nullable(), edge: extensionIdSchema.nullable() }),
   // P2h (dizayn §5.5): dastur taqiqini vaqtincha olib turish lease'i; helper uni monoton taymer bilan sanaydi.
   appBlockSuspension: z.object({ id: z.uuid(), remainingSeconds: z.int().min(1).max(43200) }).nullable(),
+  // Dars qatlami (Companion bilan bir xil shakl): helper uni Chrome/Edge URLBlocklist/URLAllowlist'ga yozadi.
+  // `default(null)` — eski hub javobi ham o'qiladi.
+  lesson: deviceLessonPolicySchema.nullable().default(null),
 });
 export type HelperPolicy = z.infer<typeof helperPolicySchema>;
 
@@ -197,7 +213,12 @@ export const policyStatusSchema = z.object({
         status: layerStatusSchema,
       }),
       lesson: z
-        .object({ desired: lessonRevisionSchema, companion: receiptViewSchema.nullable(), status: layerStatusSchema })
+        .object({
+          desired: lessonRevisionSchema,
+          companion: receiptViewSchema.nullable(),
+          helper: receiptViewSchema.nullable().default(null),
+          status: layerStatusSchema,
+        })
         .nullable(),
       // Dastur taqiqi vaqtincha olib turilgan bo'lsa — tugash vaqti.
       suspendedUntil: timestamp.nullable(),

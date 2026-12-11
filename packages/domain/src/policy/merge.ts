@@ -7,18 +7,37 @@ export interface AllowedApp {
   product: string;
 }
 
+// Oboi rasmi izi: baytlar hub'da, Companion SHA-256 bo'yicha yuklab oladi va tekshiradi.
+export interface WallpaperImage {
+  sha256: string;
+  contentType: 'image/jpeg' | 'image/png';
+  size: number;
+}
+
 // Bazaviy qatlam hujjati (tashkilot yoki site). Maydon yo'q — shu ko'lam hech narsa qo'shmaydi.
 export interface BaselineDocument {
   schemaVersion: 1;
   web?: { blocked: UrlPattern[] };
   browser?: { managed?: boolean; incognito?: 'allowed' | 'disabled'; devTools?: 'allowed' | 'disabled' };
-  os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean; allowedApps?: AllowedApp[] };
+  os?: {
+    standardUser?: boolean;
+    blockAppInstall?: boolean;
+    lockWallpaper?: boolean;
+    allowedApps?: AllowedApp[];
+    wallpaperImage?: WallpaperImage | null;
+  };
 }
 
 export interface EffectiveBaseline {
   web: { blocked: UrlPattern[] };
   browser: { managed: boolean; incognito: 'allowed' | 'disabled'; devTools: 'allowed' | 'disabled' };
-  os: { standardUser: boolean; blockAppInstall: boolean; lockWallpaper: boolean; allowedApps: AllowedApp[] };
+  os: {
+    standardUser: boolean;
+    blockAppInstall: boolean;
+    lockWallpaper: boolean;
+    allowedApps: AllowedApp[];
+    wallpaperImage: WallpaperImage | null;
+  };
 }
 
 export interface LessonDocument {
@@ -80,6 +99,8 @@ export function mergeBaseline(org: BaselineDocument | null, site: BaselineDocume
       blockAppInstall: any((d) => d.os?.blockAppInstall),
       lockWallpaper: any((d) => d.os?.lockWallpaper),
       allowedApps: unionApps(...docs.map((d) => d.os?.allowedApps)),
+      // Birlashmaydi (bitta rasm): sayt rasmi tashkilotnikidan ustun; null/yo'q — tashkilotnikini qoldiradi.
+      wallpaperImage: docs.findLast((d) => d.os?.wallpaperImage)?.os?.wallpaperImage ?? null,
     },
   };
 }
@@ -99,14 +120,13 @@ export function activeRules(
   reporter: PolicyReporter,
 ): RuleKey[] {
   if (layer === 'lesson') {
-    return reporter === 'companion' && (doc as LessonDocument).web.mode !== 'off' ? ['web.lesson'] : [];
+    return reporter === 'helper' && (doc as LessonDocument).web.mode !== 'off' ? ['web.lesson'] : [];
   }
   const b = doc as EffectiveBaseline;
   const rules: RuleKey[] = [];
-  if (reporter === 'companion') {
-    if (b.web.blocked.length > 0) rules.push('web.blocked');
-    return rules;
-  }
+  // Veb qoidalari brauzer siyosati orqali helper'da (Chrome/Edge URLBlocklist); Companion bazaviy qoidalarga javob bermaydi.
+  if (reporter === 'companion') return rules;
+  if (b.web.blocked.length > 0) rules.push('web.blocked');
   if (b.browser.managed) rules.push('browser.managed', 'browser.onlyManaged');
   if (b.browser.incognito === 'disabled') rules.push('browser.incognito');
   if (b.browser.devTools === 'disabled') rules.push('browser.devTools');

@@ -102,7 +102,19 @@ describe('device policy', () => {
     expect(res.json.extensions).toEqual({ chrome: CHROME_ID, edge: null });
     expect(res.json.appBlockSuspension).toBeNull();
     expect(res.json.baseline.revision).toEqual({ org: 0, site: 0 });
-    expect(res.json).not.toHaveProperty('lesson');
+    expect(res.json.lesson).toBeNull();
+  });
+
+  test('helper policy carries the active lesson web layer', async () => {
+    const lessonId = (await startLesson(app, teacher, roomId)).json.id;
+    await putLesson(lessonId, 'blocklist', ['game.com']);
+    const res = await asHelper('GET', HELPER_POLICY);
+    const companion = (await asCompanion('GET', DEVICE_POLICY)).json.lesson;
+    expect(res.json.lesson).toMatchObject({ lessonId, version: 1, leaseSeconds: 120 });
+    expect(res.json.lesson.document.web).toEqual({ mode: 'blocklist', patterns: ['game.com'] });
+    expect(res.json.lesson).toEqual(companion);
+    await endLesson(app, teacher, lessonId);
+    expect((await asHelper('GET', HELPER_POLICY)).json.lesson).toBeNull();
   });
 
   test('heartbeat and lock-state carry the policy hint', async () => {
@@ -114,6 +126,17 @@ describe('device policy', () => {
     const after = await asCompanion('POST', '/api/v1/device/heartbeat', {});
     expect(after.json.policy).toEqual({ baseline: { org: 1, site: 0 }, lesson: { lessonId, version: 1 } });
     expect((await asHelper('GET', '/api/v1/device/helper/lock-state')).json.baseline).toEqual({ org: 1, site: 0 });
+  });
+
+  test('helper lock-state carries the lesson revision and null without a lesson', async () => {
+    const LOCK_STATE = '/api/v1/device/helper/lock-state';
+    expect((await asHelper('GET', LOCK_STATE)).json.lesson).toBeNull();
+    const lessonId = (await startLesson(app, teacher, roomId)).json.id;
+    expect((await asHelper('GET', LOCK_STATE)).json.lesson).toBeNull();
+    await putLesson(lessonId, 'blocklist', ['game.com']);
+    expect((await asHelper('GET', LOCK_STATE)).json.lesson).toEqual({ lessonId, version: 1 });
+    await endLesson(app, teacher, lessonId);
+    expect((await asHelper('GET', LOCK_STATE)).json.lesson).toBeNull();
   });
 
   test('an older receipt does not overwrite a newer one', async () => {
@@ -138,11 +161,12 @@ describe('device policy', () => {
     await putBaseline({ web: { blocked: ['a.com'] }, browser: { managed: true } }, '0');
     const b = (await asCompanion('GET', DEVICE_POLICY)).json.baseline;
     const base = { layer: 'baseline', revision: b.revision, hash: b.hash };
-    await asCompanion('PUT', DEVICE_RECEIPT, { ...base, rules: { 'web.blocked': { state: 'applied' } } });
+    await asCompanion('PUT', DEVICE_RECEIPT, { ...base, rules: {} });
     expect((await status()).baseline.status).toBe('pending');
     await asHelper('PUT', HELPER_RECEIPT, {
       ...base,
       rules: {
+        'web.blocked': { state: 'applied' },
         'browser.managed': { state: 'applied' },
         'browser.onlyManaged': { state: 'failed', code: 'unmanaged_browser' },
       },
@@ -155,20 +179,24 @@ describe('device policy', () => {
     });
     await asHelper('PUT', HELPER_RECEIPT, {
       ...base,
-      rules: { 'browser.managed': { state: 'applied' }, 'browser.onlyManaged': { state: 'applied' } },
+      rules: {
+        'web.blocked': { state: 'applied' },
+        'browser.managed': { state: 'applied' },
+        'browser.onlyManaged': { state: 'applied' },
+      },
     });
     expect((await status()).baseline.status).toBe('applied');
     await putBaseline({ web: { blocked: ['b.com'] }, browser: { managed: true } }, '1');
     expect((await status()).baseline.status).toBe('pending');
   });
 
-  test('lesson layer status follows the companion receipt', async () => {
+  test('lesson layer status follows the helper receipt', async () => {
     const lessonId = (await startLesson(app, teacher, roomId)).json.id;
     expect((await status()).lesson).toBeNull();
     await putLesson(lessonId, 'allowlist', ['x.com']);
     const l = (await asCompanion('GET', DEVICE_POLICY)).json.lesson;
     expect((await status()).lesson).toMatchObject({ desired: { lessonId, version: 1 }, status: 'pending' });
-    await asCompanion('PUT', DEVICE_RECEIPT, {
+    await asHelper('PUT', HELPER_RECEIPT, {
       layer: 'lesson',
       lessonId,
       version: 1,
@@ -178,16 +206,28 @@ describe('device policy', () => {
     expect((await status()).lesson.status).toBe('applied');
   });
 
-  test('helper cannot report the lesson layer', async () => {
+  test('a lesson receipt from the helper applies the lesson layer', async () => {
     const lessonId = (await startLesson(app, teacher, roomId)).json.id;
-    const res = await asHelper('PUT', HELPER_RECEIPT, {
-      layer: 'lesson',
-      lessonId,
-      version: 1,
-      hash: '0'.repeat(64),
-      rules: {},
-    });
-    expect(res.status).toBe(400);
+    await putLesson(lessonId, 'allowlist', ['x.com']);
+    const l = (await asHelper('GET', HELPER_POLICY)).json.lesson;
+    const receipt = (rules: unknown, version = 1) => ({ layer: 'lesson', lessonId, version, hash: l.hash, rules });
+    expect(
+      (await asHelper('PUT', HELPER_RECEIPT, receipt({ 'web.lesson': { state: 'failed', code: 'apply_failed' } })))
+        .status,
+    ).toBe(204);
+    const failed = await status();
+    expect(failed.lesson.status).toBe('failed');
+    expect(failed.lesson.helper.rules['web.lesson']).toEqual({ state: 'failed', code: 'apply_failed' });
+    // Companion receipt'i endi lesson qatlamini tasdiqlamaydi: helper'siz qurilma emas.
+    await asHelper('PUT', HELPER_RECEIPT, receipt({ 'web.lesson': { state: 'applied' } }));
+    expect((await status()).lesson.status).toBe('applied');
+    // Eski versiya yangisini bosmaydi.
+    await asHelper('PUT', HELPER_RECEIPT, receipt({ 'web.lesson': { state: 'failed' } }, 1));
+    const [row] = await app.db.db
+      .select()
+      .from(policyReceipts)
+      .where(and(eq(policyReceipts.deviceId, deviceId), eq(policyReceipts.reporter, 'helper')));
+    expect(row?.applied).toEqual({ lessonId, version: 1 });
   });
 
   test('drift repair is audited', async () => {
@@ -217,11 +257,27 @@ describe('device policy', () => {
     expect(own.status).toBe(200);
   });
 
+  test('web rules are expected from the helper', async () => {
+    await putBaseline({ web: { blocked: ['a.com'] } }, '0');
+    const b = (await asCompanion('GET', DEVICE_POLICY)).json.baseline;
+    const base = { layer: 'baseline', revision: b.revision, hash: b.hash };
+    // Companion web.blocked'ni endi hal qilmaydi: helper receipt'i kutiladi.
+    await asCompanion('PUT', DEVICE_RECEIPT, { ...base, rules: { 'web.blocked': { state: 'applied' } } });
+    expect((await status()).baseline.status).toBe('pending');
+    await asHelper('PUT', HELPER_RECEIPT, {
+      ...base,
+      rules: { 'web.blocked': { state: 'failed', code: 'no_policy' } },
+    });
+    expect((await status()).baseline.status).toBe('failed');
+    await asHelper('PUT', HELPER_RECEIPT, { ...base, rules: { 'web.blocked': { state: 'applied' } } });
+    expect((await status()).baseline.status).toBe('applied');
+  });
+
   test('a new lesson with the same allowlist does not reuse the old receipt', async () => {
     const first = (await startLesson(app, teacher, roomId)).json.id;
     await putLesson(first, 'allowlist', ['x.com']);
     const l = (await asCompanion('GET', DEVICE_POLICY)).json.lesson;
-    await asCompanion('PUT', DEVICE_RECEIPT, {
+    await asHelper('PUT', HELPER_RECEIPT, {
       layer: 'lesson',
       lessonId: first,
       version: 1,
@@ -238,7 +294,7 @@ describe('device policy', () => {
   test('a receipt older than the staleness window is pending', async () => {
     await putBaseline({ web: { blocked: ['a.com'] } }, '0');
     const b = (await asCompanion('GET', DEVICE_POLICY)).json.baseline;
-    await asCompanion('PUT', DEVICE_RECEIPT, {
+    await asHelper('PUT', HELPER_RECEIPT, {
       layer: 'baseline',
       revision: b.revision,
       hash: b.hash,
@@ -297,6 +353,27 @@ describe('device policy', () => {
       expect(await summary()).toEqual({ applied: 1, failed: 0, unsupported: 3, pending: 0 });
     });
 
+    test('a helperless device still expects web rules from the companion', async () => {
+      await putBaseline({ web: { blocked: ['a.com'] } }, '0');
+      await setCapabilities(report('chromeos', 'unsupported'));
+      expect((await status()).baseline.status).toBe('pending');
+      await sendCompanion({ 'web.blocked': { state: 'applied' } });
+      expect((await status()).baseline.status).toBe('applied');
+
+      const lessonId = (await startLesson(app, teacher, roomId)).json.id;
+      await putLesson(lessonId, 'allowlist', ['x.com']);
+      const l = (await asCompanion('GET', DEVICE_POLICY)).json.lesson;
+      expect((await status()).lesson.status).toBe('pending');
+      await asCompanion('PUT', DEVICE_RECEIPT, {
+        layer: 'lesson',
+        lessonId,
+        version: 1,
+        hash: l.hash,
+        rules: { 'web.lesson': { state: 'applied' } },
+      });
+      expect((await status()).lesson.status).toBe('applied');
+    });
+
     test('a baseline without browser or os rules is applied from the companion receipt', async () => {
       await putBaseline({ web: { blocked: ['a.com'] } }, '0');
       await setCapabilities(report('chromeos', 'unsupported'));
@@ -309,7 +386,7 @@ describe('device policy', () => {
       await setCapabilities(report('windows', 'available'));
       await sendCompanion({ 'web.blocked': { state: 'applied' } });
       expect((await status()).baseline.status).toBe('pending');
-      expect(await summary()).toEqual({ applied: 1, failed: 0, unsupported: 0, pending: 3 });
+      expect(await summary()).toEqual({ applied: 0, failed: 0, unsupported: 0, pending: 4 });
     });
 
     test('a device whose os.restrictions is unsupported has no helper either', async () => {
