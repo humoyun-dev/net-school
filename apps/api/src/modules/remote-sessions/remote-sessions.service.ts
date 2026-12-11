@@ -190,6 +190,17 @@ export class RemoteSessionsService {
       target: { ...target, roomId: device.roomId },
       lessonId: null,
       deviceId: device.id,
+      // Xona o'qilgandan keyin ko'chirilgan/retire bo'lgan qurilmada sessiya noto'g'ri xonaga yozilmaydi.
+      recheck: async (tx) => {
+        const [live] = await tx
+          .select({ roomId: devices.roomId, retiredAt: devices.retiredAt })
+          .from(devices)
+          .where(eq(devices.id, device.id))
+          .for('share');
+        if (!live || live.retiredAt || live.roomId !== device.roomId) {
+          throw new ApiError('conflict', 'Device has left the room');
+        }
+      },
     });
   }
 
@@ -209,6 +220,7 @@ export class RemoteSessionsService {
     },
   ) {
     const { input, target, deviceId } = p;
+    const actor = this.access.actor(ctx);
     // Takroriy so'rov darvozadan oldin: sessiyaning joriy holati (ticket saqlanmaydi, javobda ham yo'q).
     const stored = await this.idempotency.replay<RemoteSession>(ctx, p.scope, p.key, input);
     if (stored) return { status: stored.status, body: await this.#settled(stored.body.id) };
@@ -232,7 +244,7 @@ export class RemoteSessionsService {
           ...target,
           lessonId: p.lessonId,
           deviceId,
-          actorUserId: this.access.actor(ctx).userId,
+          actorUserId: actor.userId,
           mode: input.mode,
           status: 'opening',
           openedAt: at,
@@ -423,7 +435,7 @@ export class RemoteSessionsService {
   async #reachableDevice(siteId: string, deviceId: string): Promise<UpstreamDeviceRef> {
     if (!this.gateway.enabled) throw new ApiError('capability_unavailable', 'Remote desktop is not configured');
     const [site] = await this.db.select().from(sites).where(eq(sites.id, siteId));
-    if (!site) throw new Error('lesson site missing');
+    if (!site) throw new Error('device site missing');
     const { port, scope } = requirePort(this.factory, this.config.meshInstanceId, site);
     const [binding] = await this.db
       .select()

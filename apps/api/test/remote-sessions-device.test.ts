@@ -31,6 +31,7 @@ beforeEach(async () => {
   start += 3_600_000;
   now = start;
   mesh.nodes.clear();
+  mesh.beforeList = null;
   remote.reset();
   await app.db.reset();
   ({ orgId, siteId } = await seedOrg(app.db.db));
@@ -166,6 +167,22 @@ describe('remote sessions without a lesson', () => {
     const b = await openDevice(admin, d, { mode: 'view' }, key);
     expect(b.json.id).toBe(a.json.id);
     expect(await app.db.db.select().from(remoteSessions)).toHaveLength(1);
+  });
+
+  test('moving the device to another room during the agent check does not open a session', async () => {
+    const d = await device();
+    const other = await seedRoom(app.db.db, orgId, siteId, '102');
+    mesh.beforeList = async () => {
+      mesh.beforeList = null;
+      const move = await app.request('PUT', `/api/v1/devices/${d}/room`, { body: { roomId: other }, cookie: admin });
+      expect(move.status).toBe(200);
+    };
+    const res = await openDevice(admin, d, { mode: 'control' });
+    expect(res.status).toBe(409);
+    expect(res.json.error.code).toBe('conflict');
+    expect(await app.db.db.select().from(remoteSessions)).toHaveLength(0);
+    expect(await app.db.db.select().from(controlLeases)).toHaveLength(0);
+    expect(remote.opened).toHaveLength(0);
   });
 
   test('unbinding a device closes its admin session as device_left', async () => {
