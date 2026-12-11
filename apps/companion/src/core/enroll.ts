@@ -56,14 +56,15 @@ export async function enroll(input: EnrollInput): Promise<DeviceConfig> {
       throw new EnrollError('invalid_ca', err instanceof Error ? err.message : 'invalid CA');
     }
   }
-  // Hub'ga murojaatdan oldin: yozib bo'lmasa token sarflanmaydi va hub'da yetim qurilma qolmaydi.
-  ensureWritable(input.dir);
   const key = generateDeviceKey();
   const proof = claimProof(createPrivateKey(key.privateKeyPem), input.token, key.publicKey);
   // Windows OS helper (P2d1) hub'ga o'z kaliti bilan murojaat qiladi. Kalitni helper o'z katalogida yaratadi;
   // bu yerga faqat ochiq kalit va proof keladi. Token sarflanishidan oldin: helper yiqilsa claim bo'lmaydi.
   const { dataRootReplaced, ...helperClaim } = input.helper ? await input.helper.helperKey(input.token) : {};
   if (dataRootReplaced) input.warn?.(DATA_ROOT_REPLACED_WARNING);
+  // Hub'ga murojaatdan oldin: yozib bo'lmasa token sarflanmaydi. helper-key'dan KEYIN: `%ProgramData%\NetSchool`ni
+  // avval helper himoyalab yaratadi, aks holda u o'zimiz yaratgan katalogni "ishonchsiz" deb o'chiradi.
+  ensureWritable(input.dir);
   const hub = new HubClient({ origin: input.hubOrigin, ca: input.ca, signer: null });
   try {
     const claimed = await hub.json(
