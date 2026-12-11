@@ -245,6 +245,19 @@ describe('baseline policy', () => {
       expect((await restore('?confirmDeviceCount=2')).status).toBe(201);
     });
 
+    test('confirmDeviceCount that is not a number is 400 validation_failed', async () => {
+      await pcs(siteId, 2);
+      for (const bad of ['abc', '-1', '1.5', '']) {
+        const res = await app.request('PUT', `${path()}${path().includes('?') ? '&' : '?'}confirmDeviceCount=${bad}`, {
+          body: blocking(),
+          cookie: admin,
+          headers: { 'if-match': '0' },
+        });
+        expect(res.status, bad).toBe(400);
+        expect(res.json.error.code, bad).toBe('validation_failed');
+      }
+    });
+
     test('site scope counts only that site, without retired devices', async () => {
       const [, b] = await pcs(siteId, 2);
       await pcs(otherSiteId, 3);

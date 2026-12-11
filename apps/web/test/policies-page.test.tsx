@@ -188,4 +188,33 @@ describe('policies page', () => {
     expect(sent.find((s) => s.method === 'PUT')?.path).toBe('/api/v1/policies/baseline?confirmDeviceCount=3');
     expect(await screen.findByText('Saqlandi: versiya 2')).toBeTruthy();
   });
+
+  test('saving with the block already enabled sends no confirmation', async () => {
+    const { sent } = setup({
+      impact: 3,
+      current: version(1, { schemaVersion: 1, os: { blockAppInstall: true } }),
+    });
+    const box = (await screen.findByLabelText('Bloklangan saytlar')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'game.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));
+    expect(sent.find((s) => s.method === 'PUT')?.path).toBe('/api/v1/policies/baseline');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('restoring a version that enables the block asks for confirmation', async () => {
+    const on = version(1, { schemaVersion: 1, os: { blockAppInstall: true } });
+    const off = version(2, { schemaVersion: 1 });
+    const { sent } = setup({ impact: 4, current: off, versions: [off, on] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tiklash v1' }));
+    expect(await screen.findByText('4 ta kompyuter')).toBeTruthy();
+    expect(sent.filter((s) => s.path.endsWith('/restore'))).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Qurilmalar sonini yozing'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tasdiqlash' }));
+    await waitFor(() => expect(sent.some((s) => s.path.endsWith('/restore?confirmDeviceCount=4'))).toBe(true));
+    expect(sent.find((s) => s.path.includes('/restore'))).toMatchObject({
+      method: 'POST',
+      path: `/api/v1/policies/baseline/versions/${on.id}/restore?confirmDeviceCount=4`,
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { auditEvents, commandTargets, events, idempotencyKeys, lessons, outbox, users } from '../src/db/schema.ts';
+import { SuspensionService } from '../src/modules/policy/suspension.service.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { setCapabilities, setHeartbeat } from './support/caps.ts';
@@ -101,6 +102,22 @@ describe('maintenance worker', () => {
       .where(and(eq(auditEvents.action, 'lesson.end'), eq(auditEvents.result, 'succeeded')));
     expect(audit.map((x) => [x.actorUserId, (x.details as { reason: string }).reason])).toEqual([[null, 'timeout']]);
     expect((await worker.tick(now + 60_000)).endedLessons).toBe(0);
+  });
+
+  test('a failing auxiliary expiry does not stop lesson auto-end', async () => {
+    const lesson = (await startLesson(app, teacher, roomId, { durationMinutes: 5 })).json;
+    const spy = vi
+      .spyOn(app.get<SuspensionService>(SuspensionService), 'expireDue')
+      .mockRejectedValue(new Error('boom'));
+    try {
+      now += 5 * 60_000;
+      await expect(worker.tick(now)).rejects.toThrow('boom');
+      const [row] = await app.db.db.select().from(lessons).where(eq(lessons.id, lesson.id));
+      expect(row).toMatchObject({ status: 'ended', endReason: 'timeout' });
+    } finally {
+      spy.mockRestore();
+      now += 60_000; // keyingi testlar uchun tozalash oynasi
+    }
   });
 
   test('old idempotency keys, outbox rows and events are purged', async () => {

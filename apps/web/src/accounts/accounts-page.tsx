@@ -135,7 +135,7 @@ function AccountsPanel() {
         }
       >
         {opened ? (
-          <AccountDetail id={opened} onBack={() => setOpened(null)} />
+          <AccountDetail key={opened} id={opened} onBack={() => setOpened(null)} />
         ) : (
           <AccountList key={refresh} onOpen={setOpened} />
         )}

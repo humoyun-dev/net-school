@@ -64,11 +64,23 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     purged: number;
   }> {
     const expiredTargets = await this.#expire(now);
-    const expiredAccountTargets = await this.accounts.expireDue(now);
-    await this.rollout.advanceAll(now);
-    await this.suspensions.expireDue(now);
-    await this.campusActions.expireDue(now);
-    await this.media.expireShows(now);
+    // Yordamchi muddat qadamlari bir-birini to'xtatmaydi: biri doimiy xato bersa ham dars tugashi, sessiya muddati va
+    // tozalash ishlayveradi; xato oxirida qayta tashlanadi (worker tick'ni muvaffaqiyatsiz deb biladi).
+    const failures: unknown[] = [];
+    const settle = async <T>(step: string, run: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await run();
+      } catch (err) {
+        failures.push(err);
+        this.#log.warn(`Maintenance step ${step} failed: ${err instanceof Error ? err.message : String(err)}`);
+        return undefined;
+      }
+    };
+    const expiredAccountTargets = (await settle('accounts', () => this.accounts.expireDue(now))) ?? 0;
+    await settle('rollout', () => this.rollout.advanceAll(now));
+    await settle('suspensions', () => this.suspensions.expireDue(now));
+    await settle('campus', () => this.campusActions.expireDue(now));
+    await settle('media', () => this.media.expireShows(now));
     const endedLessons = await this.#endOverdue(now);
     const expiredSessions = await this.#expireSessions(now);
     // Tozalash og'ir: daqiqada bir marta.
@@ -79,6 +91,8 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
       purged = (await this.#purge(now)) + (await this.files.purge(now));
       this.#lastPurge = now;
     }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, `${failures.length} maintenance steps failed`);
     return { expiredTargets, expiredAccountTargets, endedLessons, expiredSessions, purged };
   }
 
