@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { baselineDocumentSchema } from './policy.ts';
+import { powerActionTypeSchema, powerScopeSchema } from './power.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -45,7 +47,19 @@ export const campusSnapshotSchema = z
   .strictObject({
     hubVersion: z.string().max(100),
     takenAt: timestamp,
-    sites: z.array(z.strictObject({ id: z.uuid(), name: nameSchema })).max(100),
+    sites: z
+      .array(
+        z.strictObject({
+          id: z.uuid(),
+          name: nameSchema,
+          // Bino bazaviy siyosatining joriy versiyasi (markaz tahrirlashi uchun); 1-bo'lak kampuslari yubormaydi.
+          baseline: z
+            .strictObject({ version: z.int().min(1), document: baselineDocumentSchema })
+            .nullable()
+            .optional(),
+        }),
+      )
+      .max(100),
     rooms: z.array(z.strictObject({ id: z.uuid(), siteId: z.uuid(), name: nameSchema })).max(2000),
     devices: z
       .array(
@@ -95,9 +109,79 @@ export const campusAuditEventSchema = z.strictObject({
 });
 export type CampusAuditEvent = z.infer<typeof campusAuditEventSchema>;
 
+// P3c 2-bo'lak: markazdan kampusga amal. Tur ro'yxati yopiq; ko'lam faqat kampus snapshot'idagi ID'lar.
+const [, sitesScope, roomsScope, devicesScope] = powerScopeSchema.options;
+export const campusPowerScopeSchema = z.discriminatedUnion('kind', [sitesScope, roomsScope, devicesScope]);
+export const campusPowerPayloadSchema = z.strictObject({
+  type: powerActionTypeSchema,
+  scope: campusPowerScopeSchema,
+  confirmDeviceCount: z.int().min(0),
+});
+export const campusBaselinePayloadSchema = z.strictObject({
+  siteId: z.uuid(),
+  // null — binoda hali siyosat yo'q.
+  expectedVersion: z.int().min(1).nullable(),
+  document: baselineDocumentSchema,
+  // Faqat dastur taqiqini yoqishda kerak (kampus o'z qurilmalar soniga solishtiradi).
+  confirmDeviceCount: z.int().min(0).optional(),
+});
+export const createCampusActionSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('power'), payload: campusPowerPayloadSchema }),
+  z.strictObject({ kind: z.literal('baseline'), payload: campusBaselinePayloadSchema }),
+]);
+export type CreateCampusAction = z.infer<typeof createCampusActionSchema>;
+
+export const campusActionStatusSchema = z.enum([
+  'pending',
+  'delivered',
+  'done',
+  'failed',
+  'rejected',
+  'expired',
+  'cancelled',
+]);
+const requestedBySchema = z.object({ id: z.uuid(), name: z.string() });
+
+export const campusActionSchema = z.object({
+  id: z.uuid(),
+  hubId: z.uuid(),
+  kind: z.enum(['power', 'baseline']),
+  payload: z.record(z.string(), z.unknown()),
+  requestedBy: requestedBySchema,
+  createdAt: timestamp,
+  expiresAt: timestamp,
+  deliveredAt: timestamp.nullable(),
+  status: campusActionStatusSchema,
+  result: z.object({ code: z.string().nullable(), summary: z.record(z.string(), z.unknown()) }).nullable(),
+  updatedAt: timestamp,
+});
+export type CampusAction = z.infer<typeof campusActionSchema>;
+
+// Sync javobida. Tur va payload bu yerda erkin: kampus noma'lum turni o'zi `rejected/unsupported_action` qiladi
+// (bitta yangi tur butun javobni va audit kursorini to'xtatib qo'ymasin); payload'ni har tur bo'yicha o'zi tekshiradi.
+export const campusDeliveredActionSchema = z.object({
+  id: z.uuid(),
+  kind: z.string().max(100),
+  payload: z.unknown(),
+  requestedBy: requestedBySchema,
+  expiresAt: timestamp,
+});
+export type CampusDeliveredAction = z.infer<typeof campusDeliveredActionSchema>;
+
+// running — kampus bajaryapti (summary yangilanadi); qolganlari terminal.
+export const campusActionResultSchema = z.strictObject({
+  id: z.uuid(),
+  status: z.enum(['done', 'failed', 'rejected', 'running']),
+  code: z.string().max(100).nullable(),
+  summary: z.record(z.string(), z.unknown()),
+});
+export type CampusActionResult = z.infer<typeof campusActionResultSchema>;
+
 export const campusSyncSchema = z.strictObject({
   snapshot: campusSnapshotSchema,
   audit: z.array(campusAuditEventSchema).max(500),
+  // 1-bo'lak kampuslari yubormaydi.
+  actionResults: z.array(campusActionResultSchema).max(100).default([]),
 });
 export type CampusSync = z.infer<typeof campusSyncSchema>;
 
@@ -105,8 +189,12 @@ export type CampusSync = z.infer<typeof campusSyncSchema>;
 export const campusAuditCursorSchema = z.strictObject({ at: timestamp, id: z.uuid() });
 export type CampusAuditCursor = z.infer<typeof campusAuditCursorSchema>;
 
-// Markaz qabul qilgan partiyaning eng katta (at, id) si; bo'sh partiyada null.
-export const campusSyncResultSchema = z.object({ auditCursor: campusAuditCursorSchema.nullable() });
+// Markaz qabul qilgan partiyaning eng katta (at, id) si; bo'sh partiyada null. `actions` — yetkaziladigan amallar
+// (1-bo'lak markazi yubormaydi).
+export const campusSyncResultSchema = z.object({
+  auditCursor: campusAuditCursorSchema.nullable(),
+  actions: z.array(campusDeliveredActionSchema).max(20).default([]),
+});
 export type CampusSyncResult = z.infer<typeof campusSyncResultSchema>;
 
 export const campusHubDetailSchema = campusHubSchema.extend({
@@ -133,3 +221,7 @@ export const campusAuditPageSchema = z.object({
   next: campusAuditCursorSchema.nullable(),
 });
 export type CampusAuditPage = z.infer<typeof campusAuditPageSchema>;
+
+export const campusActionsQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});

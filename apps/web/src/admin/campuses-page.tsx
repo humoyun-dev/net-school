@@ -18,6 +18,7 @@ import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
 import { Field, Input } from '../ui/input.tsx';
 import { Section } from '../ui/section.tsx';
+import { CampusActions } from './campus-actions.tsx';
 import { FormDialog, useLoad } from './common.tsx';
 import { CopyButton, SecretOnce } from './secret-once.tsx';
 
@@ -229,6 +230,11 @@ function CampusDetail({ hub }: { hub: CampusHub }) {
               )}
             </div>
           </Section>
+          <CampusActions
+            hubId={hub.id}
+            snapshot={snapshot}
+            blocked={detail.data.revokedAt ? 'revoked' : stale ? 'stale' : null}
+          />
           <SnapshotSites snapshot={snapshot} stale={stale} />
         </>
       )}

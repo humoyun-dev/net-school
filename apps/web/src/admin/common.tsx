@@ -61,6 +61,7 @@ export function FormDialog(props: {
   submitLabel: string;
   destructive?: boolean;
   disabled?: boolean;
+  className?: string;
   onSubmit: () => Promise<void>;
   onClose: () => void;
   children?: ReactNode;
@@ -71,7 +72,7 @@ export function FormDialog(props: {
   const [error, setError] = useState<string | null>(null);
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent aria-describedby={undefined} className={props.className}>
         <DialogTitle>{props.title}</DialogTitle>
         {props.description && <DialogDescription className="mt-1">{props.description}</DialogDescription>}
         <form

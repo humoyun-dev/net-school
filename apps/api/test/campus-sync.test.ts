@@ -128,6 +128,7 @@ describe('campus sync', () => {
     expect(res.status).toBe(200);
     expect(campusSyncResultSchema.parse(res.json)).toEqual({
       auditCursor: { at: '2026-12-09T10:00:03.250123Z', id: audit[1]?.id },
+      actions: [],
     });
 
     const got = await detail(hubId);
@@ -160,7 +161,7 @@ describe('campus sync', () => {
     const second = { ...snapshot(1), hubVersion: '1.0.0', activeLessons: 0 };
     const res = await sync(key, hubId, { snapshot: second, audit: [] });
     expect(res.status).toBe(200);
-    expect(res.json).toEqual({ auditCursor: null });
+    expect(res.json).toEqual({ auditCursor: null, actions: [] });
 
     const got = await detail(hubId);
     expect(got.json.snapshot).toEqual(second);

@@ -1214,6 +1214,46 @@ export const campusAuditEvents = pgTable(
   ],
 );
 
+// P3c 2-bo'lak: markazdan kampusga amal navbati. Kampus sinxronlashda tortadi (pending → delivered), natijani keyingi
+// sinxronlashda qaytaradi (done | failed | rejected); yetkazilmagani muddatida expired, faqat pending bekor qilinadi.
+export const campusActions = pgTable(
+  'campus_actions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    hubId: uuid('hub_id')
+      .notNull()
+      .references(() => campusHubs.id),
+    kind: text('kind').notNull(),
+    payload: jsonb('payload').notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    status: text('status').notNull(),
+    // { code, summary } — kampus natijasi (running'da oraliq summary).
+    result: jsonb('result'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campus_actions_requester_fk',
+      columns: [t.organizationId, t.requestedBy],
+      foreignColumns: [users.organizationId, users.id],
+    }),
+    check('campus_actions_kind', sql`${t.kind} in ('power', 'baseline')`),
+    check(
+      'campus_actions_status',
+      sql`${t.status} in ('pending', 'delivered', 'done', 'failed', 'rejected', 'expired', 'cancelled')`,
+    ),
+    index('campus_actions_hub_created').on(t.hubId, t.createdAt.desc(), t.id.desc()),
+    // Yetkazish va muddat: faqat ochiq amallar.
+    index('campus_actions_open').on(t.hubId, t.createdAt, t.id).where(sql`${t.status} in ('pending', 'delivered')`),
+  ],
+);
+
 // P3c kampus tomoni: markaz bilan bog' (yagona qator, id = 1). Maxfiy kalit bu yerda emas — faqat CAMPUS_KEY_FILE'da.
 // Audit kursori (at, id): `at` mikrosekund aniqligida saqlanadi, aks holda chegaradagi yozuvlar qayta tanlanadi.
 export const centralLink = pgTable(
@@ -1226,6 +1266,28 @@ export const centralLink = pgTable(
     auditCursorId: uuid('audit_cursor_id'),
     lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
     lastError: text('last_error'),
+    // P3c 2-bo'lak: markaz amallari shu foydalanuvchi nomidan bajariladi (1-bo'lakda join qilinganda — null,
+    // birinchi tick'da to'ldiriladi).
+    serviceUserId: uuid('service_user_id'),
   },
   (t) => [check('central_link_single_row', sql`${t.id} = 1`)],
+);
+
+// P3c 2-bo'lak, kampus tomoni: markaz amali bir marta bajariladi (PK = markaz amal ID'si). Natija markaz 200
+// qaytarguncha har sinxronlashda yuboriladi; o'zgarsa reported_at yana null. local_ref — kampus quvvat amali.
+export const campusActionReceipts = pgTable(
+  'campus_action_receipts',
+  {
+    id: uuid('id').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+    status: text('status').notNull(),
+    code: text('code'),
+    summary: jsonb('summary').notNull(),
+    localRef: uuid('local_ref'),
+    reportedAt: timestamp('reported_at', { withTimezone: true }),
+  },
+  (t) => [check('campus_action_receipts_status', sql`${t.status} in ('running', 'done', 'failed', 'rejected')`)],
 );

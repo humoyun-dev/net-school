@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  CampusActionResult,
   CampusAuditEvent,
   CampusAuditPage,
   CampusAuditQuery,
   CampusClaim,
   CampusClaimResult,
+  CampusDeliveredAction,
   CampusHub,
   CampusHubDetail,
   CampusPairing,
@@ -14,7 +16,7 @@ import type {
   CampusSyncResult,
   CreateCampusPairing,
 } from '@netschool/contracts';
-import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
@@ -22,7 +24,16 @@ import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { campusAuditEvents, campusHubs, campusPairings, campusSites, organizations, sites } from '../../db/schema.ts';
+import {
+  campusActions,
+  campusAuditEvents,
+  campusHubs,
+  campusPairings,
+  campusSites,
+  organizations,
+  sites,
+  users,
+} from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { parseDevicePublicKey } from '../devices/device-keys.ts';
 import type { LoginThrottle } from '../identity/login-throttle.ts';
@@ -32,6 +43,8 @@ export const CAMPUS_CLAIM_THROTTLE = Symbol('CAMPUS_CLAIM_THROTTLE');
 // Oxirgi sinxronlashdan shuncha vaqt o'tsa kampus "eskirgan".
 export const STALE_MS = 180_000;
 const PAIRING_TTL_MS = 24 * 3600_000;
+// Bitta sync javobida ko'pi bilan shuncha amal.
+const MAX_DELIVERED = 20;
 
 type HubRow = typeof campusHubs.$inferSelect;
 
@@ -244,9 +257,10 @@ export class CampusService {
     };
   }
 
-  // Kampus tomoni (imzo CampusAuthGuard'da tekshirilgan). Bitta tranzaksiya: bino egaligi, snapshot, audit nusxasi.
-  // Bino markazniki yoki boshqa hub'niki bo'lsa — site_conflict va hech narsa yozilmaydi.
-  async sync(hub: AuthenticatedHub, input: CampusSync): Promise<CampusSyncResult> {
+  // Kampus tomoni (imzo CampusAuthGuard'da tekshirilgan). Bitta tranzaksiya: bino egaligi, snapshot, audit nusxasi,
+  // amal natijalari va yetkaziladigan amallar. Bino markazniki yoki boshqa hub'niki bo'lsa — site_conflict va hech
+  // narsa yozilmaydi.
+  async sync(hub: AuthenticatedHub, input: CampusSync, correlationId: string): Promise<CampusSyncResult> {
     const now = new Date(this.now());
     // Takror ID'lar bitta INSERT ... ON CONFLICT DO UPDATE'da xato beradi.
     const siteIds = [...new Set(input.snapshot.sites.map((s) => s.id.toLowerCase()))];
@@ -279,27 +293,116 @@ export class CampusService {
         .where(and(eq(campusHubs.id, hub.id), isNull(campusHubs.revokedAt)))
         .returning({ id: campusHubs.id });
       if (updated.length !== 1) throw new ApiError('unauthenticated');
-      if (input.audit.length === 0) return { auditCursor: null };
-      await tx
-        .insert(campusAuditEvents)
-        .values(input.audit.map((e) => ({ ...e, hubId: hub.id, organizationId: hub.organizationId, receivedAt: now })))
-        .onConflictDoNothing();
-      const [last] = await tx
-        .select({ at: auditAt, id: campusAuditEvents.id })
-        .from(campusAuditEvents)
+      let auditCursor: CampusSyncResult['auditCursor'] = null;
+      if (input.audit.length > 0) {
+        await tx
+          .insert(campusAuditEvents)
+          .values(
+            input.audit.map((e) => ({ ...e, hubId: hub.id, organizationId: hub.organizationId, receivedAt: now })),
+          )
+          .onConflictDoNothing();
+        const [last] = await tx
+          .select({ at: auditAt, id: campusAuditEvents.id })
+          .from(campusAuditEvents)
+          .where(
+            and(
+              eq(campusAuditEvents.hubId, hub.id),
+              inArray(
+                campusAuditEvents.id,
+                input.audit.map((e) => e.id),
+              ),
+            ),
+          )
+          .orderBy(desc(campusAuditEvents.at), desc(campusAuditEvents.id))
+          .limit(1);
+        auditCursor = last ?? null;
+      }
+      await this.#applyResults(tx, hub, input.actionResults, now, correlationId);
+      return { auditCursor, actions: await this.#deliver(tx, hub, now) };
+    });
+  }
+
+  // Natija faqat shu hub'ning yetkazilgan (yoki javobsiz deb yopilgan — amal baribir bajarilgan bo'lishi mumkin)
+  // amaliga: begona yoki noma'lum ID, terminal amalga qayta kelgan natija — e'tiborsiz (kampus 200 olguncha qayta
+  // yuboradi). running — oraliq summary, holat delivered, audit yo'q (har daqiqada yozilardi).
+  async #applyResults(tx: Db, hub: AuthenticatedHub, results: CampusActionResult[], now: Date, correlationId: string) {
+    for (const r of results) {
+      const terminal = r.status !== 'running';
+      const [row] = await tx
+        .update(campusActions)
+        .set({
+          status: terminal ? r.status : 'delivered',
+          result: { code: r.code, summary: r.summary },
+          updatedAt: now,
+        })
         .where(
           and(
-            eq(campusAuditEvents.hubId, hub.id),
-            inArray(
-              campusAuditEvents.id,
-              input.audit.map((e) => e.id),
+            eq(campusActions.id, r.id),
+            eq(campusActions.hubId, hub.id),
+            or(
+              eq(campusActions.status, 'delivered'),
+              and(eq(campusActions.status, 'expired'), sql`${campusActions.result}->>'code' = 'no_answer'`),
             ),
           ),
         )
-        .orderBy(desc(campusAuditEvents.at), desc(campusAuditEvents.id))
-        .limit(1);
-      return { auditCursor: last ?? null };
-    });
+        .returning({ id: campusActions.id });
+      if (!row || !terminal) continue;
+      await this.audit.write(
+        tx,
+        {
+          organizationId: hub.organizationId,
+          actorUserId: null,
+          action: 'campus.action_result',
+          targetType: 'campus_action',
+          targetId: row.id,
+          result: r.status === 'done' ? 'succeeded' : 'failed',
+          details: { hubId: hub.id, status: r.status, code: r.code },
+        },
+        correlationId,
+      );
+    }
+  }
+
+  // Eskisidan boshlab ko'pi bilan 20 ta: muddati o'tmagan pending'lar va kampus hali hech narsa demagan delivered'lar
+  // (javob yo'qolgan bo'lishi mumkin; kampus ID bo'yicha takrorlamaydi). pending → delivered shartli: parallel bekor
+  // qilingan amal javobga tushmaydi. delivered_at — birinchi yetkazish vaqti.
+  async #deliver(tx: Db, hub: AuthenticatedHub, now: Date): Promise<CampusDeliveredAction[]> {
+    const open = await tx
+      .select({ action: campusActions, name: users.displayName })
+      .from(campusActions)
+      .innerJoin(users, eq(users.id, campusActions.requestedBy))
+      .where(
+        and(
+          eq(campusActions.hubId, hub.id),
+          or(
+            and(eq(campusActions.status, 'pending'), gt(campusActions.expiresAt, now)),
+            and(eq(campusActions.status, 'delivered'), isNull(campusActions.result)),
+          ),
+        ),
+      )
+      .orderBy(asc(campusActions.createdAt), asc(campusActions.id))
+      .limit(MAX_DELIVERED);
+    const pending = open.filter((o) => o.action.status === 'pending').map((o) => o.action.id);
+    const taken = new Set(
+      pending.length === 0
+        ? []
+        : (
+            await tx
+              .update(campusActions)
+              .set({ status: 'delivered', deliveredAt: now, updatedAt: now })
+              .where(and(inArray(campusActions.id, pending), eq(campusActions.status, 'pending')))
+              .returning({ id: campusActions.id })
+          ).map((r) => r.id),
+    );
+    return open
+      .filter((o) => o.action.status === 'delivered' || taken.has(o.action.id))
+      .map(({ action: a, name }) => ({
+        id: a.id,
+        kind: a.kind,
+        payload: a.payload,
+        requestedBy: { id: a.requestedBy, name },
+        expiresAt: a.expiresAt.toISOString(),
+      }));
   }
 
   // Topilmagan yoki begona hub — ruxsatsizlik kabi (mavjudlik oshkor bo'lmaydi). Faqat id: snapshot ko'p MB.

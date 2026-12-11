@@ -7,6 +7,7 @@ import { DB, type Db } from '../../db/client.ts';
 import { commands, commandTargets, events, idempotencyKeys, lessons, outbox } from '../../db/schema.ts';
 import { AccountsService } from '../accounts/accounts.service.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
+import { CampusActionsService } from '../campus/campus-actions.service.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { LessonFilesService } from '../lesson-files/lesson-files.service.ts';
 import { LessonsService } from '../lessons/lessons.service.ts';
@@ -22,7 +23,7 @@ const INTERVAL_MS = 1_000;
 const PURGE_EVERY_MS = 60_000;
 const OPEN = ['pending', 'sent', 'acknowledged'];
 
-// Muddat va tozalash: eskirgan target'lar (buyruq va hisob amali), tugagan taqiq istisnolari (audit), vaqti tugagan darslar, yangilanmagan masofaviy sessiyalar, eski yozuvlar.
+// Muddat va tozalash: eskirgan target'lar (buyruq va hisob amali), tugagan taqiq istisnolari va yetkazilmagan kampus amallari (audit), vaqti tugagan darslar, yangilanmagan masofaviy sessiyalar, eski yozuvlar.
 @Injectable()
 export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestroy {
   readonly #log = new Logger('MaintenanceWorker');
@@ -43,6 +44,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     @Inject(LessonFilesService) private readonly files: LessonFilesService,
     @Inject(MediaService) private readonly media: MediaService,
     @Inject(SuspensionService) private readonly suspensions: SuspensionService,
+    @Inject(CampusActionsService) private readonly campusActions: CampusActionsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -65,6 +67,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     const expiredAccountTargets = await this.accounts.expireDue(now);
     await this.rollout.advanceAll(now);
     await this.suspensions.expireDue(now);
+    await this.campusActions.expireDue(now);
     await this.media.expireShows(now);
     const endedLessons = await this.#endOverdue(now);
     const expiredSessions = await this.#expireSessions(now);

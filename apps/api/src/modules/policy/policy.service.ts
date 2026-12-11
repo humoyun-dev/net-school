@@ -248,7 +248,12 @@ export class PolicyService {
             targetType: 'policy_version',
             targetId: row.id,
             result: 'succeeded',
-            details: { version: row.version, lessonId: scope.lessonId, restoredFrom },
+            details: {
+              version: row.version,
+              lessonId: scope.lessonId,
+              restoredFrom,
+              ...(ctx.centralActor ? { centralActor: ctx.centralActor } : {}),
+            },
           },
           ctx.correlationId,
         );

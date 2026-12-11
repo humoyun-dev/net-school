@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
 import { campusSyncSchema } from '@netschool/contracts';
 import type { Request } from 'express';
+import { requestContext } from '../../common/request-context.ts';
 import { DeviceRoute } from '../../common/route-flags.ts';
 import { parseBody } from '../../common/validation.ts';
 import { CampusService } from './campus.service.ts';
@@ -17,6 +18,10 @@ export class CampusSyncController {
   @Post('sync')
   @HttpCode(200)
   sync(@Body() body: unknown, @Req() req: Request) {
-    return this.campus.sync(authenticatedHub(req), parseBody(campusSyncSchema, body));
+    return this.campus.sync(
+      authenticatedHub(req),
+      parseBody(campusSyncSchema, body),
+      requestContext(req).correlationId,
+    );
   }
 }

@@ -157,6 +157,7 @@ export class PowerService {
             scope: scopeSummary(input.scope),
             deviceCount: found.length,
             runAt: action.runAt.toISOString(),
+            ...(ctx.centralActor ? { centralActor: ctx.centralActor } : {}),
           },
         },
         ctx.correlationId,
