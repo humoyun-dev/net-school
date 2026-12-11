@@ -2,6 +2,8 @@
 
 **Natija: hali o'tkazilmagan.** To'ldirilmaguncha capability matrix'da `web.filter` `not_tested` qoladi ([ADR 0015](../../adr/0015-policy.md)).
 
+**2026-12-11:** web qoidalari (5-9, 12, 15-qatorlar) endi extension'siz, helper'ning Chrome/Edge `URLBlocklist`/`URLAllowlist` siyosati bilan qo'llanadi; ularning yangi tekshiruvi [P2h runbook, I bo'lim](windows-x64-p2h-manual.md). Extension qatorlari (1-4, 13) o'zgarmagan.
+
 Sana: — · Kompyuter: — · Windows nashri: — · Chrome versiyasi: — · Edge versiyasi: — · Hub: — · Extension ID'lari: — · Paket commit'i: —
 
 ## A. Egasining tayyorlov qadami: extension'ni do'konga chiqarish

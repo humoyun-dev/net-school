@@ -42,3 +42,24 @@ Spec §7.1 va §10 doim amaldagi bazaviy siyosatni talab qiladi: uni o'qituvchi 
 3. **Boshqarilmaydigan brauzerlar** nom bo'yicha aniqlanadi (`firefox.exe`, `browser.exe`, Program Files'dan tashqaridagi `chrome.exe`/`msedge.exe` …); boshqa nomga o'zgartirilgan brauzer ko'rinmaydi. Bloklash P2h'da.
 4. **Sub-frame'lar** faqat DNR regex'i bilan; %-kodlangan yo'lli iframe yo'l bo'yicha blokdan o'tishi mumkin (host bo'yicha blok to'liq ishlaydi).
 5. Do'konga chiqarilmaguncha forcelist yozilmaydi: `browser.managed` — `failed/extension_unpublished`.
+
+## 2026-12-11: web qoidalari brauzer siyosati bilan (extension'siz)
+
+Sabab: test kompyuterda saytlarni bloklash ishlamadi, chunki web qoidalarini faqat extension qo'llardi, u esa do'konga chiqmagan (`extension_missing`). Dizayn: [web-block-and-wallpaper-image](../superpowers/specs/2026-12-11-web-block-and-wallpaper-image-design.md), reja: [reja](../superpowers/plans/2026-12-11-web-block-and-wallpaper-image.md). Yuqoridagi qarorlardan farqi quyida; qolganlari o'zgarmagan.
+
+- **Qo'llovchi Helper.** `web.blocked` (bazaviy) va `web.lesson` (dars) endi Chrome va Edge'ning o'z korporativ siyosatlari `URLBlocklist` / `URLAllowlist` orqali qo'llanadi: do'kon ham, extension ham kerak emas, brauzer registry'ni kuzatadi va soniyalar ichida qo'llaydi. Linux managed JSON va macOS plist'da ham shu ikki massiv. Ikkala kalit to'liq Helper'niki (`ExtensionInstallForcelist` kabi): boshqa qiymatlar o'chiriladi.
+- **Samarali qoida** domain `effectiveWeb` bilan bir xil. `block`: `URLBlocklist` = bazaviy + dars bloklari. `allowOnly`: `URLBlocklist` = bazaviy bloklar va `*`, `URLAllowlist` = dars ro'yxati, undan bazaviy blokka teng yoki u qamrab olgan yozuvlar chiqarib tashlanadi (Chrome'da uzunroq xost yutadi, teng bo'lsa allowlist yutadi, shuning uchun bazaviy blok allowlist'dan ustun turishi shu bilan ta'minlanadi).
+- **Pattern o'girish.** Bizda `host` aniq xost, `*.host` xost va subdomenlar; Chrome'da `host` xost va subdomenlar, `.host` aniq xost. Shuning uchun `host[/yo'l]` -> `.host[/yo'l]`, `*.host[/yo'l]` -> `host[/yo'l]`. Helper pattern'ni qat'iy tekshiradi (sxema, port, `*`, `%`, bo'sh joy yo'q; uzunlik <= 300, soni <= 500); yaroqsiz bazaviy hujjat butun olishni rad etadi, yaroqsiz dars qatlami faqat o'zi tashlanadi, bazaviy qoladi.
+- **Dars qatlami Helper'ga.** `GET /device/helper/policy` dars qatlamini Companion'nikidek qaytaradi (`lessonId`, `version`, `hash`, `document.web`, `leaseSeconds` = 120); `lock-state` `lesson: {lessonId, version} | null` ishorasini beradi. Helper ishora o'zgarsa siyosatni oladi, bir xil bo'lsa lease'ni yangilaydi, `null` bo'lsa darhol, lease tugasa (monotonic soat, oflayn ham) dars qoidalarini olib tashlaydi. Dars keshdan hech qachon tiklanmaydi: faqat jonli olishdan.
+- **Receipt.** `web.blocked` va `web.lesson` endi Helper'dan kutiladi; qiymatlar yozilib qaytib o'qilgach `applied` (nomuvofiqlik — xato). Dars receipt'i Helper'dan ham qabul qilinadi (avvalgi `validation_failed` taqiqi olib tashlandi). Helper'siz qurilmada (ChromeOS) avvalgidek Companion va extension; Helper'li qurilmada Companion'ning web natijalari hisobga olinmaydi.
+- **Extension ixtiyoriy qoladi.** Do'konga chiqqach u qo'shimcha qatlam bo'lib ishlaydi (bloklangan sahifa, DNR); majburlash unga bog'liq emas.
+
+### Qoldiq risklar (2026-12-11)
+
+1. **Chrome yo'li registrga sezgir.** Xost katta-kichik harfni farqlamaydi, yo'l esa farqlaydi: hub pattern'lari kichik harfli, shuning uchun `/docs` bloki `/Docs` ni ushlamaydi (extension kanonik kichik harf bilan solishtirardi). Xost bo'yicha blok to'liq ishlaydi.
+2. **Haqiqiy Chrome ustuvorligi sinalmagan.** Aniq xost bloki (`.h`) bilan kengroq dars allow (`*.h`) o'rtasida Chrome aniq xostni ustun qo'yishiga tayanamiz; `*` va `chrome://`, `chrome-extension://` sahifalari allowlist rejimida qanday ochilishi ham tekshirilmagan. Runbook: [P2h, I bo'lim](../poc/results/windows-x64-p2h-manual.md).
+3. **Mavjud GPO qiymatlari almashtiriladi.** Helper `URLBlocklist` va `URLAllowlist` ni to'liq o'ziniki qiladi: universitet GPO'si shu kalitlarga yozgan qiymatlar o'chiriladi. Domen kompyuterida avval kelishish kerak.
+4. **Firefox va boshqa brauzerlar qamralmaydi.** Ularni o'rnatish dastur o'rnatish taqiqi bilan yopiladi (ADR 0022) va `unmanaged_browser` baribir ko'rinadi; portativ nusxa bloklanmasa saytlar ochiladi.
+5. **Bitta apply xatosi barcha brauzer qoidalarini `failed` qiladi.** Web o'qib tekshiruvi mos kelmasa, shu o'tishdagi hamma `browser.*` qoidalari xato bo'ladi (alohida `web.*` emas).
+6. **Hub bir xil dars ishorasini qaytarib, siyosat uni bermasa** Helper har 5 s qayta oladi; faqat poyga paytida.
+

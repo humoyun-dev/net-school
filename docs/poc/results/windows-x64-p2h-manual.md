@@ -123,6 +123,42 @@ Taqiq yoqilgan, standart o'quvchi va admin hisobida. Telegram Desktop `%APPDATA%
 | H5 | Telegram'ni ro'yxatdan olib tashlab saqlash | `Telegram.exe` yana bloklanadi (receipt yana `applied`, `repaired` yo'q) | pending | pending |
 | H6 | `Get-AppLockerPolicy -Effective -Xml` da Exe va Msi kolleksiyalarida `NetSchool allow: ...` qoidalari bor, Script va StoreApps'da yo'q | ha | pending | pending |
 
+## I. Saytlarni bloklash brauzer siyosati bilan (2026-12-11, [ADR 0015](../../adr/0015-policy.md))
+
+Extension kerak emas: helper `URLBlocklist` / `URLAllowlist` ni HKLM'ga yozadi. Standart o'quvchi hisobida, Chrome va Edge'da alohida. Tayyorgarlik: bazaviy siyosatda bloklangan `example.org`; dars uchun ikki sinov sayti (`wikipedia.org`, `example.com`). Har qatorda `chrome://policy` / `edge://policy` da `URLBlocklist` va `URLAllowlist` qiymatlarini ham yozing.
+
+| # | Tekshiruv | Kutilgan | Chrome | Edge |
+|---|---|---|---|---|
+| I1 | Bazaviy `example.org` bloki saqlangach <= 30 s; `https://example.org` va `https://www.example.org/a` | bloklangan sahifa; `chrome://policy`da `URLBlocklist` bor; panelda `web.blocked` `applied` | pending | pending |
+| I2 | Dars boshlanadi, Web -> "Faqat shu saytlar": `wikipedia.org`, `example.org` | faqat `wikipedia.org` ochiladi; boshqa saytlar bloklangan; `example.org` dars allow'ida bo'lsa ham bloklangan qoladi (bazaviy ustun) | pending | pending |
+| I3 | I2 paytida `chrome://settings`, `chrome://policy`, `edge://policy`, `chrome-extension://...`, yangi tab sahifasi ochiladimi | **natijani yozing** (ochiladi / bloklanadi); ochiq xavfsizlik oqibati bo'lsa Topilmalarga | pending | pending |
+| I4 | I2 paytida baza bloki bilan tengma-teng holat: bazaviy `docs.example.org`, dars allow `*.example.org` (kengroq) | `docs.example.org` bloklangan qoladi (Chrome aniq xostni ustun qo'yadi; ADR 0015 risk #2) | pending | pending |
+| I5 | Yo'l registri: bazaviy `example.org/docs` bloki; `/docs` va `/Docs` ochish | `/docs` bloklanadi; `/Docs` ochilishi mumkin (Chrome yo'li registrga sezgir, ADR 0015 risk #1): natijani yozing | pending | pending |
+| I6 | Dars "Bloklash" rejimida `wikipedia.org` | `wikipedia.org` bloklanadi, qolganlari ochiladi; `example.org` bloklangan | pending | pending |
+| I7 | Darsni tugatish; sekundomer bilan | dars qoidalari <= bir necha soniyada olib tashlanadi (`URLAllowlist` yo'qoladi, `URLBlocklist`da faqat bazaviy), `example.org` bloklangan qoladi; panelda `web.lesson` receipt'i yo'qoladi | pending | pending |
+| I8 | Dars davomida hub'ni o'chirish (Docker stop), telefon soati bilan | <= 120 s (lease) ichida dars qoidalari tushadi, bazaviy blok qoladi | pending | pending |
+| I9 | Hub o'chiq holda kompyuterni qayta yuklash | bazaviy blok ishlaydi; dars qoidalari qaytmaydi (keshdan tiklanmaydi) | pending | pending |
+| I10 | Admin hisobidan `reg delete "HKLM\SOFTWARE\Policies\Google\Chrome" /v URLBlocklist /f` (Edge: `...\Microsoft\Edge`) | <= 60 s ichida qaytadi; audit'da `policy.drift_repaired` | pending | pending |
+| I11 | Mavjud (begona) `URLBlocklist` / `URLAllowlist` qiymatini qo'lda yozib, 60 s kutish | begona qiymatlar o'chiriladi (ADR 0015 risk #3); domen GPO'li kompyuterda GPO bilan to'qnashuvni yozing | pending | pending |
+| I12 | Brauzer yopilmagan holda qoida o'zgarishi | ochiq tab'da yangi navigatsiya <= bir necha soniyada yangi qoidaga bo'ysunadi | pending | pending |
+
+## J. Oboi rasmi (2026-12-11, [ADR 0022](../../adr/0022-os-restrictions.md))
+
+Panel -> Siyosat -> "OS cheklovlari" -> "Oboi rasmi". Sinov rasmlari: bitta JPG va bitta PNG (har xil rangda). Hamma qatordan oldin standart o'quvchi hisobida kirgan bo'ling.
+
+| # | Tekshiruv | Kutilgan | Pro | Home |
+|---|---|---|---|---|
+| J1 | Rasm yuklab saqlash (qulf o'chiq) | <= 30 s ichida saytdagi hamma Windows kompyuterda oboi shu rasmga o'zgaradi (ikkita kompyuterda ko'ring) | pending | pending |
+| J2 | J1 dan keyin o'quvchi oboini o'zgartirishga urinadi (qulf o'chiq) | o'zgaradi va qaytarilmaydi (rasm faqat yangi sha256 uchun bir marta qo'yiladi); kompyuter qayta yuklangach ham o'zgarmaydi | pending | pending |
+| J3 | `os.lockWallpaper` yoqish (soni tasdiqlanadi) | oboi shu rasm bo'lib qulflanadi; o'zgartirishga urinish (A10 kabi) <= 2 s ichida qaytariladi / bloklanadi | pending | pending |
+| J4 | Qulf yoqilgan, boshqa rasm yuklab saqlash | oboi yangi rasmga o'tadi va u qulflanadi; <= 2 s oynada eski fayl yo'qolishi o'zi tuzalishi kerak (ADR 0022 risk #12): oraliqni yozing | pending | pending |
+| J5 | Qulf o'chirilgach (rasm turibdi) | o'quvchi oboini o'zgartira oladi; avvalgi rasm qayta qo'yilmaydi | pending | pending |
+| J6 | Rasmni olib tashlab saqlash | joriy oboi o'zgarmaydi (hech narsa qaytarilmaydi); qulf yoqilgan bo'lsa joriy oboi ushlab turiladi | pending | pending |
+| J7 | Hub o'chiq, yangi rasm tanlangan kompyuter | yuklab bo'lmaydi: eski oboi qoladi, xato logda, hub qaytgach 60 s ichida qo'yiladi | pending | pending |
+| J8 | Saytga alohida rasm (tashkilotnikidan farqli) | shu saytdagi kompyuterlarda sayt rasmi, boshqa saytlarda tashkilot rasmi | pending | pending |
+| J9 | Kompyuterda `%APPDATA%\...\NetSchool\wallpaper\` (userData) | faqat joriy `<sha256>.<jpg\|png>` fayli (eskilari o'chirilgan); faylni qo'lda o'zgartirib qaytadan tekshirish: qayta hash'lanadi (ADR 0022 risk #15, natijani yozing) | pending | pending |
+| J10 | `FILES_DIR` sozlanmagan hub'da rasm yuklash | panelda 409 `capability_unavailable` xabari | pending | pending |
+
 ## Favqulodda olib tashlash
 
 Helper olib tashlangan yoki eski helper'ga qaytilgan, AppLocker qoidalari esa qolgan bo'lsa (standart o'quvchida
