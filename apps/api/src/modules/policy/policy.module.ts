@@ -6,6 +6,8 @@ import { PolicyService } from './policy.service.ts';
 import { PolicyDeliveryService } from './policy-delivery.service.ts';
 import { SuspensionController } from './suspension.controller.ts';
 import { SuspensionService } from './suspension.service.ts';
+import { DeviceWallpaperController, WallpaperController } from './wallpaper.controller.ts';
+import { WallpaperService } from './wallpaper.service.ts';
 
 @Module({
   controllers: [
@@ -14,8 +16,10 @@ import { SuspensionService } from './suspension.service.ts';
     DevicePolicyController,
     HelperPolicyController,
     PolicyStatusController,
+    WallpaperController,
+    DeviceWallpaperController,
   ],
-  providers: [Access, PolicyService, PolicyDeliveryService, SuspensionService],
+  providers: [Access, PolicyService, PolicyDeliveryService, SuspensionService, WallpaperService],
   exports: [PolicyService, PolicyDeliveryService, SuspensionService],
 })
 export class PolicyModule {}

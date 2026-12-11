@@ -36,8 +36,9 @@ const version = (v: number, document: unknown, over: Record<string, unknown> = {
 const effective = {
   web: { blocked: ['bad.com'] },
   browser: { managed: true, incognito: 'allowed', devTools: 'allowed' },
-  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
+  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [], wallpaperImage: null },
 };
+const IMAGE = { sha256: 'ab'.repeat(32), contentType: 'image/png', size: 1234 };
 const v1 = version(1, { schemaVersion: 1, web: { blocked: ['bad.com'] }, browser: { managed: true } });
 
 function setup(
@@ -49,7 +50,12 @@ function setup(
   } = {},
 ) {
   const sent: { method: string; path: string; body: unknown; headers?: Record<string, string> }[] = [];
+  const uploads: string[] = [];
   const api = {
+    upload: vi.fn(async (path: string) => {
+      uploads.push(path);
+      return IMAGE;
+    }),
     get: vi.fn(async (path: string) => {
       if (path === '/api/v1/sites') return { sites: [{ id: SITE, name: 'Bosh bino' }] };
       if (path === '/api/v1/policies/baseline') return { current: h.current ?? v1, effective };
@@ -79,7 +85,7 @@ function setup(
       </ApiProvider>
     </LocaleProvider>,
   );
-  return { sent };
+  return { sent, uploads };
 }
 
 describe('policies page', () => {
@@ -152,6 +158,38 @@ describe('policies page', () => {
     expect(body.os).toMatchObject({
       allowedApps: [{ name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' }],
     });
+  });
+
+  test('uploading an image puts its sha256 into the baseline document', async () => {
+    const { sent, uploads } = setup();
+    const input = await screen.findByLabelText('Rasm tanlash');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'fon.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(uploads).toEqual(['/api/v1/policies/wallpaper-image']));
+    expect(await screen.findByAltText("Oboi rasmi ko'rinishi")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));
+    const body = sent.find((s) => s.method === 'PUT')?.body as { os: { wallpaperImage: unknown } };
+    expect(body.os.wallpaperImage).toEqual(IMAGE);
+  });
+
+  test('a file that is not a jpg or png is not uploaded', async () => {
+    const { uploads } = setup();
+    const input = await screen.findByLabelText('Rasm tanlash');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'fon.gif', { type: 'image/gif' })] } });
+    expect(await screen.findByText('Faqat JPG yoki PNG, 10 MB gacha.')).toBeTruthy();
+    expect(uploads).toEqual([]);
+  });
+
+  test('removing the image clears it', async () => {
+    const { sent } = setup({ current: version(1, { schemaVersion: 1, os: { wallpaperImage: IMAGE } }) });
+    const preview = (await screen.findByAltText("Oboi rasmi ko'rinishi")) as HTMLImageElement;
+    expect(preview.getAttribute('src')).toBe(`/api/v1/policies/wallpaper-image/${IMAGE.sha256}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Rasmni olib tashlash' }));
+    expect(screen.queryByAltText("Oboi rasmi ko'rinishi")).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));
+    const body = sent.find((s) => s.method === 'PUT')?.body as { os: Record<string, unknown> };
+    expect(body.os.wallpaperImage).toBeUndefined();
   });
 
   test('invalid pattern line shows validation error before saving', async () => {

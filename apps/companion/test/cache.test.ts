@@ -99,7 +99,13 @@ describe('state cache', () => {
       document: {
         web: { blocked: ['bad.com'] },
         browser: { managed: true, incognito: 'disabled' as const, devTools: 'allowed' as const },
-        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
+        os: {
+          standardUser: false,
+          blockAppInstall: false,
+          lockWallpaper: false,
+          allowedApps: [],
+          wallpaperImage: null,
+        },
       },
     };
     cache.saveBaseline(baseline);
@@ -122,7 +128,7 @@ describe('state cache', () => {
       },
     };
     cache.saveBaseline(old as unknown as Parameters<typeof cache.saveBaseline>[0]);
-    expect(cache.loadBaseline()?.document.os).toEqual({ ...os, allowedApps: [] });
+    expect(cache.loadBaseline()?.document.os).toEqual({ ...os, allowedApps: [], wallpaperImage: null });
     cache.close();
   });
 });

@@ -7,18 +7,37 @@ export interface AllowedApp {
   product: string;
 }
 
+// Oboi rasmi izi: baytlar hub'da, Companion SHA-256 bo'yicha yuklab oladi va tekshiradi.
+export interface WallpaperImage {
+  sha256: string;
+  contentType: 'image/jpeg' | 'image/png';
+  size: number;
+}
+
 // Bazaviy qatlam hujjati (tashkilot yoki site). Maydon yo'q — shu ko'lam hech narsa qo'shmaydi.
 export interface BaselineDocument {
   schemaVersion: 1;
   web?: { blocked: UrlPattern[] };
   browser?: { managed?: boolean; incognito?: 'allowed' | 'disabled'; devTools?: 'allowed' | 'disabled' };
-  os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean; allowedApps?: AllowedApp[] };
+  os?: {
+    standardUser?: boolean;
+    blockAppInstall?: boolean;
+    lockWallpaper?: boolean;
+    allowedApps?: AllowedApp[];
+    wallpaperImage?: WallpaperImage | null;
+  };
 }
 
 export interface EffectiveBaseline {
   web: { blocked: UrlPattern[] };
   browser: { managed: boolean; incognito: 'allowed' | 'disabled'; devTools: 'allowed' | 'disabled' };
-  os: { standardUser: boolean; blockAppInstall: boolean; lockWallpaper: boolean; allowedApps: AllowedApp[] };
+  os: {
+    standardUser: boolean;
+    blockAppInstall: boolean;
+    lockWallpaper: boolean;
+    allowedApps: AllowedApp[];
+    wallpaperImage: WallpaperImage | null;
+  };
 }
 
 export interface LessonDocument {
@@ -80,6 +99,8 @@ export function mergeBaseline(org: BaselineDocument | null, site: BaselineDocume
       blockAppInstall: any((d) => d.os?.blockAppInstall),
       lockWallpaper: any((d) => d.os?.lockWallpaper),
       allowedApps: unionApps(...docs.map((d) => d.os?.allowedApps)),
+      // Birlashmaydi (bitta rasm): sayt rasmi tashkilotnikidan ustun; null/yo'q — tashkilotnikini qoldiradi.
+      wallpaperImage: docs.findLast((d) => d.os?.wallpaperImage)?.os?.wallpaperImage ?? null,
     },
   };
 }

@@ -107,7 +107,7 @@ export class PolicyService {
   }
 
   async getBaseline(ctx: RequestContext, siteId: string | null) {
-    const scope = await this.#baselineScope(ctx, siteId, 'policy.read');
+    const scope = await this.baselineScope(ctx, siteId, 'policy.read');
     const current = await this.current(this.db, scope);
     const effective =
       siteId === null
@@ -117,7 +117,7 @@ export class PolicyService {
   }
 
   async listBaseline(ctx: RequestContext, siteId: string | null) {
-    const scope = await this.#baselineScope(ctx, siteId, 'policy.read');
+    const scope = await this.baselineScope(ctx, siteId, 'policy.read');
     const rows = await this.db
       .select()
       .from(policyVersions)
@@ -129,7 +129,7 @@ export class PolicyService {
 
   // Dastur taqiqini yoqish ta'sir qiladigan qurilmalar (ko'lam bo'yicha, ro'yxatdan chiqarilmagan).
   async impact(ctx: RequestContext, siteId: string | null) {
-    const scope = await this.#baselineScope(ctx, siteId, 'policy.manage');
+    const scope = await this.baselineScope(ctx, siteId, 'policy.manage');
     return { deviceCount: await this.#deviceCount(scope) };
   }
 
@@ -140,7 +140,7 @@ export class PolicyService {
     document: BaselineDocument,
     confirmDeviceCount?: number,
   ) {
-    const scope = await this.#baselineScope(ctx, siteId, 'policy.manage');
+    const scope = await this.baselineScope(ctx, siteId, 'policy.manage');
     await this.#confirmAppBlocking(scope, document, confirmDeviceCount);
     return this.createVersion(ctx, scope, ifMatch, document, null);
   }
@@ -155,7 +155,7 @@ export class PolicyService {
           .where(and(eq(policyVersions.id, versionId), eq(policyVersions.organizationId, actor.organizationId)))
       : [];
     if (old?.layer !== 'baseline') return this.access.deny(ctx, 'policy.manage', on);
-    const scope = await this.#baselineScope(ctx, old.siteId, 'policy.manage');
+    const scope = await this.baselineScope(ctx, old.siteId, 'policy.manage');
     await this.#confirmAppBlocking(scope, old.document, confirmDeviceCount);
     return this.createVersion(ctx, scope, ifMatch, old.document, old.id);
   }
@@ -318,7 +318,8 @@ export class PolicyService {
     };
   }
 
-  async #baselineScope(
+  // Bazaviy ko'lam + ruxsat (rasm yuklash/o'qish ham shu qoidadan o'tadi).
+  async baselineScope(
     ctx: RequestContext,
     siteId: string | null,
     action: 'policy.read' | 'policy.manage',

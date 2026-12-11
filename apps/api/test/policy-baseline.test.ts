@@ -69,7 +69,7 @@ describe('baseline policy', () => {
     expect(got.json.effective).toEqual({
       web: { blocked: ['bad.com', 'game.com'] },
       browser: { managed: true, incognito: 'disabled', devTools: 'allowed' },
-      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
+      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [], wallpaperImage: null },
     });
     const [audit] = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'policy.baseline_changed'));
     expect(audit).toMatchObject({ targetType: 'policy_version', result: 'succeeded' });

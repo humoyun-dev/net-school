@@ -1,8 +1,10 @@
+import type { WallpaperImage } from '@netschool/contracts';
 import { useT } from '../i18n/i18n.tsx';
 import { Field, inputClass } from '../ui/input.tsx';
 import { Section } from '../ui/section.tsx';
 import { type AllowedAppRow, AllowedAppsEditor, parseAllowedApps } from './allowed-apps.tsx';
 import { parsePatterns } from './patterns.ts';
+import { WallpaperImageField } from './wallpaper-image.tsx';
 
 export interface BaselineForm {
   blocked: string;
@@ -13,6 +15,7 @@ export interface BaselineForm {
   blockAppInstall: boolean;
   lockWallpaper: boolean;
   allowedApps: AllowedAppRow[];
+  wallpaperImage: WallpaperImage | null;
 }
 
 export const blocksApps = (doc: unknown) =>
@@ -23,7 +26,13 @@ export function formOf(doc: unknown): BaselineForm {
   const d = (doc ?? {}) as {
     web?: { blocked?: string[] };
     browser?: { managed?: boolean; incognito?: string; devTools?: string };
-    os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean; allowedApps?: AllowedAppRow[] };
+    os?: {
+      standardUser?: boolean;
+      blockAppInstall?: boolean;
+      lockWallpaper?: boolean;
+      allowedApps?: AllowedAppRow[];
+      wallpaperImage?: WallpaperImage | null;
+    };
   };
   return {
     blocked: (d.web?.blocked ?? []).join('\n'),
@@ -34,6 +43,7 @@ export function formOf(doc: unknown): BaselineForm {
     blockAppInstall: d.os?.blockAppInstall === true,
     lockWallpaper: d.os?.lockWallpaper === true,
     allowedApps: d.os?.allowedApps ?? [],
+    wallpaperImage: d.os?.wallpaperImage ?? null,
   };
 }
 
@@ -57,16 +67,24 @@ export function documentOf(form: BaselineForm) {
         blockAppInstall: form.blockAppInstall,
         lockWallpaper: form.lockWallpaper,
         allowedApps: allowed.apps,
+        // Rasm yo'q bo'lsa kalit yozilmaydi: hujjat mazmuni (va hash'i) eskisidek qoladi.
+        ...(form.wallpaperImage ? { wallpaperImage: form.wallpaperImage } : {}),
       },
     },
   };
 }
 
 // Bazaviy siyosat maydonlari: siyosat sahifasi va kampus amallari dialogi uchun umumiy.
-export function BaselineFields(props: { form: BaselineForm; onChange: (form: BaselineForm) => void }) {
+// `wallpaper` berilsa (maktab hub'ining siyosat sahifasi) oboi rasmi boshqaruvi ko'rinadi; kampus dialogida yo'q:
+// rasm baytlari maktab hub'iga yuklanadi.
+export function BaselineFields(props: {
+  form: BaselineForm;
+  onChange: (form: BaselineForm) => void;
+  wallpaper?: { siteId: string | null };
+}) {
   const t = useT();
   const { form, onChange } = props;
-  const check = (key: Exclude<keyof BaselineForm, 'blocked' | 'allowedApps'>, label: string) => (
+  const check = (key: Exclude<keyof BaselineForm, 'blocked' | 'allowedApps' | 'wallpaperImage'>, label: string) => (
     <label className="flex items-center gap-2 text-[13px]">
       <input type="checkbox" checked={form[key]} onChange={(e) => onChange({ ...form, [key]: e.target.checked })} />
       {label}
@@ -102,6 +120,13 @@ export function BaselineFields(props: { form: BaselineForm; onChange: (form: Bas
             onChange={(allowedApps) => onChange({ ...form, allowedApps })}
           />
           {check('lockWallpaper', t('policy.os.lockWallpaper'))}
+          {props.wallpaper && (
+            <WallpaperImageField
+              value={form.wallpaperImage}
+              siteId={props.wallpaper.siteId}
+              onChange={(wallpaperImage) => onChange({ ...form, wallpaperImage })}
+            />
+          )}
         </div>
       </Section>
     </>
