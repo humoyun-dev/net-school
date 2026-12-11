@@ -79,7 +79,7 @@ export class PolicyState {
     const baseline: EffectiveBaseline = {
       web: { blocked: b?.blocked ?? [] },
       browser: { managed: true, incognito: 'disabled', devTools: 'disabled' },
-      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
     };
     const lesson: LessonDocument | null = l ? { schemaVersion: 1, web: l.web } : null;
     return { web: effectiveWeb(baseline, lesson), baselineHash: b?.hash ?? null, lessonHash: l?.hash ?? null };

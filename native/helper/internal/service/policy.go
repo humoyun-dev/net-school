@@ -37,8 +37,11 @@ type PolicyDeps struct {
 	// tekshirilgani (false — aniqlash xatosi, foydalanuvchi hive'iga tegilmagan) va ready (false — tekshiruv hali
 	// worker'da, hech narsa qo'llanmagan: keyingi Step'da qayta chaqiriladi). known false — faol sessiya hali bir
 	// marta ham aniqlanmagan; suspended — dastur taqiqi istisnosi amalda.
-	OS  func(r hub.OSRules, s Session, hasSession, known, suspended bool) (rules map[string]hub.RuleResult, repaired []string, verified, ready bool)
-	Log func(format string, args ...any)
+	OS func(r hub.OSRules, s Session, hasSession, known, suspended bool) (rules map[string]hub.RuleResult, repaired []string, verified, ready bool)
+	// OSPending OS qoidalari tayyor emas, chunki dastur taqiqi natijasi fonda tekshirilmoqda (konsol tekshiruvi emas):
+	// brauzer siyosati kutmasdan qo'llanadi, receipt esa natija kelguncha yuborilmaydi. nil — hech qachon.
+	OSPending func() bool
+	Log       func(format string, args ...any)
 }
 
 // unknownSID PolicyAgent.osSID'da: faol sessiya hali aniqlanmagan (haqiqiy SID ham, "" — hech kim — ham emas).
@@ -62,12 +65,13 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 			gen, got = gen+1, nil
 			if !known {
 				rules, repaired := e.DetectFailed("", r, suspended)
-				return rules, repaired, false, true
+				return rules, repaired, false, !e.Pending()
 			}
 			rules, repaired := e.Apply(r, nil, suspended)
-			return rules, repaired, true, true
+			return rules, repaired, true, !e.Pending()
 		}
 		if got == nil || got.s != s {
+			e.ClearPending()
 			my := gen + 1
 			if w.Go(func() func() {
 				u, err := console(s.ID)
@@ -83,13 +87,21 @@ func osPort(e *osrules.Engine, console func(sessionID uint32) (hub.ConsoleUser, 
 		}
 		res := *got
 		got = nil
+		// hold: dastur taqiqi natijasi hali tekshirilmoqda — konsol natijasini saqlab, keyingi Step'da qayta urinamiz.
+		hold := func(e *osrules.Engine, res *result) bool {
+			if !e.Pending() {
+				return true
+			}
+			got = res
+			return false
+		}
 		if res.err != nil {
 			log("konsol foydalanuvchisi aniqlanmadi: %v", res.err)
 			rules, repaired := e.DetectFailed(s.UserSID, r, suspended)
-			return rules, repaired, false, true
+			return rules, repaired, false, hold(e, &res)
 		}
 		rules, repaired := e.Apply(r, &res.u, suspended)
-		return rules, repaired, true, true
+		return rules, repaired, true, hold(e, &res)
 	}
 }
 
@@ -104,6 +116,7 @@ type PolicyAgent struct {
 	// retryAt — xatodan keyingi eng erta urinish; refreshAt — ishorasiz davriy qayta olish.
 	retryAt, refreshAt, nextApply, nextReport time.Duration
 	appliedHash                               string
+	pendingBrowserAt                          time.Duration
 	lastApply                                 []string
 	applyErr                                  error
 	repaired                                  []string
@@ -194,8 +207,12 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool, sid string, suspended bool) {
 	osRules, osChanged, verified, ready := a.d.OS(a.current.OS, s, hasSession, known, suspended)
 	if !ready {
+		if a.d.OSPending != nil && a.d.OSPending() {
+			a.applyBrowserWhilePending(now)
+		}
 		return
 	}
+	a.pendingBrowserAt = 0
 	a.nextApply = now + PolicyDriftInterval
 	changed, err := a.d.Apply(*a.current)
 	a.applyErr = err
@@ -222,6 +239,25 @@ func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool
 	}
 }
 
+// applyBrowserWhilePending AppLocker natijasi kutilayotganda brauzer siyosatini kutmay qo'llaydi (MDM chaqiruvlari
+// daqiqalarga cho'zilishi mumkin): yangi siyosatda darhol, keyin drift oralig'ida. nextApply surilmaydi, receipt ketmaydi.
+func (a *PolicyAgent) applyBrowserWhilePending(now time.Duration) {
+	if now < a.pendingBrowserAt { // xato bo'lsa ham drift oralig'idan tez-tez urinilmaydi
+		return
+	}
+	a.pendingBrowserAt = now + PolicyDriftInterval
+	changed, err := a.d.Apply(*a.current)
+	a.applyErr = err
+	if err != nil {
+		a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
+		return
+	}
+	if a.appliedHash == a.current.Hash && len(changed) > 0 {
+		a.repaired = append(a.repaired, changed...)
+	}
+	a.appliedHash = a.current.Hash
+}
+
 func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	raw, err := a.d.Fetch(ctx)
 	var p hub.BaselinePolicy
@@ -246,6 +282,12 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	}
 	if a.current == nil || a.current.Hash != p.Hash || a.current.Revision != p.Revision {
 		a.nextApply = now
+		if a.current == nil || a.current.Hash != p.Hash {
+			a.pendingBrowserAt = 0 // yangi siyosat kutilayotgan paytda ham darhol qo'llanadi
+		}
+		if p.DroppedApps > 0 {
+			a.d.Log("ruxsat etilgan dasturlardan %d tasi yaroqsiz va tashlandi", p.DroppedApps)
+		}
 	}
 	a.current = &p
 }

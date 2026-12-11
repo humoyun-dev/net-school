@@ -2,7 +2,8 @@ import 'reflect-metadata';
 import { Global, type INestApplication, Module, type Type } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { json, type NextFunction, type Request, type Response } from 'express';
+import { THUMBNAIL_MAX_BYTES } from '@netschool/domain';
+import { json, type NextFunction, type Request, type Response, raw } from 'express';
 import { CLOCK } from './common/clock.ts';
 import { correlationMiddleware } from './common/correlation.ts';
 import { ErrorFilter } from './common/error-filter.ts';
@@ -33,6 +34,7 @@ import { PowerModule } from './modules/power/power.module.ts';
 import { REMOTE_UPSTREAM, type RemoteUpstream } from './modules/remote-sessions/remote-gateway.ts';
 import { RemoteSessionsModule } from './modules/remote-sessions/remote-sessions.module.ts';
 import { SoftwareModule } from './modules/software/software.module.ts';
+import { THUMBNAIL_POST_PATH } from './modules/thumbnails/device-thumbnail.controller.ts';
 import { ThumbnailsModule } from './modules/thumbnails/thumbnails.module.ts';
 import { WORKERS_ENABLED } from './modules/workers/outbox.worker.ts';
 import { WorkersModule } from './modules/workers/workers.module.ts';
@@ -140,6 +142,17 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       () => next(),
     );
   });
+  // Qurilma miniaturasi: faqat `image/jpeg`, THUMBNAIL_MAX_BYTES gacha; imzo aynan kelgan baytlar ustida.
+  app.use(
+    THUMBNAIL_POST_PATH,
+    raw({
+      type: 'image/jpeg',
+      limit: THUMBNAIL_MAX_BYTES,
+      verify: (req, _res, buf) => {
+        (req as { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.useBodyParser('json', { limit: '64kb' });
   if (config.webDistDir)
     mountStaticWeb(app, { dir: config.webDistDir, gatewayOrigin: config.gateway?.publicOrigin ?? null });

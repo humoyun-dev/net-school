@@ -39,6 +39,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build:extension
+      - run: pnpm build:extension:chromeos
       # Capability matrix: dalilsiz `passed` yo'q (spec §7).
       - run: node scripts/poc/matrix.mjs
 
@@ -122,6 +123,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       # Panel build + headless Chromium (TLS tekshiruvi SPKI pin bilan, ekran kerak emas).
       - run: pnpm test:e2e:web
+      # ChromeOS kengaytmasi Chromium'ning yangi headless rejimida (`channel: 'chromium'`), shu Chromium bilan.
+      - run: pnpm test:e2e:chromeos
 
   helper:
     runs-on: ubuntu-latest

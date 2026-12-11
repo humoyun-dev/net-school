@@ -14,7 +14,7 @@ import {
 const base = (over: Partial<EffectiveBaseline> = {}): EffectiveBaseline => ({
   web: { blocked: [] },
   browser: { managed: false, incognito: 'allowed', devTools: 'allowed' },
-  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+  os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
   ...over,
 });
 const lesson = (mode: LessonDocument['web']['mode'], patterns: string[]): LessonDocument => ({
@@ -116,7 +116,19 @@ describe('layer merge', () => {
     };
     const merged = mergeBaseline(org, site);
     expect(merged.web.blocked).toEqual(['a.com', 'b.com', 'c.com']);
-    expect(merged.os).toEqual({ standardUser: false, blockAppInstall: false, lockWallpaper: true });
+    expect(merged.os).toEqual({ standardUser: false, blockAppInstall: false, lockWallpaper: true, allowedApps: [] });
+  });
+
+  test('allowed apps union by publisher+product case-insensitively, first name kept, sorted', () => {
+    const tg = { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, L=DUBAI, C=AE', product: 'TELEGRAM DESKTOP' };
+    const zoom = { name: 'Zoom', publisher: 'O=ZOOM VIDEO COMMUNICATIONS, INC., C=US', product: 'ZOOM' };
+    const org: BaselineDocument = { schemaVersion: 1, os: { allowedApps: [zoom, tg] } };
+    const site: BaselineDocument = {
+      schemaVersion: 1,
+      os: { allowedApps: [{ name: 'tg', publisher: tg.publisher.toLowerCase(), product: 'Telegram Desktop' }] },
+    };
+    expect(mergeBaseline(org, site).os.allowedApps).toEqual([tg, zoom]);
+    expect(mergeBaseline(null, site).os.allowedApps).toHaveLength(1);
   });
 
   test('no documents give defaults', () => {
@@ -163,7 +175,7 @@ describe('rules and receipt status', () => {
       'browser.onlyManaged',
       'browser.incognito',
     ]);
-    const os = base({ os: { standardUser: true, blockAppInstall: false, lockWallpaper: true } });
+    const os = base({ os: { standardUser: true, blockAppInstall: false, lockWallpaper: true, allowedApps: [] } });
     expect(activeRules('baseline', os, 'helper')).toEqual(['os.standardUser', 'os.lockWallpaper']);
     expect(activeRules('baseline', managed, 'companion')).toEqual([]);
   });

@@ -180,7 +180,7 @@ func exists(path string) bool {
 
 func mustApply(t *testing.T, b *Block, want hub.RuleResult, wantChanged bool) {
 	t.Helper()
-	got, changed := b.Apply()
+	got, changed := b.Apply(nil)
 	if got != want || changed != wantChanged {
 		t.Fatalf("Apply = %+v, %v; kutilgan %+v, %v", got, changed, want, wantChanged)
 	}
@@ -266,7 +266,7 @@ func TestAppliedOnlyWhenReadBackFilesAndServiceRunning(t *testing.T) {
 	} {
 		w := newWorld(t)
 		c.setup(w.sys)
-		if got, changed := w.block().Apply(); got != c.want || changed {
+		if got, changed := w.block().Apply(nil); got != c.want || changed {
 			t.Fatalf("%s: %+v, %v", name, got, changed)
 		}
 		if !slices.Contains(w.sys.calls, "write EXE") || !slices.Contains(w.sys.calls, "start") {
@@ -340,6 +340,45 @@ func TestDriftReapplied(t *testing.T) {
 	// Helper qayta ishga tushganda ham (xotira bo'sh) jurnal bo'yicha drift.
 	w.sys.inst = slices.DeleteFunc(w.sys.inst, func(in Instance) bool { return in.InstanceID == "MSI" })
 	mustApply(t, w.block(), applied, true)
+}
+
+var telegram = []hub.AllowedApp{{Name: "Telegram", Publisher: "O=TELEGRAM FZ-LLC, L=DUBAI, C=AE", Product: "TELEGRAM DESKTOP"}}
+
+// Ruxsat ro'yxati o'zgarishi: keshlangan natija ushlab turmaydi (5 daqiqa kutilmaydi), qayta yozish drift emas;
+// ro'yxat o'zgarmaganda mashinadagi o'zgarish esa drift.
+func TestAllowListChangeRewritesWithoutDrift(t *testing.T) {
+	w := newWorld(t)
+	b := w.block()
+	mustApply(t, b, applied, false)
+
+	w.sys.calls, w.now = nil, w.now.Add(time.Minute)
+	if got, changed := b.Apply(telegram); got != applied || changed {
+		t.Fatalf("ro'yxat qo'shilganda: %+v %v", got, changed)
+	}
+	if c := w.sys.changes(); !slices.Equal(c, []string{"write EXE", "write MSI"}) {
+		t.Fatalf("o'zgarishlar = %v", c)
+	}
+	exe, _ := w.sys.ours("EXE")
+	if !strings.Contains(html.UnescapeString(exe.Policy), "TELEGRAM DESKTOP") {
+		t.Fatalf("EXE: %s", exe.Policy)
+	}
+
+	// Helper qayta ishga tushgan (xotira bo'sh): ro'yxat o'zgarmagan, mashinada kimdir qoidani olib tashlagan: drift.
+	w.sys.inst = slices.DeleteFunc(w.sys.inst, func(in Instance) bool { return in.InstanceID == "EXE" })
+	if got, changed := w.block().Apply(telegram); got != applied || !changed {
+		t.Fatalf("drift: %+v %v", got, changed)
+	}
+
+	// Ro'yxatdan olib tashlash ham drift emas.
+	w.sys.calls = nil
+	b = w.block()
+	if got, changed := b.Apply(nil); got != applied || changed {
+		t.Fatalf("ro'yxat bo'shatilganda: %+v %v", got, changed)
+	}
+	exe, _ = w.sys.ours("EXE")
+	if strings.Contains(html.UnescapeString(exe.Policy), "TELEGRAM") {
+		t.Fatalf("EXE'da qoida qoldi: %s", exe.Policy)
+	}
 }
 
 func TestSteadyStateReadsAtMostEveryFiveMinutes(t *testing.T) {

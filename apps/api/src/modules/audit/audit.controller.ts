@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
 import { auditQuerySchema } from '@netschool/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { Request } from 'express';
 import { Access } from '../../common/access.ts';
 import { ApiError } from '../../common/errors.ts';
@@ -57,11 +57,17 @@ export class AuditController {
           siteId ? eq(auditEvents.siteId, siteId) : undefined,
           actorUserId ? eq(auditEvents.actorUserId, actorUserId) : undefined,
           // starts_with: LIKE'dagi `_` (remote_session) namuna belgisi bo'lib qolmasin.
-          action?.endsWith('.*')
-            ? sql`starts_with(${auditEvents.action}, ${action.slice(0, -1)})`
-            : action
-              ? eq(auditEvents.action, action)
-              : undefined,
+          action
+            ? or(
+                ...action
+                  .split(',')
+                  .map((a) =>
+                    a.endsWith('.*')
+                      ? sql`starts_with(${auditEvents.action}, ${a.slice(0, -1)})`
+                      : eq(auditEvents.action, a),
+                  ),
+              )
+            : undefined,
           cursor
             ? sql`(${auditEvents.at}, ${auditEvents.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`
             : undefined,

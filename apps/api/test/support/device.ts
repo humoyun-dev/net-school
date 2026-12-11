@@ -17,7 +17,7 @@ export function makeDeviceKey(): DeviceKey {
 }
 
 // Server bilan bir xil imzo kiritmasi; testda mustaqil yoziladi.
-export function signingInput(method: string, path: string, timestamp: number, rawBody: string): string {
+export function signingInput(method: string, path: string, timestamp: number, rawBody: Buffer | string): string {
   const bodyHash = createHash('sha256').update(rawBody).digest('hex');
   return `NSDEV1\n${method}\n${path}\n${timestamp}\n${bodyHash}`;
 }

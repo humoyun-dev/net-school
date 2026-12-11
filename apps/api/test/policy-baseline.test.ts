@@ -69,10 +69,54 @@ describe('baseline policy', () => {
     expect(got.json.effective).toEqual({
       web: { blocked: ['bad.com', 'game.com'] },
       browser: { managed: true, incognito: 'disabled', devTools: 'allowed' },
-      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+      os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
     });
     const [audit] = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'policy.baseline_changed'));
     expect(audit).toMatchObject({ targetType: 'policy_version', result: 'succeeded' });
+  });
+
+  test('allowed apps: validated, merged org+site, defaults to empty', async () => {
+    const tg = { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, L=DUBAI, C=AE', product: 'TELEGRAM DESKTOP' };
+    const zoom = { name: 'Zoom', publisher: 'O=ZOOM VIDEO COMMUNICATIONS, INC., C=US', product: 'ZOOM' };
+    for (const bad of [
+      { ...tg, product: '*' },
+      { ...tg, publisher: 'CN=No Org' },
+      { ...tg, publisher: 'O=Evil\nL=x' },
+      { ...tg, name: '' },
+      { ...tg, name: '   ' },
+      { ...tg, name: 'Tele\ngram' },
+      { ...tg, product: ' * ' },
+      { ...tg, product: 'ZOOM*' },
+      { ...tg, product: '   ' },
+      { ...tg, publisher: 'O=*' },
+      { ...tg, publisher: 'O=ZOOM*, C=US' },
+      { ...tg, extra: 1 },
+    ]) {
+      const res = await put(doc({ os: { blockAppInstall: false, allowedApps: [bad] } }), '0');
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+    const tooMany = Array.from({ length: 51 }, (_, i) => ({ ...tg, product: `P${i}` }));
+    expect((await put(doc({ os: { allowedApps: tooMany } }), '0')).status).toBe(400);
+
+    expect((await put(doc({ os: { allowedApps: [zoom, tg] } }), '0')).status).toBe(201);
+    const site = await put(
+      doc({ os: { allowedApps: [{ ...tg, name: 'TG', product: 'Telegram Desktop' }] } }),
+      '0',
+      admin,
+      siteId,
+    );
+    expect(site.status, JSON.stringify(site.json)).toBe(201);
+    const got = await app.request('GET', path(siteId), { cookie: admin });
+    expect(got.json.effective.os.allowedApps).toEqual([tg, zoom]);
+  });
+
+  test('allowed apps text is trimmed on save', async () => {
+    const padded = { name: ' Telegram ', publisher: ' O=TELEGRAM FZ-LLC, C=AE ', product: ' TELEGRAM DESKTOP ' };
+    const saved = await put(doc({ os: { allowedApps: [padded] } }), '0');
+    expect(saved.status).toBe(201);
+    expect(saved.json.document.os.allowedApps).toEqual([
+      { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' },
+    ]);
   });
 
   test('empty scope returns defaults and no current version', async () => {

@@ -36,9 +36,34 @@ export const createEnrollmentBatchResponseSchema = z.object({
   enrollments: z.array(createEnrollmentResponseSchema),
 });
 
+// P3b: ko'p martalik ChromeOS tokeni (`nsk_`) — bir martalik Windows tokenidan (`nse_`) alohida.
+export const createChromeosTokenRequestSchema = z.strictObject({
+  siteId: z.uuid(),
+  roomId: z.uuid().optional(),
+  expiresInDays: z.int().min(1).max(365),
+  // Token bilan ro'yxatdan o'tgan faol qurilmalar chegarasi; yo'q bo'lsa — cheklanmagan.
+  maxDevices: z.int().min(1).max(5000).optional(),
+});
+export type CreateChromeosTokenRequest = z.infer<typeof createChromeosTokenRequestSchema>;
+
+export const chromeosTokenSchema = z.object({
+  id: z.uuid(),
+  siteId: z.uuid(),
+  roomId: z.uuid().nullable(),
+  status: z.enum(['active', 'expired', 'revoked']),
+  maxDevices: z.int().nullable(),
+  expiresAt: timestamp,
+  createdAt: timestamp,
+});
+export type ChromeosToken = z.infer<typeof chromeosTokenSchema>;
+
+// Token faqat shu javobda, bir marta qaytadi.
+export const createChromeosTokenResponseSchema = chromeosTokenSchema.extend({ token: z.string() });
+export type CreateChromeosTokenResponse = z.infer<typeof createChromeosTokenResponseSchema>;
+
 export const claimRequestSchema = z
   .strictObject({
-    token: z.string().regex(/^nse_[A-Za-z0-9_-]{43}$/),
+    token: z.string().regex(/^ns[ek]_[A-Za-z0-9_-]{43}$/),
     publicKey: base64url.max(128),
     proof: base64url.max(128),
     hostname: z
@@ -50,6 +75,26 @@ export const claimRequestSchema = z
     // OS helper'ning alohida kaliti (ixtiyoriy): helperProof = imzo(`NSCLAIM1\n<token>\n<helperPublicKey>`) helper kaliti bilan.
     helperPublicKey: base64url.max(128).optional(),
     helperProof: base64url.max(128).optional(),
+    // ChromeOS: `platform` va `machineId` birga keladi (Windows claim'da ikkalasi ham yo'q).
+    platform: z.literal('chromeos').optional(),
+    machineId: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[\x21-\x7e]+$/)
+      .optional(),
+  })
+  .refine((c) => (c.platform === 'chromeos') === (c.machineId !== undefined), {
+    message: 'platform chromeos and machineId must be sent together',
+    path: ['machineId'],
+  })
+  .refine((c) => c.platform === undefined || c.capabilities.os === 'chromeos', {
+    message: 'a ChromeOS claim reports os chromeos',
+    path: ['capabilities', 'os'],
+  })
+  .refine((c) => c.platform === undefined || c.helperPublicKey === undefined, {
+    message: 'a ChromeOS claim has no helper key',
+    path: ['helperPublicKey'],
   })
   .refine((c) => (c.helperPublicKey === undefined) === (c.helperProof === undefined), {
     message: 'helperPublicKey and helperProof must be sent together',

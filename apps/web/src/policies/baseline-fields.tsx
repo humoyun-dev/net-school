@@ -1,6 +1,7 @@
 import { useT } from '../i18n/i18n.tsx';
 import { Field, inputClass } from '../ui/input.tsx';
 import { Section } from '../ui/section.tsx';
+import { type AllowedAppRow, AllowedAppsEditor, parseAllowedApps } from './allowed-apps.tsx';
 import { parsePatterns } from './patterns.ts';
 
 export interface BaselineForm {
@@ -11,6 +12,7 @@ export interface BaselineForm {
   standardUser: boolean;
   blockAppInstall: boolean;
   lockWallpaper: boolean;
+  allowedApps: AllowedAppRow[];
 }
 
 export const blocksApps = (doc: unknown) =>
@@ -21,7 +23,7 @@ export function formOf(doc: unknown): BaselineForm {
   const d = (doc ?? {}) as {
     web?: { blocked?: string[] };
     browser?: { managed?: boolean; incognito?: string; devTools?: string };
-    os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean };
+    os?: { standardUser?: boolean; blockAppInstall?: boolean; lockWallpaper?: boolean; allowedApps?: AllowedAppRow[] };
   };
   return {
     blocked: (d.web?.blocked ?? []).join('\n'),
@@ -31,14 +33,17 @@ export function formOf(doc: unknown): BaselineForm {
     standardUser: d.os?.standardUser === true,
     blockAppInstall: d.os?.blockAppInstall === true,
     lockWallpaper: d.os?.lockWallpaper === true,
+    allowedApps: d.os?.allowedApps ?? [],
   };
 }
 
-// Forma → hujjat; noto'g'ri sayt andozasi bo'lsa `invalid` shu andoza.
+// Forma → hujjat; noto'g'ri sayt andozasi bo'lsa `invalid` shu andoza, noto'g'ri istisno qatori bo'lsa `appsInvalid`.
 export function documentOf(form: BaselineForm) {
   const parsed = parsePatterns(form.blocked);
+  const allowed = parseAllowedApps(form.allowedApps);
   return {
     invalid: parsed.invalid,
+    appsInvalid: allowed.invalid,
     document: {
       schemaVersion: 1 as const,
       web: { blocked: parsed.patterns },
@@ -47,7 +52,12 @@ export function documentOf(form: BaselineForm) {
         incognito: form.incognito ? ('disabled' as const) : ('allowed' as const),
         devTools: form.devTools ? ('disabled' as const) : ('allowed' as const),
       },
-      os: { standardUser: form.standardUser, blockAppInstall: form.blockAppInstall, lockWallpaper: form.lockWallpaper },
+      os: {
+        standardUser: form.standardUser,
+        blockAppInstall: form.blockAppInstall,
+        lockWallpaper: form.lockWallpaper,
+        allowedApps: allowed.apps,
+      },
     },
   };
 }
@@ -56,7 +66,7 @@ export function documentOf(form: BaselineForm) {
 export function BaselineFields(props: { form: BaselineForm; onChange: (form: BaselineForm) => void }) {
   const t = useT();
   const { form, onChange } = props;
-  const check = (key: Exclude<keyof BaselineForm, 'blocked'>, label: string) => (
+  const check = (key: Exclude<keyof BaselineForm, 'blocked' | 'allowedApps'>, label: string) => (
     <label className="flex items-center gap-2 text-[13px]">
       <input type="checkbox" checked={form[key]} onChange={(e) => onChange({ ...form, [key]: e.target.checked })} />
       {label}
@@ -86,6 +96,11 @@ export function BaselineFields(props: { form: BaselineForm; onChange: (form: Bas
         <div className="flex flex-col gap-2">
           {check('standardUser', t('policy.os.standardUser'))}
           {check('blockAppInstall', t('policy.os.blockAppInstall'))}
+          <AllowedAppsEditor
+            rows={form.allowedApps}
+            invalid={parseAllowedApps(form.allowedApps).invalid}
+            onChange={(allowedApps) => onChange({ ...form, allowedApps })}
+          />
           {check('lockWallpaper', t('policy.os.lockWallpaper'))}
         </div>
       </Section>

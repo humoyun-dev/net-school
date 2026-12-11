@@ -1,6 +1,8 @@
 package applocker
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +64,9 @@ type journal struct {
 	StartType uint32 `json:"startType"`
 	// Written yozilgan (hozir bo'lishi mumkin) kolleksiyalar; olib tashlash tekshirilgach bo'shatiladi.
 	Written []string `json:"written,omitempty"`
+	// Want oxirgi muvaffaqiyatli qo'llangan kutilgan XML'ning hash'i: qoidalar shundan farq qilsa — mashinada kimdir
+	// o'zgartirgan (drift); hash o'zgargan bo'lsa — siyosat (ruxsat ro'yxati, paketlar) o'zgargan, drift emas.
+	Want string `json:"want,omitempty"`
 }
 
 // Block osrules.AppBlock: bitta goroutine'dan (PolicyAgent) chaqiriladi.
@@ -76,6 +81,8 @@ type Block struct {
 	// vaqti.
 	last   *hub.RuleResult
 	readAt time.Time
+	// allowKey oxirgi so'ralgan ruxsat ro'yxati: o'zgarsa keshlangan natija eskirgan.
+	allowKey string
 	// serviceTried shu jarayonda AppIDSvc start turini qaytarishga urinilgan (spike: rad etiladi; har Step'da emas).
 	serviceTried bool
 }
@@ -88,10 +95,14 @@ func New(sys System, journalPath, snapshotPath string, now func() time.Time) *Bl
 
 func failed(code string) hub.RuleResult { return hub.RuleResult{State: hub.RuleFailed, Code: code} }
 
-// Apply qoidalarni qo'llaydi va tekshiradi; changed — avval yozilgan qoidalar drift'dan keyin qayta yozildi.
-// `applied` faqat o'qib olingan to'rt yozuv yozilgani bilan teng, MDM fayllari bor va AppIDSvc ishlayotganda.
-func (b *Block) Apply() (hub.RuleResult, bool) {
-	res, changed, err := b.apply()
+// Apply qoidalarni qo'llaydi va tekshiradi; changed — avval yozilgan qoidalar drift'dan keyin qayta yozildi (ruxsat
+// ro'yxati o'zgargani uchun qayta yozish drift emas). `applied` faqat o'qib olingan to'rt yozuv yozilgani bilan teng,
+// MDM fayllari bor va AppIDSvc ishlayotganda.
+func (b *Block) Apply(allowed []hub.AllowedApp) (hub.RuleResult, bool) {
+	if key := allowedRules("Exe", allowed); key != b.allowKey {
+		b.allowKey, b.last = key, nil
+	}
+	res, changed, err := b.apply(allowed)
 	if err != nil {
 		b.log("dastur taqiqi qo'llanmadi: %v", err)
 		return failed(codeUnavailable), false
@@ -99,7 +110,7 @@ func (b *Block) Apply() (hub.RuleResult, bool) {
 	return res, changed
 }
 
-func (b *Block) apply() (hub.RuleResult, bool, error) {
+func (b *Block) apply(allowed []hub.AllowedApp) (hub.RuleResult, bool, error) {
 	build, err := b.sys.Build()
 	if err != nil {
 		return hub.RuleResult{}, false, err
@@ -166,7 +177,8 @@ func (b *Block) apply() (hub.RuleResult, bool, error) {
 		// Bo'sh Appx kolleksiyasi standart foydalanuvchiga Start menyuni ham yopadi.
 		return hub.RuleResult{}, false, errors.New("o'rnatilgan paketlar ro'yxati bo'sh: hech narsa yozilmadi")
 	}
-	want := Collections(appx)
+	want := Collections(appx, allowed)
+	wantHash := hashOf(want)
 	var drift []string
 	for _, c := range collections {
 		if !matches(inst, c.instanceID, want[c.instanceID]) {
@@ -223,7 +235,24 @@ func (b *Block) apply() (hub.RuleResult, bool, error) {
 		}
 		return hub.RuleResult{}, false, err
 	}
-	return b.remember(hub.RuleResult{State: hub.RuleApplied}), len(drift) > 0 && written, nil
+	// Drift: kutilgan XML o'zgarmagan, qoidalar esa mashinada boshqacha bo'lgan (jurnal Want'i bo'sh — eski jurnal).
+	repaired := len(drift) > 0 && written && (j.Want == "" || j.Want == wantHash)
+	if j.Want != wantHash {
+		j.Want = wantHash
+		if err := writeJSON(b.journalPath, j); err != nil {
+			return hub.RuleResult{}, false, err
+		}
+	}
+	return b.remember(hub.RuleResult{State: hub.RuleApplied}), repaired, nil
+}
+
+// hashOf kutilgan to'rt kolleksiya XML'ining hash'i (barqaror tartibda).
+func hashOf(want map[string]string) string {
+	h := sha256.New()
+	for _, c := range collections {
+		h.Write([]byte(want[c.instanceID] + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // effective qoidalar amalda: MDM siyosat fayllari bor va AppIDSvc ishlayapti.

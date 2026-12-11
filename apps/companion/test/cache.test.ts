@@ -99,13 +99,30 @@ describe('state cache', () => {
       document: {
         web: { blocked: ['bad.com'] },
         browser: { managed: true, incognito: 'disabled' as const, devTools: 'allowed' as const },
-        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false },
+        os: { standardUser: false, blockAppInstall: false, lockWallpaper: false, allowedApps: [] },
       },
     };
     cache.saveBaseline(baseline);
     expect(cache.loadBaseline()).toEqual(baseline);
     cache.saveBaseline({ ...baseline, hash: 'not-a-hash' });
     expect(cache.loadBaseline()).toBeNull();
+    cache.close();
+  });
+
+  test('a baseline cached before allowedApps existed still loads, with an empty list', () => {
+    const cache = StateCache.open(':memory:');
+    const os = { standardUser: true, blockAppInstall: true, lockWallpaper: false };
+    const old = {
+      revision: { org: 1, site: 0 },
+      hash: 'a'.repeat(64),
+      document: {
+        web: { blocked: [] },
+        browser: { managed: false, incognito: 'allowed' as const, devTools: 'allowed' as const },
+        os,
+      },
+    };
+    cache.saveBaseline(old as unknown as Parameters<typeof cache.saveBaseline>[0]);
+    expect(cache.loadBaseline()?.document.os).toEqual({ ...os, allowedApps: [] });
     cache.close();
   });
 });

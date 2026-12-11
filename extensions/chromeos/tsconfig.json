@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    // e2e hub test yordamchilarini (Nest dekoratorlari) import qiladi.
+    "experimentalDecorators": true
+  },
+  "include": ["src", "test", "e2e"]
+}

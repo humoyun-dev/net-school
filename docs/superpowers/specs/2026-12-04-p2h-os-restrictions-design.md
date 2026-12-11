@@ -88,7 +88,7 @@ birga tekshiriladi.
 | `os.blockAppInstall` | AppLocker qoidalari | qoidalar amaldagi (effective) siyosatda tekshirildi, xizmati ishlayapti va konsol foydalanuvchisi admin emas |
 | `os.lockWallpaper` | admin bo'lmagan foydalanuvchining registry siyosati: oboi, tema va fon sozlamalarini o'zgartirish taqiqi | qiymatlar yozilgan va tekshirilgan, konsol foydalanuvchisi admin emas |
 
-- Konsol foydalanuvchisi admin bo'lsa: receipt `failed/user_is_admin`. AppLocker qoidalari (mashina darajasida,
+- Konsol foydalanuvchisi admin bo'lsa: receipt `failed/user_is_admin` (`os.blockAppInstall` bundan mustasno 2026-12-10 dan: egasi taqiqni administratorga ham yoydi, qoidalar tasdiqlangan bo'lsa `applied`). AppLocker qoidalari (mashina darajasida,
   admin istisno) baribir yoziladi; admin hisobining registry'siga oboi qulfi **yozilmaydi**. IT admin texnik
   xizmat uchun kirganda ham receipt shunday ko'rinadi (rost holat).
 - Oboi qulfi (**mening qarorim**) faqat konsolga kirgan admin bo'lmagan foydalanuvchilarning hive'iga yoziladi,
@@ -105,7 +105,10 @@ birga tekshiriladi.
 ### 5.2. AppLocker
 
 - Standart o'quvchi uchun ruxsat: `%WINDIR%` va `%ProgramFiles%` (ikkala bitlik). `%WINDIR%` ichidagi foydalanuvchi
-  yoza oladigan papkalar istisno qilinadi. Administrators — hammasi.
+  yoza oladigan papkalar istisno qilinadi. ~~Administrators — hammasi.~~ **2026-12-10, egasi o'zgartirdi** (Windows 10
+  Pro'dagi jonli sinovdan keyin): administratorlar ham bloklanadi, hammasiga ruxsat faqat SYSTEM (S-1-5-18) ga
+  (helper, MeshAgent, Windows Update, antivirus). IT dasturni panel orqali yoki shu kompyuter uchun taqiqni vaqtincha
+  olib turib o'rnatadi. Qoldiq risk va sabab: [ADR 0022](../../adr/0022-os-restrictions.md).
 - Installer (MSI) va skriptlar ham shu chegarada. Do'kon/paketli ilovalar: oldindan o'rnatilganlari ishlaydi,
   o'quvchi yangisini o'rnata olmaydi.
 - Qo'shimcha ruxsat etilgan papkalar ro'yxati yo'q (egasi qarori). O'quv dasturlari Program Files'ga o'rnatiladi;

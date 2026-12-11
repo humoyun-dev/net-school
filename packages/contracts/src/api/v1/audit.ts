@@ -5,11 +5,11 @@ export const auditQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   before: z.string().max(200).optional(),
   actorUserId: z.uuid().optional(),
-  // Aniq amal (`power.request`) yoki guruh (`power.*`).
+  // Aniq amal (`power.request`) yoki guruh (`power.*`); vergul bilan bir nechtasi (`enrollment.*,chromeos_token.*`).
   action: z
     .string()
-    .max(64)
-    .regex(/^[a-z_]+\.([a-z_]+|\*)$/)
+    .max(128)
+    .regex(/^[a-z_]+\.([a-z_]+|\*)(,[a-z_]+\.([a-z_]+|\*))*$/)
     .optional(),
 });
 

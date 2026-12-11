@@ -138,3 +138,33 @@ func TestReportPolicyReceipt(t *testing.T) {
 		t.Fatalf("body = %s", canon)
 	}
 }
+
+func TestParseAllowedApps(t *testing.T) {
+	withApps := func(apps string) []byte {
+		return []byte(strings.Replace(policyJSON, `"lockWallpaper": false`, `"lockWallpaper": false, "allowedApps": `+apps, 1))
+	}
+	p, err := ParseBaselinePolicy(withApps(`[{"name":"Telegram","publisher":"O=TELEGRAM FZ-LLC","product":"TELEGRAM DESKTOP"}]`))
+	if err != nil || len(p.OS.AllowedApps) != 1 || p.OS.AllowedApps[0].Product != "TELEGRAM DESKTOP" {
+		t.Fatalf("%+v %v", p.OS, err)
+	}
+	if p, err = ParseBaselinePolicy([]byte(policyJSON)); err != nil || p.OS.AllowedApps != nil {
+		t.Fatalf("eski hub: %+v %v", p.OS, err)
+	}
+	// Yomon yozuv butun siyosatni olib tashlamaydi: faqat o'zi tashlanadi.
+	good := `{"name":"Telegram","publisher":"O=TELEGRAM FZ-LLC","product":"TELEGRAM DESKTOP"}`
+	for _, bad := range []string{
+		`{"name":"x","publisher":"O=X","product":"*"}`,
+		`{"name":"x","publisher":"O=X","product":"ZOOM*"}`,
+		`{"name":"x","publisher":"O=*","product":"P"}`,
+		`{"name":"x","publisher":"CN=X","product":"P"}`,
+		`{"name":"x","publisher":"","product":"P"}`,
+		`{"name":"x","publisher":"O=X","product":" P"}`,
+		`{"name":"x\ny","publisher":"O=X","product":"P"}`,
+		`{"name":"","publisher":"O=X","product":"P"}`,
+	} {
+		p, err := ParseBaselinePolicy(withApps("[" + bad + "," + good + "]"))
+		if err != nil || len(p.OS.AllowedApps) != 1 || p.OS.AllowedApps[0].Name != "Telegram" || p.DroppedApps != 1 {
+			t.Fatalf("%s: %+v %v", bad, p.OS, err)
+		}
+	}
+}

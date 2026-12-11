@@ -32,6 +32,7 @@ const device = (n: number, siteId: string, roomId: string | null) => ({
   helperVersion: null,
   policy: null,
 });
+const TELEGRAM = { name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' };
 const snapshot = {
   hubVersion: '1.4.0',
   takenAt: '2026-12-09T09:30:00.000Z',
@@ -41,7 +42,11 @@ const snapshot = {
       name: 'Shimoliy bino',
       baseline: {
         version: 3,
-        document: { schemaVersion: 1, web: { blocked: ['games.example'] }, os: { blockAppInstall: false } },
+        document: {
+          schemaVersion: 1,
+          web: { blocked: ['games.example'] },
+          os: { blockAppInstall: false, allowedApps: [TELEGRAM] },
+        },
       },
     },
     { id: SITE2, name: 'Janubiy bino' },
@@ -145,7 +150,12 @@ describe('campus actions', () => {
         payload: {
           siteId: SITE,
           expectedVersion: 3,
-          document: { schemaVersion: 1, web: { blocked: ['games.example', 'video.example'] } },
+          // Qayta yuborishda istisno ro'yxati yo'qolmasligi kerak.
+          document: {
+            schemaVersion: 1,
+            web: { blocked: ['games.example', 'video.example'] },
+            os: { allowedApps: [TELEGRAM] },
+          },
         },
       },
     });

@@ -1,7 +1,8 @@
 // Package applocker `os.blockAppInstall` qoidasini MDM bridge WMI (`root\cimv2\mdm\dmmap`, AppLocker CSP) orqali
 // qo'llaydi: standart foydalanuvchi faqat `%WINDIR%` va `%ProgramFiles%`dagi dastur, skript va MSI'ni hamda oldindan
-// o'rnatilgan paketli ilovalarni ishga tushiradi, administratorlar — hammasini. Bitta usul Pro va Home'da (spike:
-// Home'da AppLocker cmdlet'lari yo'q). Toza mantiq; Windows ishi System porti orqali (system_windows.go).
+// o'rnatilgan paketli ilovalarni ishga tushiradi, administratorlar ham (2026-12-10 dan), hammasini faqat SYSTEM.
+// Bitta usul Pro va Home'da (spike: Home'da AppLocker cmdlet'lari yo'q). Toza mantiq; Windows ishi System porti
+// orqali (system_windows.go).
 package applocker
 
 import (
@@ -15,6 +16,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
 
 // rulesXML — scripts/poc/applocker/rules.xml nusxasi (go:embed paketdan tashqariga chiqolmaydi); farq qilsa test
@@ -52,8 +55,9 @@ type Package struct{ Publisher, Name string }
 
 // Collections InstanceID → RuleCollection XML (HTML-encode'dan oldin). `StoreApps`ga har paket uchun Everyone
 // publisher+name qoidasi qo'shiladi (versiya `*`, apply.ps1 mantig'i). Qoida Id'si paketdan yasaladi: bir xil paketlar
-// — bir xil XML, aks holda drift tekshiruvi har safar qayta yozardi.
-func Collections(appx []Package) map[string]string {
+// — bir xil XML, aks holda drift tekshiruvi har safar qayta yozardi. `Exe` va `Msi`ga har ruxsat etilgan dastur
+// (allowed) uchun Everyone publisher+product qoidasi qo'shiladi; Script'ga yo'q.
+func Collections(appx []Package, allowed []hub.AllowedApp) map[string]string {
 	out := map[string]string{}
 	for _, c := range collections {
 		start := strings.Index(rulesXML, `<RuleCollection Type="`+c.typ+`"`)
@@ -61,6 +65,9 @@ func Collections(appx []Package) map[string]string {
 		body = body[:strings.Index(body, closeTag)]
 		if c.instanceID == storeApps {
 			body += packageRules(appx)
+		}
+		if c.typ == "Exe" || c.typ == "Msi" {
+			body += allowedRules(c.typ, allowed)
 		}
 		out[c.instanceID] = body + closeTag
 	}
@@ -86,6 +93,36 @@ func packageRules(appx []Package) string {
 			`ProductName="%s" BinaryName="*"><BinaryVersionRange LowSection="*" HighSection="*" />`+
 			`</FilePublisherCondition></Conditions></FilePublisherRule>`,
 			id[0:4], id[4:6], id[6:8], id[8:10], id[10:16], attr(p.Name), attr(p.Publisher), attr(p.Name))
+	}
+	return b.String()
+}
+
+// allowedRules ruxsat etilgan dasturlar: imzo (publisher) + mahsulot, BinaryName="*" (yo'l qoidasi emas: foydalanuvchi
+// yoza oladigan papkaga yo'l ruxsati o'quvchiga istalgan exe'ni ishga tushirish yo'lini ochardi). AppLocker
+// nomlarni registrsiz solishtiradi: Id va tartib ham shunday. Id'ning prefiksi paketlarnikidan boshqa, kolleksiya
+// ham kiradi: Exe va Msi Id'lari farq qiladi.
+func allowedRules(collection string, allowed []hub.AllowedApp) string {
+	type key struct{ publisher, product string }
+	seen := map[key]bool{}
+	list := slices.DeleteFunc(slices.Clone(allowed), func(a hub.AllowedApp) bool {
+		k := key{strings.ToUpper(a.Publisher), strings.ToUpper(a.Product)}
+		dup := !hub.ValidAllowedApp(a) || seen[k]
+		seen[k] = true
+		return dup
+	})
+	slices.SortStableFunc(list, func(a, b hub.AllowedApp) int {
+		return cmp.Or(strings.Compare(strings.ToUpper(a.Publisher), strings.ToUpper(b.Publisher)),
+			strings.Compare(strings.ToUpper(a.Product), strings.ToUpper(b.Product)))
+	})
+	var b strings.Builder
+	for _, a := range list {
+		id := sha1.Sum([]byte("allow\x00" + collection + "\x00" + strings.ToUpper(a.Publisher) + "\x00" + strings.ToUpper(a.Product)))
+		id[6], id[8] = id[6]&0x0f|0x50, id[8]&0x3f|0x80
+		fmt.Fprintf(&b, `<FilePublisherRule Id="%x-%x-%x-%x-%x" Name="NetSchool allow: %s" Description="" `+
+			`UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePublisherCondition PublisherName="%s" `+
+			`ProductName="%s" BinaryName="*"><BinaryVersionRange LowSection="*" HighSection="*" />`+
+			`</FilePublisherCondition></Conditions></FilePublisherRule>`,
+			id[0:4], id[4:6], id[6:8], id[8:10], id[10:16], attr(a.Name), attr(a.Publisher), attr(a.Product))
 	}
 	return b.String()
 }

@@ -52,6 +52,7 @@ func newBaselineAgent(p paths, h PolicyHub, system accounts.System, worker *Work
 		},
 		Unmanaged: browser.UnmanagedRunning,
 		OS:        osPort(engine, system.Console, worker, warn),
+		OSPending: engine.Pending,
 		Log:       warn,
 	})
 }

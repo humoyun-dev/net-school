@@ -45,23 +45,41 @@ const fake = (list = withDomain): Fake => ({
           { id: id(61), siteId: SITE, roomId: null, status: 'claimed', createdAt: AT, expiresAt: AT, deviceId: BOUND },
         ],
       };
+    if (p === `/api/v1/sites/${SITE}/enrollments/chromeos`)
+      return {
+        tokens: [
+          { id: id(80), siteId: SITE, roomId: null, status: 'active', maxDevices: null, createdAt: AT, expiresAt: AT },
+          { id: id(81), siteId: SITE, roomId: null, status: 'revoked', maxDevices: 30, createdAt: AT, expiresAt: AT },
+        ],
+      };
     return undefined;
   },
   send: (_m, path) =>
-    path === '/api/v1/enrollments/batch'
+    path === '/api/v1/enrollments/chromeos'
       ? {
-          enrollments: ['nse_aaa', 'nse_bbb'].map((token, i) => ({
-            id: id(70 + i),
-            siteId: SITE,
-            roomId: ROOM,
-            status: 'pending',
-            createdAt: AT,
-            expiresAt: AT,
-            deviceId: null,
-            token,
-          })),
+          id: id(82),
+          siteId: SITE,
+          roomId: ROOM,
+          status: 'active',
+          maxDevices: 40,
+          createdAt: AT,
+          expiresAt: AT,
+          token: 'nsk_zzz',
         }
-      : {},
+      : path === '/api/v1/enrollments/batch'
+        ? {
+            enrollments: ['nse_aaa', 'nse_bbb'].map((token, i) => ({
+              id: id(70 + i),
+              siteId: SITE,
+              roomId: ROOM,
+              status: 'pending',
+              createdAt: AT,
+              expiresAt: AT,
+              deviceId: null,
+              token,
+            })),
+          }
+        : {},
 });
 const dialog = () => screen.findByRole('dialog');
 const press = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
@@ -153,6 +171,43 @@ describe('enrollment tokens page', () => {
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
     await waitFor(() => expect(screen.queryByText('nse_aaa')).toBeNull());
     expect(document.body.innerHTML).not.toContain('nse_');
+  });
+
+  test('panel creates a ChromeOS token and shows it once', async () => {
+    const { sent } = renderPage(<EnrollmentsPage />, siteIt, fake());
+    await screen.findByText('Ishlatilgan');
+    await press('ChromeOS tokeni');
+    const d = await dialog();
+    await within(d).findByRole('option', { name: '101-xona' });
+    fireEvent.change(within(d).getByLabelText('Xona'), { target: { value: ROOM } });
+    fireEvent.change(within(d).getByLabelText('Muddati (kun)'), { target: { value: '90' } });
+    // Kompyuterlar chegarasi 1..5000 (bo'sh — cheklanmagan).
+    const add = within(d).getByRole('button', { name: "Qo'shish" }) as HTMLButtonElement;
+    fireEvent.change(within(d).getByLabelText('Kompyuterlar chegarasi (ixtiyoriy)'), { target: { value: '5001' } });
+    expect(add.disabled).toBe(true);
+    fireEvent.change(within(d).getByLabelText('Kompyuterlar chegarasi (ixtiyoriy)'), { target: { value: '40' } });
+    fireEvent.click(add);
+    expect(await screen.findByText('nsk_zzz')).toBeTruthy();
+    expect(sent[0]).toEqual({
+      method: 'POST',
+      path: '/api/v1/enrollments/chromeos',
+      body: { siteId: SITE, roomId: ROOM, expiresInDays: 90, maxDevices: 40 },
+    });
+    // Muddat tugashi va bekor qilish ro'yxatdan o'tgan Chromebook'larga ham ta'sir qiladi: matn buni aytadi.
+    expect(screen.getByText(/keyingi foydalanuvchi almashganda ishlamay qoladi/)).toBeTruthy();
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
+    await waitFor(() => expect(screen.queryByText('nsk_zzz')).toBeNull());
+    expect(document.body.innerHTML).not.toContain('nsk_');
+  });
+
+  test('only active ChromeOS tokens can be revoked', async () => {
+    const { sent } = renderPage(<EnrollmentsPage />, siteIt, fake());
+    expect(await screen.findAllByText('Faol')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'ChromeOS tokenini bekor qilish' }));
+    await confirm();
+    await waitFor(() =>
+      expect(sent).toEqual([{ method: 'POST', path: `/api/v1/enrollments/chromeos/${id(80)}/revoke`, body: {} }]),
+    );
   });
 
   test('only pending tokens can be revoked', async () => {

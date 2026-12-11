@@ -15,6 +15,7 @@ meshcentral-web/
 # superpowers visual companion
 .superpowers/
 dist/
+dist-test/
 infra/compose/secrets/
 infra/compose/.env
 !.env.example

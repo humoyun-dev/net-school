@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
 
 // spikeRules — qoidalarning asl manbai (spike skriptlari shuni qo'llagan).
@@ -63,9 +65,12 @@ func TestCollections(t *testing.T) {
 	)
 	appx := []Package{{pubA, "Microsoft.WindowsCalculator"}, {pubB, "Vendor.App"}, {pubA, "Microsoft.WindowsCalculator"},
 		{"", "Bo'sh.Publisher"}, {pubA, ""}}
-	got := Collections(appx)
+	got := Collections(appx, nil)
 
 	types := map[string]string{"EXE": "Exe", "MSI": "Msi", "Script": "Script", "StoreApps": "Appx"}
+	// Hammasiga ruxsat faqat SYSTEM'ga (eski administratorlar qoidasining GUID'i bilan); administratorlar ham bloklanadi.
+	system := map[string]string{"EXE": "8803b77d-7f65-4ab8-a10f-b12d2ea3ca47", "Script": "22ba3cca-0115-4ac2-b352-89a11b33e70b",
+		"MSI": "1c194f62-3c83-4044-a76c-7e7f95956262", "StoreApps": "26a8607d-ed9e-4a56-bf57-d2f4c8d75aa1"}
 	if !slices.Equal(slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(types))) {
 		t.Fatalf("kolleksiyalar: %v", slices.Sorted(maps.Keys(got)))
 	}
@@ -82,11 +87,28 @@ func TestCollections(t *testing.T) {
 		if !strings.HasPrefix(got[id], body) || !strings.HasSuffix(got[id], "</RuleCollection>") {
 			t.Fatalf("%s rules.xml'dagidek emas:\n%s", id, got[id])
 		}
+		var allowAll []string
 		for _, r := range c.Rules {
 			if ids[r.ID] {
 				t.Fatalf("takror qoida Id: %s", r.ID)
 			}
 			ids[r.ID] = true
+			if r.SID == "S-1-5-32-544" {
+				t.Fatalf("%s: administratorlar qoidasi qolgan: %s", id, r.ID)
+			}
+			for _, p := range r.Paths {
+				if p.Path == "*" {
+					allowAll = append(allowAll, r.ID+"|"+r.SID)
+				}
+			}
+			for _, p := range r.Publishers {
+				if p.Publisher == "*" && p.Product == "*" {
+					allowAll = append(allowAll, r.ID+"|"+r.SID)
+				}
+			}
+		}
+		if want := []string{system[id] + "|S-1-5-18"}; !slices.Equal(allowAll, want) {
+			t.Fatalf("%s: hammasiga ruxsat qoidalari %v, want %v", id, allowAll, want)
 		}
 	}
 	for _, exception := range []string{`%WINDIR%\Temp\*`, `%SYSTEM32%\com\dmp\*`, `%SYSTEM32%\FxsTmp\*`,
@@ -130,7 +152,61 @@ func TestCollections(t *testing.T) {
 	// Bir xil paketlar (boshqa tartibda) — bir xil XML: aks holda drift har safar qayta yozardi.
 	reversed := slices.Clone(appx)
 	slices.Reverse(reversed)
-	if !maps.Equal(Collections(reversed), got) {
+	if !maps.Equal(Collections(reversed, nil), got) {
 		t.Fatal("Collections deterministik emas")
+	}
+}
+
+func TestAllowedAppRules(t *testing.T) {
+	const pub = `O=TELEGRAM FZ-LLC, L=DUBAI, C=AE`
+	appx := []Package{{msPublisher, calculator}}
+	allowed := []hub.AllowedApp{
+		{Name: `Zoom "<&>"`, Publisher: `O=ZOOM, C=US "<&>"`, Product: `ZOOM <&>`},
+		{Name: "Telegram", Publisher: pub, Product: "TELEGRAM DESKTOP"},
+		{Name: "dup", Publisher: pub, Product: "Telegram Desktop"}, // registrsiz takror
+		{Name: "bad", Publisher: pub, Product: "*"},                // butun nashriyot: rad
+	}
+	got := Collections(appx, allowed)
+	base := Collections(appx, nil)
+
+	ids := map[string]string{}
+	for _, id := range []string{"EXE", "MSI"} {
+		var pubs []xmlCond
+		for _, r := range parseCollection(t, got[id]).Rules {
+			if r.SID == "S-1-1-0" {
+				pubs = append(pubs, r.Publishers...)
+				if len(r.Publishers) > 0 {
+					ids[id] = r.ID
+				}
+			}
+		}
+		want := []xmlCond{{Publisher: pub, Product: "TELEGRAM DESKTOP"}, {Publisher: `O=ZOOM, C=US "<&>"`, Product: `ZOOM <&>`}}
+		if !slices.Equal(pubs, want) {
+			t.Fatalf("%s: %+v", id, pubs)
+		}
+		// Statik qism o'zgarmaydi, qoidalar uning orqasidan qo'shiladi.
+		if !strings.HasPrefix(got[id], strings.TrimSuffix(base[id], "</RuleCollection>")) {
+			t.Fatalf("%s: rules.xml qismi o'zgargan", id)
+		}
+		if strings.Contains(got[id], "NetSchool allow: bad") {
+			t.Fatalf("%s: product=* qabul qilindi", id)
+		}
+	}
+	if ids["EXE"] == "" || ids["EXE"] == ids["MSI"] {
+		t.Fatalf("Exe va Msi Id'lari farq qilishi kerak: %v", ids)
+	}
+	// Script va StoreApps ro'yxatdan ta'sirlanmaydi.
+	for _, id := range []string{"Script", "StoreApps"} {
+		if got[id] != base[id] {
+			t.Fatalf("%s o'zgargan", id)
+		}
+	}
+	// Deterministik: tartib va registrdan qat'i nazar bir xil XML.
+	if !maps.Equal(Collections(appx, []hub.AllowedApp{allowed[1], allowed[0]}), Collections(appx, allowed[:2])) {
+		t.Fatal("Collections deterministik emas")
+	}
+	// Ro'yxat boshqa bo'lsa — XML boshqa.
+	if Collections(appx, allowed[:1])["EXE"] == got["EXE"] {
+		t.Fatal("ro'yxat XML'ga ta'sir qilmadi")
 	}
 }

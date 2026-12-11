@@ -36,6 +36,17 @@ export default defineConfig({
         },
       },
       {
+        // ChromeOS kengaytmasi (test build) Chromium'ning yangi headless rejimida, haqiqiy hub'ga qarshi:
+        // `pnpm test:e2e:chromeos`. Kengaytmani test o'zi build qiladi (hub porti tasodifiy).
+        test: {
+          name: 'chromeos-e2e',
+          include: ['extensions/chromeos/e2e/**/*.e2e.ts'],
+          testTimeout: 150_000,
+          hookTimeout: 120_000,
+          fileParallelism: false,
+        },
+      },
+      {
         // Haqiqiy Electron qobig'i (displey kerak): `pnpm test:e2e:desktop`.
         test: {
           name: 'desktop-e2e',

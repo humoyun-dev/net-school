@@ -440,6 +440,23 @@ describe('campus executor', () => {
     expect(await centralAction(id)).toMatchObject({ status: 'rejected', result: { code: 'conflict' } });
   });
 
+  test('a central baseline with allowed apps is applied as is, and one without the field still works', async () => {
+    const { hubId } = await ready(0);
+    const apps = [{ name: 'Telegram', publisher: 'O=TELEGRAM FZ-LLC, C=AE', product: 'TELEGRAM DESKTOP' }];
+    const document = { schemaVersion: 1, os: { standardUser: true, allowedApps: apps } };
+    const first = await queue(hubId, { siteId: campusSite, expectedVersion: null, document }, 'baseline');
+    await tick();
+    expect(await receipt(first)).toMatchObject({ status: 'done' });
+    expect(await campusBaseline()).toMatchObject({ version: 1, document });
+    await tick();
+
+    const old = { schemaVersion: 1, os: { standardUser: true } };
+    const second = await queue(hubId, { siteId: campusSite, expectedVersion: 1, document: old }, 'baseline');
+    await tick();
+    expect(await receipt(second)).toMatchObject({ status: 'done' });
+    expect(await campusBaseline()).toMatchObject({ version: 2, document: old });
+  });
+
   test('enabling app blocking needs the campus device count', async () => {
     const { hubId } = await ready(2);
     const document = { schemaVersion: 1, os: { blockAppInstall: true } };

@@ -336,7 +336,7 @@ function BaselineDialog(props: {
   const { t } = useI18n();
   const { site } = props;
   const [form, setForm] = useState(() => formOf(site.baseline?.document));
-  const { document, invalid } = documentOf(form);
+  const { document, invalid, appsInvalid } = documentOf(form);
   const body = useRef<unknown>(null);
   // Bitta dialog — bitta niyat: tarmoq xatosidan keyin qayta yuborish o'sha Idempotency-Key bilan.
   const intent = useRef(
@@ -347,7 +347,7 @@ function BaselineDialog(props: {
       title={t('campuses.actions.baseline', { site: site.name })}
       submitLabel={t('campuses.actions.send')}
       className="max-h-[90vh] w-[min(92vw,560px)] overflow-y-auto"
-      disabled={invalid !== null}
+      disabled={invalid !== null || appsInvalid}
       onSubmit={async () => {
         const req = { site, document };
         // Dastur taqiqi o'chiqdan yoqiqqa o'tsa — bino qurilmalar sonini tasdiqlash (spec §5.1).

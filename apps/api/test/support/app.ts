@@ -122,7 +122,8 @@ export async function startTestApp(
     request(method, path, init = {}) {
       const body = init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body));
       const headers: Record<string, string> = { ...init.headers };
-      if (body !== undefined) headers['content-type'] = init.raw ? 'application/octet-stream' : 'application/json';
+      if (body !== undefined && !('content-type' in headers))
+        headers['content-type'] = init.raw ? 'application/octet-stream' : 'application/json';
       if (init.raw) headers['content-length'] = String(init.raw.length);
       if (init.cookie) headers.cookie = init.cookie;
       // Brauzer o'zgartiruvchi so'rovlarda Origin yuboradi; null — Origin'siz so'rov.
