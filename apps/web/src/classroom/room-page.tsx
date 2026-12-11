@@ -72,8 +72,8 @@ export function RoomPage(props: {
     !!lesson &&
     (lesson.teacherUserId === me.user.id ||
       me.assignments.some((a) => a.role === 'school_admin' && (a.siteId === null || a.siteId === lesson.siteId)));
-  // Xona site'i ro'yxatdan olinadi: boshqa site'ning admini jonli ko'rinishga ega emas (server ham rad etadi).
-  const roomSiteId = rooms.data?.find((s) => s.rooms.some((r) => r.id === roomId))?.site.id;
+  // Xona site'i qurilmalardan (ro'yxat yuklanmasa ham), bo'lmasa xonalar ro'yxatidan: boshqa site admini jonli ko'rinishsiz.
+  const roomSiteId = devices[0]?.siteId ?? rooms.data?.find((s) => s.rooms.some((r) => r.id === roomId))?.site.id;
   const isAdmin = me.assignments.some(
     (a) => a.role === 'school_admin' && (a.siteId === null || a.siteId === roomSiteId),
   );

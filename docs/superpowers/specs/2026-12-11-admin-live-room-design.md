@@ -72,4 +72,4 @@ ochiq bo'lishi kerak admin uchun". IT/maktab admini darssiz ham xonadagi kompyut
 ## Quruvchiga qoldirilgan
 
 - Kuzatuv registri qaysi servisda yashashi (modul sikli bo'lmasin), WS kodlari matni, i18n kalit nomlari.
-- Admin oqimida dars paytida a'zo bo'lmagan qurilmalar ham ko'rinadi (xonadagi barcha qurilmalar).
+- Dars paytida setka dars a'zolarini ko'rsatadi (oqim xonadagi hamma qurilmani kuzatadi; a'zo bo'lmagan PC kadri ko'rinmaydi) — quruvchi qarori, ADR 0011.

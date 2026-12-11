@@ -250,6 +250,14 @@ describe('admin live room', () => {
     expect(screen.queryByText('act')).toBeNull();
   });
 
+  test('an admin of the room site gets the room feed', async () => {
+    const { api } = fakeApi({ activeLesson: null });
+    const feeds: Feed[] = [];
+    renderRoom(api, asAdmin(id(2)), streamOf(feeds));
+    await screen.findByText('pc-01');
+    await waitFor(() => expect(feeds.map((f) => f.url)).toEqual([`/api/v1/rooms/${ROOM}/thumbnails/stream`]));
+  });
+
   test('an admin of another site gets no room feed', async () => {
     const { api } = fakeApi({ activeLesson: null });
     const feeds: Feed[] = [];
