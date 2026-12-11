@@ -120,6 +120,23 @@ describe('enroll', () => {
     expect(res.status).toBe(200);
   });
 
+  // Companion katalogi `%ProgramData%\NetSchool` ichida: enroll uni helper'dan oldin yaratsa, helper o'zi
+  // himoyalamagan (meros DACL'li) katalogni ko'rib, "ishonchsiz edi" deb o'chiradi.
+  test('the helper prepares the data root before enroll creates anything in it', async () => {
+    const dir = join(tempDir(), 'companion');
+    const { port } = fakeHelper();
+    let existedAtHelperKey: boolean | undefined;
+    const watching: HelperPort = {
+      helperKey: async (token) => {
+        existedAtHelperKey = existsSync(dir);
+        return port.helperKey(token);
+      },
+      setHub: port.setHub,
+    };
+    await enroll(input(await newToken(), dir, { helper: watching }));
+    expect(existedAtHelperKey).toBe(false);
+  });
+
   // P0c'dan yangilash: helper ishonchsiz `%ProgramData%\NetSchool`ni (eski enrollment bilan) o'chirib qayta yaratadi.
   // enroll buni ogohlantiradi va dataRootReplaced claim'ga ketmaydi.
   test('a replaced data root is reported as a warning and not sent to the hub', async () => {
