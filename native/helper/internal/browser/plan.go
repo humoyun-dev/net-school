@@ -2,13 +2,17 @@
 // yozadi: NetSchool extension'ini majburiy o'rnatish, boshqa extension'larni taqiqlash, mehmon/yangi profil,
 // incognito va devtools'ni o'chirish, native messaging host'ni ro'yxatdan o'tkazish (P2c, ADR 0015).
 //
-// Egalik: `ExtensionInstallForcelist` va `ExtensionInstallBlocklist` kalitlari to'liq Helper'niki (boshqa
-// qiymatlar o'chiriladi); qolgan nomlar faqat ownedValues ro'yxatidagilar. Boshqa siyosatlarga tegilmaydi.
+// Egalik: `ExtensionInstallForcelist`, `ExtensionInstallBlocklist`, `URLBlocklist` va `URLAllowlist` kalitlari
+// to'liq Helper'niki (boshqa qiymatlar o'chiriladi); qolgan nomlar faqat ownedValues ro'yxatidagilar. Boshqa
+// siyosatlarga tegilmaydi.
 package browser
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 )
@@ -29,6 +33,8 @@ const (
 	RuleIncognito   = "browser.incognito"
 	RuleDevTools    = "browser.devTools"
 	RuleOnlyManaged = "browser.onlyManaged"
+	RuleWebBlocked  = "web.blocked"
+	RuleWebLesson   = "web.lesson"
 )
 
 type Kind int
@@ -56,12 +62,16 @@ func (v Value) data() any {
 
 type ref struct{ key, name string }
 
-// ownedLists — to'liq egalik qilinadigan ro'yxat kalitlari.
-var ownedLists = []string{
-	ChromePolicies + `\ExtensionInstallForcelist`,
-	EdgePolicies + `\ExtensionInstallForcelist`,
-	ChromePolicies + `\ExtensionInstallBlocklist`,
-	EdgePolicies + `\ExtensionInstallBlocklist`,
+// ownedLists — to'liq egalik qilinadigan ro'yxat kalitlari va begona qiymat o'chirilganda drift deb sanaladigan qoida.
+var ownedLists = map[string]string{
+	ChromePolicies + `\ExtensionInstallForcelist`: RuleManaged,
+	EdgePolicies + `\ExtensionInstallForcelist`:   RuleManaged,
+	ChromePolicies + `\ExtensionInstallBlocklist`: RuleManaged,
+	EdgePolicies + `\ExtensionInstallBlocklist`:   RuleManaged,
+	ChromePolicies + `\URLBlocklist`:              RuleWebBlocked,
+	EdgePolicies + `\URLBlocklist`:                RuleWebBlocked,
+	ChromePolicies + `\URLAllowlist`:              RuleWebLesson,
+	EdgePolicies + `\URLAllowlist`:                RuleWebLesson,
 }
 
 // ownedValues — Helper yozadigan va kerak bo'lmaganda o'chiradigan alohida qiymatlar (qoida bilan).
@@ -78,6 +88,71 @@ var ownedValues = map[ref]string{
 	{EdgePolicies, "InPrivateModeAvailability"}:       RuleIncognito,
 	{ChromePolicies, "DeveloperToolsAvailability"}:    RuleDevTools,
 	{EdgePolicies, "DeveloperToolsAvailability"}:      RuleDevTools,
+}
+
+// chromeFilter normallashgan pattern'ni Chrome URL filtriga o'tkazadi: aniq host (`host`) Chrome'da `.host`
+// (subdomen'siz), `*.host` (host va subdomenlar) esa Chrome'da oddiy `host`. Yo'l o'zgarishsiz.
+func chromeFilter(pattern string) string {
+	if rest, ok := strings.CutPrefix(pattern, "*."); ok {
+		return rest
+	}
+	return "." + pattern
+}
+
+// covers b pattern'i a pattern'ining hamma URL'larini qamraydimi (a b ichida yoki unga teng).
+func covers(b, a string) bool {
+	split := func(p string) (wild bool, host, path string) {
+		p, wild = strings.CutPrefix(p, "*.")
+		host, path, _ = strings.Cut(p, "/")
+		return wild, host, path
+	}
+	bw, bh, bp := split(b)
+	aw, ah, ap := split(a)
+	hostOK := ah == bh || (bw && strings.HasSuffix(ah, "."+bh))
+	if !hostOK || (aw && !bw) { // `*.h` aniq `h`ni qamramaydi
+		return false
+	}
+	return bp == "" || ap == bp || strings.HasPrefix(ap, strings.TrimSuffix(bp, "/")+"/")
+}
+
+// webLists Chrome ro'yxatlarini quradi (dizayn §3): bloklar = bazaviy (+ blocklist dars), allowlist darsida `*` +
+// bazaviy bloklar va allowOnly. Bazaviy blokka teng yoki u qamragan allow yozuvi tashlanadi: Chrome'da teng
+// o'ziga xoslikda allowlist yutadi, bazaviy bloklangan sayt esa bloklangan qolishi shart.
+func webLists(p hub.BaselinePolicy) (block, allow []Value) {
+	seen := map[string]bool{}
+	add := func(list *[]Value, name, filter, rule string) {
+		if !seen[name+filter] {
+			seen[name+filter] = true
+			*list = append(*list, Value{Name: name, S: filter, Rule: rule})
+		}
+	}
+	var mode string
+	if p.Lesson != nil {
+		mode = p.Lesson.Mode
+	}
+	if mode == "allowlist" {
+		add(&block, "b", "*", RuleWebLesson)
+	}
+	for _, b := range p.Web.Blocked {
+		add(&block, "b", chromeFilter(b), RuleWebBlocked)
+	}
+	if mode == "blocklist" {
+		for _, b := range p.Lesson.Patterns {
+			add(&block, "b", chromeFilter(b), RuleWebLesson)
+		}
+	}
+	if mode == "allowlist" {
+	next:
+		for _, a := range p.Lesson.Patterns {
+			for _, b := range p.Web.Blocked {
+				if covers(b, a) {
+					continue next
+				}
+			}
+			add(&allow, "a", chromeFilter(a), RuleWebLesson)
+		}
+	}
+	return block, allow
 }
 
 // Plan siyosatdan kerakli qiymatlar ro'yxati (sof). managed=false bo'lsa extension siyosatlari yo'q, incognito va
@@ -99,6 +174,18 @@ func Plan(p hub.BaselinePolicy, hostManifest string) []Value {
 				Value{Key: b.policies, Name: "NativeMessagingUserLevelHosts", Kind: DWord, D: 0, Rule: RuleManaged},
 				Value{Key: b.hosts + `\` + HostName, Name: "", S: hostManifest, Rule: RuleManaged},
 			)
+		}
+	}
+	block, allow := webLists(p)
+	for _, b := range []string{ChromePolicies, EdgePolicies} {
+		for _, l := range []struct {
+			list []Value
+			key  string
+		}{{block, `\URLBlocklist`}, {allow, `\URLAllowlist`}} {
+			for i, v := range l.list {
+				v.Key, v.Name = b+l.key, strconv.Itoa(i+1)
+				out = append(out, v)
+			}
 		}
 	}
 	if p.Browser.Incognito == "disabled" {
@@ -166,7 +253,7 @@ func Apply(reg Registry, plan []Value) ([]string, error) {
 	for _, v := range plan {
 		want[ref{v.Key, v.Name}] = v
 	}
-	for _, key := range ownedLists {
+	for key, rule := range ownedLists {
 		names, err := reg.Names(key)
 		if err != nil {
 			return nil, err
@@ -176,7 +263,7 @@ func Apply(reg Registry, plan []Value) ([]string, error) {
 				if err := reg.Delete(key, n); err != nil {
 					return nil, err
 				}
-				changed[RuleManaged] = true
+				changed[rule] = true
 			}
 		}
 	}
@@ -205,6 +292,17 @@ func Apply(reg Registry, plan []Value) ([]string, error) {
 			return nil, err
 		}
 		changed[v.Rule] = true
+	}
+	// URL ro'yxatlari qaytib o'qiladi: receipt `applied` faqat yozilgan qiymat haqiqatan turganda.
+	for _, v := range plan {
+		if v.Rule != RuleWebBlocked && v.Rule != RuleWebLesson {
+			continue
+		}
+		if cur, exists, err := reg.Read(v.Key, v.Name); err != nil {
+			return nil, err
+		} else if !exists || cur != v.data() {
+			return nil, fmt.Errorf("browser: %s\\%s qaytib o'qilganda farq qildi", v.Key, v.Name)
+		}
 	}
 	out := make([]string, 0, len(changed))
 	for r := range changed {

@@ -132,6 +132,12 @@ type PolicyAgent struct {
 	// suspension — hub jonli javobda bergan istisno ID'si ("" — yo'q), suspendUntil — uning tugashi (uptime).
 	suspension   string
 	suspendUntil time.Duration
+	// lesson — hub jonli javobda bergan faol dars (nil — yo'q), lessonUntil — lease tugashi (uptime). Kesh
+	// restartdan keyin tiklanmaydi: dars hub qayta tasdiqlaguncha yo'q.
+	lesson       *hub.LessonPolicy
+	lessonUntil  time.Duration
+	lessonSentAt time.Duration
+	lessonSent   *hub.Receipt
 }
 
 func NewPolicyAgent(d PolicyDeps) *PolicyAgent {
@@ -159,12 +165,52 @@ func (a *PolicyAgent) Hint(rev *hub.Revision, suspension *string) {
 	}
 }
 
+// HintLesson lock-state'dagi faol dars ishorasi (nil — dars yo'q). Bir xil dars: lease leaseSeconds'ga uzayadi;
+// nil: dars qoidalari darhol olib tashlanadi; boshqa yoki hali olinmagan dars: keyingi Step to'liq siyosatni oladi.
+func (a *PolicyAgent) HintLesson(now time.Duration, l *hub.LessonRevision) {
+	switch {
+	case l == nil:
+		a.dropLesson(now)
+	case a.lesson != nil && a.lesson.LessonID == l.LessonID && a.lesson.Version == l.Version:
+		a.lessonUntil = now + time.Duration(a.lesson.LeaseSeconds)*time.Second
+	default:
+		a.needFetch = true
+	}
+}
+
+func sameLesson(a, b *hub.LessonPolicy) bool {
+	return a == nil && b == nil || a != nil && b != nil && a.LessonID == b.LessonID && a.Version == b.Version && a.Hash == b.Hash
+}
+
+func (a *PolicyAgent) dropLesson(now time.Duration) {
+	if a.lesson != nil {
+		a.lesson = nil
+		a.nextApply = now
+	}
+}
+
+// effective brauzerga beriladigan siyosat: bazaviy + (lease'i tugamagan) dars.
+func (a *PolicyAgent) effective() hub.BaselinePolicy {
+	p := *a.current
+	p.Lesson = a.lesson
+	return p
+}
+
+// applyKey qo'llangan siyosat: dars boshlanishi/tugashi drift deb hisoblanmasin.
+func (a *PolicyAgent) applyKey() string {
+	if a.lesson == nil {
+		return a.current.Hash
+	}
+	return a.current.Hash + "/" + a.lesson.Hash
+}
+
 // Step har xizmat Step'ida. known false — faol sessiya hali aniqlanmagan: OS qoidalari `detect_failed`.
 func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, hasSession, known bool) {
 	if !a.loaded {
 		a.loaded = true
 		if raw, err := a.d.LoadCache(); err == nil && len(raw) > 0 {
 			if p, err := hub.ParseBaselinePolicy(raw); err == nil {
+				p.Lesson = nil
 				a.current = &p
 				a.nextApply = 0
 			}
@@ -178,6 +224,9 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 	}
 	if a.current == nil {
 		return
+	}
+	if a.lesson != nil && now >= a.lessonUntil {
+		a.dropLesson(now)
 	}
 	sid := ""
 	switch {
@@ -201,6 +250,7 @@ func (a *PolicyAgent) Step(ctx context.Context, now time.Duration, s Session, ha
 		return
 	}
 	a.report(ctx, now, s, hasSession)
+	a.reportLesson(ctx, now)
 }
 
 // apply brauzer siyosatini va os.* qoidalarini qo'llaydi. Konsol tekshiruvi worker'da bo'lsa hech narsa
@@ -215,17 +265,17 @@ func (a *PolicyAgent) apply(now time.Duration, s Session, hasSession, known bool
 	}
 	a.pendingBrowserAt = 0
 	a.nextApply = now + PolicyDriftInterval
-	changed, err := a.d.Apply(*a.current)
+	changed, err := a.d.Apply(a.effective())
 	a.applyErr = err
 	if err != nil && !errors.Is(err, ErrUnsupported) {
 		a.d.Log("brauzer siyosati qo'llanmadi: %v", err)
 	}
 	var repaired []string
-	if err == nil && a.appliedHash == a.current.Hash {
+	if err == nil && a.appliedHash == a.applyKey() {
 		repaired = changed
 	}
 	if err == nil {
-		a.appliedHash = a.current.Hash
+		a.appliedHash = a.applyKey()
 	}
 	// Yangi siyosat yoki foydalanuvchidagi birinchi yozuv drift emas, aniqlash xatolaridan keyingisi ham.
 	same := a.osHash == a.current.Hash && a.osSID == sid
@@ -247,7 +297,7 @@ func (a *PolicyAgent) applyBrowserWhilePending(now time.Duration) {
 		return
 	}
 	a.pendingBrowserAt = now + PolicyDriftInterval
-	changed, err := a.d.Apply(*a.current)
+	changed, err := a.d.Apply(a.effective())
 	a.applyErr = err
 	if err != nil {
 		if !errors.Is(err, ErrUnsupported) {
@@ -255,10 +305,10 @@ func (a *PolicyAgent) applyBrowserWhilePending(now time.Duration) {
 		}
 		return
 	}
-	if a.appliedHash == a.current.Hash && len(changed) > 0 {
+	if a.appliedHash == a.applyKey() && len(changed) > 0 {
 		a.repaired = append(a.repaired, changed...)
 	}
-	a.appliedHash = a.current.Hash
+	a.appliedHash = a.applyKey()
 }
 
 func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
@@ -283,6 +333,16 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	if err := a.d.SaveCache(raw); err != nil {
 		a.d.Log("bazaviy siyosat keshlanmadi: %v", err)
 	}
+	// Dars faqat jonli javobdan, so'rov boshlangan paytdan sanaladi; kesh nusxasi a.current'da dars olib yurmaydi.
+	lesson := p.Lesson
+	p.Lesson = nil
+	if !sameLesson(a.lesson, lesson) {
+		a.nextApply = now
+	}
+	a.lesson = lesson
+	if lesson != nil {
+		a.lessonUntil = now + time.Duration(lesson.LeaseSeconds)*time.Second
+	}
 	if a.current == nil || a.current.Hash != p.Hash || a.current.Revision != p.Revision {
 		a.nextApply = now
 		if a.current == nil || a.current.Hash != p.Hash {
@@ -295,19 +355,22 @@ func (a *PolicyAgent) fetch(ctx context.Context, now time.Duration) {
 	a.current = &p
 }
 
+// browserResult brauzer siyosatini qo'llash natijasi (yozish va qaytib o'qish browser.Apply'da).
+func (a *PolicyAgent) browserResult() hub.RuleResult {
+	if errors.Is(a.applyErr, ErrUnsupported) {
+		return hub.RuleResult{State: hub.RuleUnsupported, Code: "unsupported_os"}
+	}
+	if a.applyErr != nil {
+		return hub.RuleResult{State: hub.RuleFailed, Code: "apply_failed"}
+	}
+	return hub.RuleResult{State: hub.RuleApplied}
+}
+
 func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResult {
 	p := a.current
 	rules := map[string]hub.RuleResult{}
 	unsupported := errors.Is(a.applyErr, ErrUnsupported)
-	result := func() hub.RuleResult {
-		if unsupported {
-			return hub.RuleResult{State: hub.RuleUnsupported, Code: "unsupported_os"}
-		}
-		if a.applyErr != nil {
-			return hub.RuleResult{State: hub.RuleFailed, Code: "apply_failed"}
-		}
-		return hub.RuleResult{State: hub.RuleApplied}
-	}
+	result := a.browserResult
 	if p.Browser.Managed {
 		managed := result()
 		if managed.State == hub.RuleApplied && (p.Extensions.Chrome == "" || p.Extensions.Edge == "") {
@@ -327,6 +390,9 @@ func (a *PolicyAgent) rules(s Session, hasSession bool) map[string]hub.RuleResul
 			}
 		}
 		rules["browser.onlyManaged"] = only
+	}
+	if len(p.Web.Blocked) > 0 {
+		rules["web.blocked"] = result()
 	}
 	if p.Browser.Incognito == "disabled" {
 		rules["browser.incognito"] = result()
@@ -352,4 +418,24 @@ func (a *PolicyAgent) report(ctx context.Context, now time.Duration, s Session, 
 	a.lastSent = &r
 	a.repaired = nil
 	a.nextReport = now + PolicyReceiptRefresh
+}
+
+// reportLesson faol dars (veb rejimi `off` emas) natijasini yuboradi; dars tugagach receipt yuborilmaydi.
+func (a *PolicyAgent) reportLesson(ctx context.Context, now time.Duration) {
+	l := a.lesson
+	if l == nil || l.Mode == "off" {
+		a.lessonSent = nil
+		return
+	}
+	r := hub.Receipt{Lesson: &hub.LessonRevision{LessonID: l.LessonID, Version: l.Version}, Hash: l.Hash,
+		Rules: map[string]hub.RuleResult{"web.lesson": a.browserResult()}}
+	if a.lessonSent != nil && reflect.DeepEqual(*a.lessonSent, r) && now < a.lessonSentAt {
+		return
+	}
+	if err := a.d.Report(ctx, r); err != nil {
+		a.d.Log("dars receipt'i yuborilmadi: %v", err)
+		return
+	}
+	a.lessonSent = &r
+	a.lessonSentAt = now + PolicyReceiptRefresh
 }

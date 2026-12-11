@@ -67,7 +67,7 @@ func UnixFiles(goos string, p hub.BaselinePolicy, helperExe string) ([]UnixFile,
 		rules := map[string]bool{}
 		for _, v := range plan {
 			switch {
-			case v.Key == t.policies+`\ExtensionInstallForcelist`, v.Key == t.policies+`\ExtensionInstallBlocklist`:
+			case strings.HasPrefix(v.Key, t.policies+`\`): // ro'yxat kalitlari: Extension*, URLBlocklist, URLAllowlist
 				name := v.Key[strings.LastIndex(v.Key, `\`)+1:]
 				list, _ := doc[name].([]string)
 				doc[name] = append(list, v.S)
@@ -80,7 +80,7 @@ func UnixFiles(goos string, p hub.BaselinePolicy, helperExe string) ([]UnixFile,
 			}
 			rules[v.Rule] = true
 		}
-		f := UnixFile{Path: t.policyFile, Rules: []string{RuleDevTools, RuleIncognito, RuleManaged}}
+		f := UnixFile{Path: t.policyFile, Rules: []string{RuleDevTools, RuleIncognito, RuleManaged, RuleWebBlocked, RuleWebLesson}}
 		if goos == "darwin" {
 			f.Marker = plistMarker
 		}

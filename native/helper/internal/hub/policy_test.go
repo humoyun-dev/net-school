@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,5 +169,98 @@ func TestParseAllowedApps(t *testing.T) {
 		if err != nil || len(p.OS.AllowedApps) != 1 || p.OS.AllowedApps[0].Name != "Telegram" || p.DroppedApps != 1 {
 			t.Fatalf("%s: %+v %v", bad, p.OS, err)
 		}
+	}
+}
+
+const (
+	lessonA = "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f"
+	lessonH = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+)
+
+func withLesson(lesson string) []byte {
+	return []byte(strings.TrimSuffix(policyJSON, "}") + `,"lesson":` + lesson + `}`)
+}
+
+func lessonJSON(mode, patterns string, lease int) string {
+	return `{"lessonId":"` + lessonA + `","version":3,"hash":"` + lessonH + `","document":{"schemaVersion":1,` +
+		`"web":{"mode":"` + mode + `","patterns":` + patterns + `}},"leaseSeconds":` + strconv.Itoa(lease) + `}`
+}
+
+func TestBaselinePolicyCarriesWebAndLesson(t *testing.T) {
+	p, err := ParseBaselinePolicy(withLesson(lessonJSON("allowlist", `["*.edu.uz","docs.example.com/a"]`, 120)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Web.Blocked, []string{"bad.com"}) {
+		t.Fatalf("blocked = %v", p.Web.Blocked)
+	}
+	want := LessonPolicy{LessonID: lessonA, Version: 3, Hash: lessonH, Mode: "allowlist",
+		Patterns: []string{"*.edu.uz", "docs.example.com/a"}, LeaseSeconds: 120}
+	if p.Lesson == nil || !reflect.DeepEqual(*p.Lesson, want) {
+		t.Fatalf("lesson = %+v", p.Lesson)
+	}
+	// Eski hub (lesson maydoni yo'q) va `null` — dars yo'q.
+	for _, raw := range [][]byte{[]byte(policyJSON), withLesson("null")} {
+		if p, err := ParseBaselinePolicy(raw); err != nil || p.Lesson != nil {
+			t.Fatalf("lesson = %+v err=%v", p.Lesson, err)
+		}
+	}
+}
+
+func TestPolicyRejectsBadWebPatterns(t *testing.T) {
+	many := `["` + strings.Repeat(`a.com","`, 500) + `a.com"]`
+	long := `["` + strings.Repeat("a", 301) + `.com"]`
+	for _, patterns := range []string{`[1]`, `["http://a.com"]`, `["a.com/%2f"]`, `["a b.com"]`, `["*"]`, `[""]`, `["a.com/x*"]`, long, many} {
+		if _, err := ParseBaselinePolicy(withLesson(lessonJSON("blocklist", patterns, 120))); err == nil {
+			t.Fatalf("dars patterns qabul qilindi: %.60s", patterns)
+		}
+		raw := strings.Replace(policyJSON, `["bad.com"]`, patterns, 1)
+		if _, err := ParseBaselinePolicy([]byte(raw)); err == nil {
+			t.Fatalf("bazaviy blocked qabul qilindi: %.60s", patterns)
+		}
+	}
+	for _, bad := range []string{lessonJSON("nope", `[]`, 120), lessonJSON("blocklist", `[]`, 0), lessonJSON("blocklist", `[]`, 43201),
+		strings.Replace(lessonJSON("blocklist", `[]`, 120), lessonA, "x", 1), strings.Replace(lessonJSON("blocklist", `[]`, 120), lessonH, "h", 1)} {
+		if _, err := ParseBaselinePolicy(withLesson(bad)); err == nil {
+			t.Fatalf("yaroqsiz dars qabul qilindi: %s", bad)
+		}
+	}
+}
+
+func TestLockStateCarriesLesson(t *testing.T) {
+	pki := loopbackPKI(t)
+	signer, _ := helperSigner(t, time.Now)
+	body := `{"locked":false,"sequence":null,"leaseSeconds":120,"lesson":{"lessonId":"` + lessonA + `","version":3}}`
+	srv := startHub(t, pki, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
+	state, err := newTestClient(t, srv, pki.caPEM, signer).LockState(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Lesson == nil || *state.Lesson != (LessonRevision{LessonID: lessonA, Version: 3}) {
+		t.Fatalf("lesson = %+v", state.Lesson)
+	}
+}
+
+func TestReportLessonReceipt(t *testing.T) {
+	pki := loopbackPKI(t)
+	signer, _ := helperSigner(t, time.Now)
+	var body []byte
+	srv := startHub(t, pki, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	err := newTestClient(t, srv, pki.caPEM, signer).ReportPolicyReceipt(context.Background(), Receipt{
+		Lesson: &LessonRevision{LessonID: lessonA, Version: 3},
+		Hash:   lessonH,
+		Rules:  map[string]RuleResult{"web.lesson": {State: RuleApplied}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"hash":"` + lessonH + `","layer":"lesson","lessonId":"` + lessonA + `","rules":{"web.lesson":{"state":"applied"}},"version":3}`
+	var got map[string]any
+	_ = json.Unmarshal(body, &got)
+	if canon, _ := json.Marshal(got); string(canon) != want {
+		t.Fatalf("body = %s", canon)
 	}
 }

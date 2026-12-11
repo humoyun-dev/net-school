@@ -42,8 +42,9 @@ type policyWorld struct {
 	unmanaged []string
 	osCalls   []string // OS chaqirilgan sessiya SID'lari ("" — sessiya yo'q)
 	osRepair  []string
-	suspended []bool // har OS chaqiruvidagi istisno belgisi
-	applyErr  error  // brauzer siyosatini qo'llash xatosi
+	suspended []bool               // har OS chaqiruvidagi istisno belgisi
+	applyErr  error                // brauzer siyosatini qo'llash xatosi
+	applied   []hub.BaselinePolicy // brauzerga berilgan siyosatlar (dars bilan)
 }
 
 func (w *policyWorld) agent() *PolicyAgent {
@@ -58,8 +59,9 @@ func (w *policyWorld) agent() *PolicyAgent {
 		},
 		LoadCache: func() ([]byte, error) { return w.cache, nil },
 		SaveCache: func(b []byte) error { w.cache = b; return nil },
-		Apply: func(hub.BaselinePolicy) ([]string, error) {
+		Apply: func(p hub.BaselinePolicy) ([]string, error) {
 			w.applies++
+			w.applied = append(w.applied, p)
 			c := w.changed
 			w.changed = nil
 			return c, w.applyErr
@@ -631,5 +633,177 @@ func TestPendingBrowserFailureIsNotRetriedEveryStep(t *testing.T) {
 	}
 	if w.applies != 1 || len(w.receipts) != 0 {
 		t.Fatalf("applies=%d receipts=%d", w.applies, len(w.receipts))
+	}
+}
+
+const (
+	lessonID = "0b6f3c1e-8f6a-4c2e-9d6b-1a2b3c4d5e6f"
+	lessonH  = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+)
+
+// webPolicy bazaviy `blocked` ro'yxati va (mode != "") shu rejimdagi dars bilan siyosat.
+func webPolicy(mode string, lease int) []byte {
+	raw := strings.Replace(string(rawPolicy(1, false, "")), `"blocked":[]`, `"blocked":["bad.com"]`, 1)
+	if mode == "" {
+		return []byte(raw)
+	}
+	return []byte(strings.TrimSuffix(raw, "}") + `,"lesson":{"lessonId":"` + lessonID + `","version":2,"hash":"` + lessonH +
+		`","document":{"schemaVersion":1,"web":{"mode":"` + mode + `","patterns":["a.com"]}},"leaseSeconds":` + strconv.Itoa(lease) + `}}`)
+}
+
+func (w *policyWorld) lastApplied() hub.BaselinePolicy { return w.applied[len(w.applied)-1] }
+
+func lessonReceipts(w *policyWorld) (out []hub.Receipt) {
+	for _, r := range w.receipts {
+		if r.Lesson != nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+var lessonRev = &hub.LessonRevision{LessonID: lessonID, Version: 2}
+
+func TestLessonLeaseRenewsOnSameHintAndDropsOnNullOrExpiry(t *testing.T) {
+	ctx := context.Background()
+	w := &policyWorld{raw: webPolicy("blocklist", 120)}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	a.HintLesson(0, lessonRev)
+	a.Step(ctx, 0, Session{}, false, true)
+	if w.lastApplied().Lesson == nil || w.lastApplied().Lesson.Mode != "blocklist" {
+		t.Fatalf("dars qo'llanmadi: %+v", w.lastApplied().Lesson)
+	}
+	// Hub endi javob bermaydi, ammo lock-state ishorasi bir xil: lease uzayadi (100 s + 120 s = 220 s).
+	w.fetchErr = errors.New("offline")
+	a.HintLesson(100*time.Second, lessonRev)
+	n := w.applies
+	for now := 101 * time.Second; now < 220*time.Second; now += time.Second {
+		a.Step(ctx, now, Session{}, false, true)
+		if w.lastApplied().Lesson == nil {
+			t.Fatalf("dars %v da erta tugadi", now)
+		}
+	}
+	a.Step(ctx, 220*time.Second, Session{}, false, true)
+	if w.lastApplied().Lesson != nil || w.applies == n {
+		t.Fatalf("lease tugadi, dars qoldi: %+v", w.lastApplied().Lesson)
+	}
+	// Tugagan dars uchun yangi receipt ketmaydi; eski ishora yana kelsa (fetch yo'q) tiklanmaydi.
+	if got := len(lessonReceipts(w)); got != 1 {
+		t.Fatalf("lesson receipt'lar = %d", got)
+	}
+	a.HintLesson(221*time.Second, nil)
+	a.Step(ctx, 221*time.Second, Session{}, false, true)
+	if w.lastApplied().Lesson != nil {
+		t.Fatal("dars tiklandi")
+	}
+
+	// null ishora lease'ni kutmay darhol olib tashlaydi.
+	w = &policyWorld{raw: webPolicy("blocklist", 120)}
+	a = w.agent()
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	a.HintLesson(0, lessonRev)
+	a.Step(ctx, 0, Session{}, false, true)
+	a.HintLesson(10*time.Second, nil)
+	a.Step(ctx, 10*time.Second, Session{}, false, true)
+	if w.lastApplied().Lesson != nil || w.fetches != 1 {
+		t.Fatalf("null ishora: lesson=%+v fetches=%d", w.lastApplied().Lesson, w.fetches)
+	}
+}
+
+// Restartdan keyin keshdagi dars tiklanmaydi: hub qayta tasdiqlamaguncha faqat bazaviy ro'yxat.
+func TestCachedLessonIsIgnoredAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	w := &policyWorld{raw: webPolicy("allowlist", 120)}
+	a := w.agent()
+	a.HintLesson(0, lessonRev)
+	a.Step(ctx, 0, Session{}, false, true)
+	if w.lastApplied().Lesson == nil || !strings.Contains(string(w.cache), lessonID) {
+		t.Fatalf("lesson=%+v cache=%s", w.lastApplied().Lesson, w.cache)
+	}
+	w.fetchErr, w.applied = errors.New("offline"), nil
+	b := w.agent()
+	b.HintLesson(0, lessonRev)
+	b.Step(ctx, 0, Session{}, false, true)
+	if len(w.applied) == 0 || w.lastApplied().Lesson != nil || len(w.lastApplied().Web.Blocked) != 1 {
+		t.Fatalf("applied = %+v", w.applied)
+	}
+}
+
+// Yangi dars versiyasi (yoki yangi dars) ishorasi to'liq siyosatni qayta oladi.
+func TestNewLessonRevisionFetches(t *testing.T) {
+	ctx := context.Background()
+	w := &policyWorld{raw: webPolicy("", 0)}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	a.Step(ctx, 0, Session{}, false, true)
+	w.raw = webPolicy("blocklist", 120)
+	a.HintLesson(time.Second, lessonRev)
+	a.Step(ctx, time.Second, Session{}, false, true)
+	if w.fetches != 2 || w.lastApplied().Lesson == nil {
+		t.Fatalf("fetches=%d lesson=%+v", w.fetches, w.lastApplied().Lesson)
+	}
+	a.HintLesson(2*time.Second, lessonRev)
+	a.Step(ctx, 2*time.Second, Session{}, false, true)
+	if w.fetches != 2 {
+		t.Fatalf("bir xil ishora qayta oldi: %d", w.fetches)
+	}
+}
+
+// web.blocked va web.lesson faqat qo'llash xatosiz tugaganda `applied`: yozish va qaytib o'qish browser.Apply'da,
+// xato bo'lsa `failed/apply_failed`, qo'llab-quvvatlanmasa `unsupported`.
+func TestWebReceiptsAppliedOnlyAfterReadBack(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		err  error
+		want hub.RuleResult
+	}{
+		{nil, hub.RuleResult{State: hub.RuleApplied}},
+		{errors.New("read back differs"), hub.RuleResult{State: hub.RuleFailed, Code: "apply_failed"}},
+		{ErrUnsupported, hub.RuleResult{State: hub.RuleUnsupported, Code: "unsupported_os"}},
+	} {
+		w := &policyWorld{raw: webPolicy("blocklist", 120), applyErr: tc.err}
+		a := w.agent()
+		a.Hint(&hub.Revision{Org: 1}, nil)
+		a.HintLesson(0, lessonRev)
+		a.Step(ctx, 0, Session{}, false, true)
+		base := w.receipts[0]
+		if base.Lesson != nil || base.Rules["web.blocked"] != tc.want {
+			t.Fatalf("%v: baseline = %+v", tc.err, base)
+		}
+		lr := lessonReceipts(w)
+		if len(lr) != 1 || *lr[0].Lesson != *lessonRev || lr[0].Hash != lessonH || !reflect.DeepEqual(lr[0].Rules, map[string]hub.RuleResult{"web.lesson": tc.want}) {
+			t.Fatalf("%v: lesson receipts = %+v", tc.err, lr)
+		}
+	}
+	// Dars `off` bo'lsa lesson receipt yo'q; bazaviy ro'yxat bo'sh bo'lsa web.blocked yo'q.
+	w := &policyWorld{raw: webPolicy("off", 120)}
+	a := w.agent()
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	a.HintLesson(0, lessonRev)
+	a.Step(ctx, 0, Session{}, false, true)
+	if len(lessonReceipts(w)) != 0 {
+		t.Fatalf("off dars uchun receipt: %+v", lessonReceipts(w))
+	}
+	w = &policyWorld{raw: rawPolicy(1, false, "")}
+	a = w.agent()
+	a.Hint(&hub.Revision{Org: 1}, nil)
+	a.Step(ctx, 0, Session{}, false, true)
+	if _, ok := w.receipts[0].Rules["web.blocked"]; ok {
+		t.Fatal("bo'sh ro'yxat uchun web.blocked")
+	}
+}
+
+// Xizmat lock-state'dagi dars ishorasini agentga beradi.
+func TestServicePassesLessonHint(t *testing.T) {
+	w := &policyWorld{raw: webPolicy("blocklist", 120)}
+	h := newHarnessWith(t, func(h *harness) {
+		h.hub.state.Lesson = lessonRev
+		h.hub.state.Baseline = &hub.Revision{Org: 1}
+		h.svc.d.Baseline = w.agent()
+	})
+	h.steps(2 * int(HubPollInterval/time.Second))
+	if w.fetches != 1 || len(w.applied) == 0 || w.lastApplied().Lesson == nil {
+		t.Fatalf("fetches=%d applied=%d", w.fetches, len(w.applied))
 	}
 }

@@ -41,6 +41,8 @@ type LockState struct {
 	SoftwareAction *string `json:"softwareAction"`
 	// AppBlockSuspension P2h: faol dastur taqiqi istisnosi ID'si (yo'q bo'lsa yoki eski hub — nil).
 	AppBlockSuspension *string `json:"appBlockSuspension"`
+	// Lesson faol dars ishorasi (yo'q bo'lsa yoki eski hub — nil): o'zgarsa yoki bir xil qolsa dars lease'i uzayadi.
+	Lesson *LessonRevision `json:"lesson"`
 	// MeshAgentOnline MeshCentral shu kompyuter agentini ko'ryaptimi; nil — hub bilmaydi yoki eski hub.
 	MeshAgentOnline *bool `json:"meshAgentOnline"`
 }

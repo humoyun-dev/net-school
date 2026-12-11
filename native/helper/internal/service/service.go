@@ -301,6 +301,7 @@ func (s *Service) Step(ctx context.Context) {
 			s.d.Lock.Apply(state)
 			if s.d.Baseline != nil {
 				s.d.Baseline.Hint(state.Baseline, state.AppBlockSuspension)
+				s.d.Baseline.HintLesson(now, state.Lesson)
 			}
 			if s.d.Accounts != nil {
 				s.d.Accounts.Hint(state.AccountAction)

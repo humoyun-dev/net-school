@@ -5,6 +5,7 @@ package browser
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -225,5 +226,45 @@ func TestApplyUnixFailedWriteLeavesNoTempFile(t *testing.T) {
 	}
 	if _, err := os.Lstat(tmp); !os.IsNotExist(err) {
 		t.Fatalf("temp qoldi: %v", err)
+	}
+}
+
+func TestUnixCarriesBothURLLists(t *testing.T) {
+	p := policy(false, "allowed", "allowed", "", "")
+	p.Web.Blocked = []string{"bad.com", "*.tiktok.com/x"}
+	p.Lesson = &hub.LessonPolicy{Mode: "allowlist", Patterns: []string{"*.edu.uz"}}
+	files := unixFiles(t, "linux", p)
+	f := files["/etc/opt/chrome/policies/managed/netschool.json"]
+	want := `{
+  "URLAllowlist": [
+    "edu.uz"
+  ],
+  "URLBlocklist": [
+    "*",
+    ".bad.com",
+    "tiktok.com/x"
+  ]
+}
+`
+	if string(f.Data) != want {
+		t.Fatalf("json:\n%s", f.Data)
+	}
+	if !slices.Equal(f.Rules, []string{RuleWebBlocked, RuleWebLesson}) {
+		t.Fatalf("rules = %v", f.Rules)
+	}
+	mac := string(unixFiles(t, "darwin", p)["/Library/Managed Preferences/com.microsoft.Edge.plist"].Data)
+	for _, s := range []string{"<key>URLAllowlist</key>\n\t<array>\n\t\t<string>edu.uz</string>", "<key>URLBlocklist</key>\n\t<array>\n\t\t<string>*</string>\n\t\t<string>.bad.com</string>"} {
+		if !strings.Contains(mac, s) {
+			t.Fatalf("plist %q yo'q:\n%s", s, mac)
+		}
+	}
+	// Dars tugasa fayl ichidan URL'lar ketadi, hech narsa qolmasa fayl o'chadi.
+	p.Lesson = nil
+	if got := string(unixFiles(t, "linux", p)["/etc/opt/chrome/policies/managed/netschool.json"].Data); strings.Contains(got, "URLAllowlist") {
+		t.Fatalf("allowlist qoldi:\n%s", got)
+	}
+	p.Web.Blocked = nil
+	if f := unixFiles(t, "linux", p)["/etc/opt/chrome/policies/managed/netschool.json"]; f.Data != nil || !slices.Contains(f.Rules, RuleWebLesson) {
+		t.Fatalf("fayl o'chmadi yoki qoidalar to'liq emas: %+v", f)
 	}
 }

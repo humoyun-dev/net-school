@@ -1,6 +1,8 @@
 package browser
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -99,5 +101,91 @@ func TestHostManifestDeterministic(t *testing.T) {
 	}
 	if strings.Contains(a, "chrome-extension:///") {
 		t.Fatalf("ID'siz brauzer allowed_origins'da: %s", a)
+	}
+}
+
+func TestURLPatternToChromeFilter(t *testing.T) {
+	for in, want := range map[string]string{
+		"youtube.com":       ".youtube.com",
+		"*.youtube.com":     "youtube.com",
+		"example.com/a/b":   ".example.com/a/b",
+		"*.example.com/a/b": "example.com/a/b",
+	} {
+		if got := chromeFilter(in); got != want {
+			t.Fatalf("chromeFilter(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func listOf(plan []Value, key string) []string {
+	var out []string
+	for i := 1; ; i++ {
+		v, ok := find(plan, key, strconv.Itoa(i))
+		if !ok {
+			return out
+		}
+		out = append(out, v.S)
+	}
+}
+
+func TestPlanBlocklistFromBaseline(t *testing.T) {
+	p := policy(false, "allowed", "allowed", "", "")
+	p.Web.Blocked = []string{"bad.com", "*.tiktok.com/x"}
+	plan := Plan(p, "")
+	for _, pol := range []string{ChromePolicies, EdgePolicies} {
+		if got := listOf(plan, pol+`\URLBlocklist`); !slices.Equal(got, []string{".bad.com", "tiktok.com/x"}) {
+			t.Fatalf("%s blocklist = %v", pol, got)
+		}
+		if got := listOf(plan, pol+`\URLAllowlist`); got != nil {
+			t.Fatalf("%s allowlist = %v", pol, got)
+		}
+	}
+	v, _ := find(plan, ChromePolicies+`\URLBlocklist`, "1")
+	if v.Rule != RuleWebBlocked {
+		t.Fatalf("rule = %s", v.Rule)
+	}
+	// Dars blocklist'i bazaviyga qo'shiladi, takror (Chrome shaklida ham) tushmaydi.
+	p.Lesson = &hub.LessonPolicy{Mode: "blocklist", Patterns: []string{"bad.com", "games.io", "*.tiktok.com/x"}}
+	plan = Plan(p, "")
+	if got := listOf(plan, ChromePolicies+`\URLBlocklist`); !slices.Equal(got, []string{".bad.com", "tiktok.com/x", ".games.io"}) {
+		t.Fatalf("blocklist = %v", got)
+	}
+	if v, _ := find(plan, ChromePolicies+`\URLBlocklist`, "3"); v.Rule != RuleWebLesson {
+		t.Fatalf("lesson rule = %s", v.Rule)
+	}
+	// Dars `off` yoki bazaviy bo'sh — hech narsa yozilmaydi.
+	p.Lesson = &hub.LessonPolicy{Mode: "off", Patterns: []string{"x.com"}}
+	p.Web.Blocked = nil
+	if plan = Plan(p, ""); len(plan) != 0 {
+		t.Fatalf("plan = %+v", plan)
+	}
+}
+
+func TestPlanAllowOnlyBlocksEverythingElse(t *testing.T) {
+	p := policy(false, "allowed", "allowed", "", "")
+	p.Web.Blocked = []string{"*.bad.com", "private.edu.uz/admin"}
+	p.Lesson = &hub.LessonPolicy{Mode: "allowlist", Patterns: []string{
+		"*.edu.uz", "*.good.com", "other.com",
+		"www.bad.com", "*.x.bad.com/y", "private.edu.uz/admin/sub", "private.edu.uz/admin", "bad.com",
+	}}
+	plan := Plan(p, "")
+	for _, pol := range []string{ChromePolicies, EdgePolicies} {
+		if got := listOf(plan, pol+`\URLBlocklist`); !slices.Equal(got, []string{"*", "bad.com", ".private.edu.uz/admin"}) {
+			t.Fatalf("%s blocklist = %v", pol, got)
+		}
+		if got := listOf(plan, pol+`\URLAllowlist`); !slices.Equal(got, []string{"edu.uz", "good.com", ".other.com"}) {
+			t.Fatalf("%s allowlist = %v", pol, got)
+		}
+	}
+	rule := func(key, name string) string { v, _ := find(plan, key, name); return v.Rule }
+	if rule(ChromePolicies+`\URLBlocklist`, "1") != RuleWebLesson || rule(ChromePolicies+`\URLBlocklist`, "2") != RuleWebBlocked ||
+		rule(ChromePolicies+`\URLAllowlist`, "1") != RuleWebLesson {
+		t.Fatal("qoida kalitlari noto'g'ri")
+	}
+	// Bo'sh allowlist — hamma narsa bloklanadi.
+	p.Lesson.Patterns = nil
+	plan = Plan(p, "")
+	if got := listOf(plan, ChromePolicies+`\URLBlocklist`); got[0] != "*" || len(listOf(plan, ChromePolicies+`\URLAllowlist`)) != 0 {
+		t.Fatalf("bo'sh allowlist: %v", got)
 	}
 }
