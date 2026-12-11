@@ -4,15 +4,11 @@ import type { Request, Response } from 'express';
 import { requestContext } from '../../common/request-context.ts';
 import { parseBody } from '../../common/validation.ts';
 import { PolicyService, parseConfirmCount, parseIfMatch, parseSiteId } from './policy.service.ts';
-import { WallpaperService } from './wallpaper.service.ts';
 
 // Bazaviy (IT admin) va dars (o'qituvchi) siyosati: versiyalar immutable, yozish `If-Match` bilan.
 @Controller('api/v1')
 export class PolicyController {
-  constructor(
-    @Inject(PolicyService) private readonly policies: PolicyService,
-    @Inject(WallpaperService) private readonly wallpaper: WallpaperService,
-  ) {}
+  constructor(@Inject(PolicyService) private readonly policies: PolicyService) {}
 
   @Get('policies/baseline')
   baseline(@Query('siteId') siteId: unknown, @Req() req: Request) {
@@ -36,7 +32,6 @@ export class PolicyController {
     const site = parseSiteId(siteId);
     const expected = parseIfMatch(ifMatch);
     const doc = parseBody(baselineDocumentSchema, body);
-    await this.wallpaper.assertStored(doc.os?.wallpaperImage);
     const result = await this.policies.putBaseline(
       requestContext(req),
       site,

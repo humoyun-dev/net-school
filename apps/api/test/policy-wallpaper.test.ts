@@ -134,6 +134,43 @@ describe('wallpaper image in the baseline', () => {
     expect((await putBaseline(null, undefined, boss, '1')).status).toBe(201);
   });
 
+  test('restoring a version whose image is gone is rejected', async () => {
+    const file = png();
+    const image = await stored(file);
+    const v1 = await putBaseline(image);
+    expect((await putBaseline(null, undefined, boss, '1')).status).toBe(201);
+    const restore = () =>
+      app.request('POST', `/api/v1/policies/baseline/versions/${v1.json.id}/restore`, {
+        cookie: boss,
+        headers: { 'if-match': '2' },
+      });
+    rmSync(join(dir, 'wallpapers', `${image.sha256}.png`));
+    const res = await restore();
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe('validation_failed');
+    // Rasm qaytarilsa tiklash o'tadi.
+    await upload(file);
+    expect((await restore()).status).toBe(201);
+  });
+
+  test('the panel cannot read an image that only another site references', async () => {
+    const mine = await stored(png());
+    const theirs = await stored(png());
+    await putBaseline(mine, siteId);
+    await putBaseline(theirs, otherSiteId);
+    const get = (digest: string, site?: string, cookie = itSupport) =>
+      app.request('GET', `/api/v1/policies/wallpaper-image/${digest}${site ? `?siteId=${site}` : ''}`, { cookie });
+    expect((await get(mine.sha256, siteId)).status).toBe(200);
+    expect((await get(theirs.sha256, siteId)).status).toBe(404);
+    expect((await get(theirs.sha256, otherSiteId)).status).toBe(403);
+    // Tashkilot qatlamidagi rasm sayt ko'lamida ham o'qiladi, sayt rasmi tashkilot ko'lamida o'qilmaydi.
+    const org = await stored(png());
+    await putBaseline(org);
+    expect((await get(org.sha256, siteId)).status).toBe(200);
+    expect((await get(mine.sha256, undefined, boss)).status).toBe(404);
+    expect((await get(theirs.sha256, otherSiteId, boss)).status).toBe(200);
+  });
+
   test('a device downloads only the image of its effective baseline', async () => {
     const file = png();
     const image = await stored(file);

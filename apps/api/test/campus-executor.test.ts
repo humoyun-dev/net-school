@@ -457,6 +457,18 @@ describe('campus executor', () => {
     expect(await campusBaseline()).toMatchObject({ version: 2, document: old });
   });
 
+  test('a central baseline pointing at a wallpaper image this hub does not have is rejected', async () => {
+    const { hubId } = await ready(0);
+    const image = { sha256: 'c'.repeat(64), contentType: 'image/png', size: 100 };
+    const document = { schemaVersion: 1, os: { wallpaperImage: image } };
+    const id = await queue(hubId, { siteId: campusSite, expectedVersion: null, document }, 'baseline');
+    await tick();
+    expect(await receipt(id)).toMatchObject({ status: 'rejected', code: 'validation_failed' });
+    expect(await campusBaseline()).toBeNull();
+    await tick();
+    expect(await centralAction(id)).toMatchObject({ status: 'rejected', result: { code: 'validation_failed' } });
+  });
+
   test('enabling app blocking needs the campus device count', async () => {
     const { hubId } = await ready(2);
     const document = { schemaVersion: 1, os: { blockAppInstall: true } };

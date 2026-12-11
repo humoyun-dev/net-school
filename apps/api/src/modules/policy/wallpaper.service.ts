@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import { WALLPAPER_MAX_BYTES, type WallpaperImage } from '@netschool/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.ts';
 import { receiveFile } from '../../common/receive-file.ts';
 import type { RequestContext } from '../../common/request-context.ts';
@@ -15,11 +15,11 @@ import { policyVersions } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { PolicyService } from './policy.service.ts';
 import type { PolicyDevice } from './policy-delivery.service.ts';
+import { WALLPAPER_EXT as EXT, wallpaperDir, wallpaperPath } from './wallpaper-store.ts';
 
 // Sarlavha bo'yicha tur: JPEG `FF D8 FF`, PNG 8 baytli imzo. Boshqa narsa (SVG, GIF...) rasm hisoblanmaydi.
 const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPG_HEAD = Buffer.from([0xff, 0xd8, 0xff]);
-const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png' } as const;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const kindOf = (head: Buffer): WallpaperImage['contentType'] | null =>
@@ -42,7 +42,7 @@ export class WallpaperService {
 
   async upload(ctx: RequestContext, siteId: string | null, body: Readable): Promise<WallpaperImage> {
     const scope = await this.policies.baselineScope(ctx, siteId, 'policy.manage');
-    const dir = join(this.#root(), 'wallpapers');
+    const dir = wallpaperDir(this.config);
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `.upload-${randomUUID()}`);
     try {
@@ -74,14 +74,8 @@ export class WallpaperService {
     }
   }
 
-  // Bazaviy hujjat faqat yuklangan rasmga ishora qilsin: qurilma 404 oladigan siyosat saqlanmaydi.
-  async assertStored(image: WallpaperImage | null | undefined): Promise<void> {
-    if (!image) return;
-    const file = await stat(this.#file(image.sha256, image.contentType)).catch(() => null);
-    if (!file || file.size !== image.size) throw new ApiError('validation_failed', 'Wallpaper image is not uploaded');
-  }
-
-  // Panel: shu tashkilotning biror bazaviy versiyasi ishora qilgan rasm (yuklangan, saqlanmagan rasm ko'rinmaydi).
+  // Panel: chaqiruvchining ko'lamidagi (tashkilot qatlami yoki so'ralgan sayt qatlami) bazaviy versiya ishora qilgan rasm;
+  // yuklangan-saqlanmagan rasm va boshqa saytning rasmi ko'rinmaydi.
   async forPanel(ctx: RequestContext, siteId: string | null, sha256: string) {
     const scope = await this.policies.baselineScope(ctx, siteId, 'policy.read');
     if (!SHA256.test(sha256)) throw new ApiError('not_found');
@@ -92,6 +86,9 @@ export class WallpaperService {
         and(
           eq(policyVersions.organizationId, scope.organizationId),
           eq(policyVersions.layer, 'baseline'),
+          scope.siteId === null
+            ? isNull(policyVersions.siteId)
+            : or(isNull(policyVersions.siteId), eq(policyVersions.siteId, scope.siteId)),
           sql`${policyVersions.document} #>> '{os,wallpaperImage,sha256}' = ${sha256}`,
         ),
       )
@@ -107,18 +104,9 @@ export class WallpaperService {
   }
 
   async #open(image: WallpaperImage | undefined) {
-    const path = image && SHA256.test(image.sha256) ? this.#file(image.sha256, image.contentType) : null;
+    const path = image && SHA256.test(image.sha256) ? wallpaperPath(this.config, image) : null;
     const file = path ? await stat(path).catch(() => null) : null;
     if (!image || !path || !file) throw new ApiError('not_found');
     return { contentType: image.contentType, size: file.size, stream: createReadStream(path) };
-  }
-
-  #file(sha256: string, contentType: WallpaperImage['contentType']) {
-    return join(this.#root(), 'wallpapers', `${sha256}.${EXT[contentType]}`);
-  }
-
-  #root() {
-    if (!this.config.files) throw new ApiError('capability_unavailable', 'File storage is not configured');
-    return this.config.files.dir;
   }
 }

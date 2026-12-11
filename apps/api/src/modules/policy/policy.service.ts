@@ -9,10 +9,12 @@ import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
+import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { devices, lessons, policyAssignments, policyVersions, sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { requireConfirmation } from '../power/power.service.ts';
+import { assertWallpaperStored } from './wallpaper-store.ts';
 
 type VersionRow = typeof policyVersions.$inferSelect;
 export type Layer = 'baseline' | 'lesson';
@@ -74,6 +76,7 @@ export class PolicyService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly now: Clock,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
     @Inject(Access) private readonly access: Access,
     @Inject(AuditWriter) private readonly audit: AuditWriter,
   ) {}
@@ -141,6 +144,7 @@ export class PolicyService {
     confirmDeviceCount?: number,
   ) {
     const scope = await this.baselineScope(ctx, siteId, 'policy.manage');
+    await assertWallpaperStored(this.config, document.os?.wallpaperImage);
     await this.#confirmAppBlocking(scope, document, confirmDeviceCount);
     return this.createVersion(ctx, scope, ifMatch, document, null);
   }
@@ -156,6 +160,7 @@ export class PolicyService {
       : [];
     if (old?.layer !== 'baseline') return this.access.deny(ctx, 'policy.manage', on);
     const scope = await this.baselineScope(ctx, old.siteId, 'policy.manage');
+    await assertWallpaperStored(this.config, (old.document as BaselineDocument).os?.wallpaperImage);
     await this.#confirmAppBlocking(scope, old.document, confirmDeviceCount);
     return this.createVersion(ctx, scope, ifMatch, old.document, old.id);
   }

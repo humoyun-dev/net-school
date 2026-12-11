@@ -34,7 +34,8 @@ export const DOWNLOAD_GIVE_UP_MS = 24 * 3_600_000;
 // Kampusning o'z tekshiruvi rad etgani; quvvat xizmatining boshqa xatosi — failed.
 // Siyosatda eskirgan versiya ham kampus rad etishi (spec 4.3), quvvatda 'conflict' — boshqa xato (qurilma yo'q).
 const REJECTED_CODES = new Set(['scope_denied', 'confirmation_required']);
-const BASELINE_REJECTED_CODES = new Set([...REJECTED_CODES, 'conflict']);
+// `validation_failed`: hujjat bu hub'da yo'q oboi rasmiga ishora qiladi (hech narsa qo'llanmadi).
+const BASELINE_REJECTED_CODES = new Set([...REJECTED_CODES, 'conflict', 'validation_failed']);
 // Dasturda — paket turi va noshirlar ro'yxati ham kampusning o'z qoidasi (kod — ApiError reason'i).
 const SOFTWARE_REJECTED_CODES = new Set([...REJECTED_CODES, 'package_kind', 'publishers_not_configured']);
 
