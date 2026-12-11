@@ -13,6 +13,11 @@ import (
 	"golang.org/x/sys/windows"
 	winsvc "golang.org/x/sys/windows/svc"
 
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"syscall"
+
 	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
 	"github.com/humoyun-dev/net-school/native/helper/internal/cad"
 	"github.com/humoyun-dev/net-school/native/helper/internal/fsacl"
@@ -27,6 +32,7 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/session"
 	"github.com/humoyun-dev/net-school/native/helper/internal/software"
 	"github.com/humoyun-dev/net-school/native/helper/internal/supervise"
+	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 	"github.com/humoyun-dev/net-school/native/helper/internal/version"
 )
 
@@ -51,13 +57,14 @@ const stopWaitHint = StopTimeout + WorkerStopTimeout + 15*time.Second
 // oladi (ProgramData standart ACL'i), masalan soxta `hub-ca.pem` — shunda helper hub'ga ulanolmay, lock hech qachon
 // yoqilmasdi. Fayllar yo'q bo'lsa xizmat ochiq holatda ishlaydi, hisobot yubormaydi va buni bir marta jurnalga yozadi.
 type paths struct {
-	dataRoot, helperData                       string
-	deviceJSON, hubCA                          string
-	helperKey, lock, policyJournal, cadJournal string
-	baselineCache, browserDir, osState         string
-	accountsJournal                            string
-	softwareJournal, packages                  string
-	helperExe, companionExe, explorerExe       string
+	dataRoot, helperData                             string
+	deviceJSON, hubCA                                string
+	helperKey, lock, policyJournal, cadJournal       string
+	baselineCache, browserDir, osState               string
+	accountsJournal                                  string
+	softwareJournal, packages                        string
+	updateDir, updatePending, updateAlive, updateLog string
+	helperExe, companionExe, explorerExe             string
 }
 
 func resolvePaths() (paths, error) {
@@ -78,6 +85,10 @@ func resolvePaths() (paths, error) {
 		accountsJournal: l.AccountsJournal,
 		softwareJournal: l.SoftwareJournal,
 		packages:        l.Packages,
+		updateDir:       l.UpdateDir,
+		updatePending:   l.UpdatePending,
+		updateAlive:     l.UpdateAlive,
+		updateLog:       l.UpdateLog,
 		dataRoot:        l.DataRoot,
 		helperData:      l.HelperData,
 		deviceJSON:      l.DeviceJSON,
@@ -268,8 +279,28 @@ func newSoftwareAgent(p paths, h SoftwareHub, warn func(string, ...any)) *Softwa
 			return h.ReportSoftwareResult(ctx, id, r)
 		},
 		Open: func() (*software.Journal, error) { return software.OpenJournal(p.softwareJournal) },
+		Booted: func() (string, software.Result, bool) {
+			_, own, ok := update.Own()
+			pending, found := update.ReadPending(p.updatePending)
+			if !ok || !found {
+				return "", software.Result{}, false
+			}
+			r := pending.Result(own)
+			return pending.ID, software.Result{Outcome: r.Outcome, Code: r.Code}, true
+		},
+		Alive: func() {
+			if _, own, ok := update.Own(); ok {
+				if err := update.Confirm(p.updateAlive, own); err != nil {
+					warn("%v", err)
+				}
+				_ = os.Remove(p.updatePending)
+			}
+		},
 		Run: func(ctx context.Context, a hub.SoftwareAction) (software.Result, error) {
 			fetch := func(ctx context.Context, w io.Writer) error { return h.Download(ctx, a.SHA256, w) }
+			if a.Type == "update" {
+				return runUpdate(ctx, p, h, a, fetch)
+			}
 			return software.Execute(ctx, software.Package{Type: a.Type, SHA256: a.SHA256, Size: a.Size, Publishers: a.Publishers}, p.packages, fetch, installer)
 		},
 		Log: warn,
@@ -377,3 +408,44 @@ func (f failedProcGuard) Start(uint32) error             { return f.err }
 func (failedProcGuard) Stop()                            {}
 func (failedProcGuard) State() string                    { return hub.ComponentFailed }
 func (f failedProcGuard) Stats() (uint64, uint64, error) { return 0, 0, f.err }
+
+// runUpdate o'zini yangilash: paketni yuklab tekshiradi va undagi o'rnatuvchini ishga tushiradi.
+func runUpdate(ctx context.Context, p paths, h SoftwareHub, a hub.SoftwareAction, fetch software.Fetcher) (software.Result, error) {
+	key, own, ok := update.Own()
+	if !ok {
+		return software.Result{Outcome: software.Failed, Code: "not_supported"}, nil
+	}
+	file := filepath.Join(p.packages, a.SHA256+".nsu")
+	defer func() { _ = os.Remove(file) }()
+	refused, err := software.Download(ctx, software.Package{SHA256: a.SHA256, Size: a.Size}, file, fetch)
+	if err != nil {
+		return software.Result{}, err
+	}
+	if refused != nil {
+		return *refused, nil
+	}
+	r, err := update.Apply(ctx, a.ID, file, update.Deps{
+		Key: key, Own: own, Arch: runtime.GOARCH, Dir: p.updateDir, Pending: p.updatePending,
+		StillWanted: func(ctx context.Context) (bool, error) {
+			now, err := h.SoftwareAction(ctx)
+			return err == nil && now != nil && now.ID == a.ID, err
+		},
+		Install: func(dir string) error { return startInstaller(dir, p.updateLog) },
+	})
+	return software.Result{Outcome: r.Outcome, Code: r.Code}, err
+}
+
+// startInstaller paketdagi o'rnatuvchini xizmat Job'idan tashqarida va ctx'siz ishga tushiradi: u shu xizmatni
+// to'xtatadi va o'zi ishlashda davom etishi kerak (o'rtada o'ldirilsa orqaga qaytarish ham bajarilmaydi). Job'ga faqat
+// session paketi aniq qo'shgan jarayonlar kiradi (xizmatning o'zi emas), shuning uchun oddiy exec yetarli.
+func startInstaller(dir, logPath string) error {
+	log, err := os.Create(logPath)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.Command(filepath.Join(dir, update.HelperExe), "install", "--companion-dir", dir, "--confirm")
+	cmd.Stdout, cmd.Stderr = log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	return cmd.Run()
+}

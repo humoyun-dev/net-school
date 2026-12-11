@@ -1,0 +1,2 @@
+ALTER TABLE "software_actions" DROP CONSTRAINT "software_actions_type";--> statement-breakpoint
+ALTER TABLE "software_actions" ADD CONSTRAINT "software_actions_type" CHECK ("software_actions"."type" in ('install', 'uninstall', 'update'));

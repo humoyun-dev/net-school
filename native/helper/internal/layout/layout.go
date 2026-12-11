@@ -31,6 +31,8 @@ type Paths struct {
 	AccountsJournal string
 	// P2g: bajarilgan dastur amallari jurnali va vaqtinchalik yuklanmalar (faqat SYSTEM/Administrators).
 	SoftwareJournal, Packages string
+	// O'zini yangilash: ochilgan paket, kutilayotgan natija, "hub'ga yetdim" belgisi va o'rnatuvchi jurnali.
+	UpdateDir, UpdatePending, UpdateAlive, UpdateLog string
 	// HelperKeyPending `helper-key` yangi kalitni shu yerga yozadi; hub claim'ni qabul qilgach `set-hub` uni
 	// helper.key o'rniga qo'yadi (claim yiqilsa ishlayotgan kalit buzilmaydi).
 	HelperKeyPending string
@@ -71,6 +73,10 @@ func New(programFiles, programData, windowsDir string) Paths {
 		AccountsJournal:  join(data, "accounts-journal.json"),
 		SoftwareJournal:  join(data, "software-journal.json"),
 		Packages:         join(data, "packages"),
+		UpdateDir:        join(data, "update"),
+		UpdatePending:    join(data, "update-pending.json"),
+		UpdateAlive:      join(data, "update-alive"),
+		UpdateLog:        join(data, "update.log"),
 		EnrollDir:        join(dataRoot, "companion"),
 		Explorer:         join(windowsDir, "explorer.exe"),
 	}

@@ -101,6 +101,8 @@ services:
       FILES_DIR: /var/lib/netschool/files
       # O'rnatishga ruxsat berilgan noshir sertifikatlari (vergul bilan); bo'sh — hech narsa tarqatilmaydi.
       SOFTWARE_PUBLISHERS: ${SOFTWARE_PUBLISHERS:-}
+      # NetSchool'ning o'zini yangilash: reliz ochiq kaliti (pnpm release:keygen); bo'sh — o'chiq.
+      UPDATE_PUBLIC_KEY: ${UPDATE_PUBLIC_KEY:-}
     secrets: [api_tls_cert, api_tls_key, netschool_database_url, meshcentral_service_password]
     networks:
       hub:

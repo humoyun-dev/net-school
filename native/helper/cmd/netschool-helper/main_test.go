@@ -41,12 +41,15 @@ func TestVersionPrints(t *testing.T) {
 }
 
 func TestParseInstallArgs(t *testing.T) {
-	dir, err := parseInstallArgs([]string{"--companion-dir", `C:\pkg\.`})
-	if err != nil || dir != `C:\pkg\.` {
+	dir, confirm, err := parseInstallArgs([]string{"--companion-dir", `C:\pkg\.`})
+	if err != nil || dir != `C:\pkg\.` || confirm {
 		t.Fatalf("dir=%q err=%v", dir, err)
 	}
+	if _, confirm, err := parseInstallArgs([]string{"--companion-dir", "d", "--confirm"}); err != nil || !confirm {
+		t.Fatalf("confirm=%v err=%v", confirm, err)
+	}
 	for _, bad := range [][]string{nil, {"--companion-dir"}, {"--companion-dir", ""}, {"--bogus", "x"}, {"--companion-dir", "a", "b"}} {
-		if _, err := parseInstallArgs(bad); err == nil {
+		if _, _, err := parseInstallArgs(bad); err == nil {
 			t.Fatalf("%q qabul qilindi", bad)
 		}
 	}

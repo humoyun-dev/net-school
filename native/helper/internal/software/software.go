@@ -82,25 +82,22 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// Execute paketni dir'ga yuklab, tekshirib bajaradi. Xato (natijasiz) — qayta urinish mumkin (yuklab bo'lmadi,
-// disk). Fayl har holda o'chiriladi.
-func Execute(ctx context.Context, p Package, dir string, fetch Fetcher, ins Installer) (Result, error) {
+// Download paketni path'ga yuklaydi va o'lchami hamda SHA-256'sini tekshiradi. refused — fayl mos emas (qayta urinish
+// foydasiz); xato — qayta urinish mumkin. Faylni chaqiruvchi o'chiradi.
+func Download(ctx context.Context, p Package, path string, fetch Fetcher) (refused *Result, err error) {
 	// SHA fayl nomiga aylanadi, shuning uchun faqat hex.
-	if (p.Type != "install" && p.Type != "uninstall") || !shaPattern.MatchString(p.SHA256) || p.Size <= 0 || p.Size > MaxSize {
-		return Result{}, fmt.Errorf("dastur amali yaroqsiz: %+v", p)
+	if !shaPattern.MatchString(p.SHA256) || p.Size <= 0 || p.Size > MaxSize {
+		return nil, fmt.Errorf("dastur amali yaroqsiz: %+v", p)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return Result{}, err
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
 	}
-	path := filepath.Join(dir, p.SHA256+".msi")
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Result{}, err
+		return nil, err
 	}
-	defer func() { _ = os.Remove(path) }()
-
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
 	hash := sha256.New()
 	out := &limited{w: io.MultiWriter(file, hash), left: p.Size}
@@ -108,15 +105,33 @@ func Execute(ctx context.Context, p Package, dir string, fetch Fetcher, ins Inst
 	if cerr := file.Close(); err == nil {
 		err = cerr
 	}
-	mismatch := Result{Outcome: Failed, Code: "checksum_mismatch"}
+	mismatch := &Result{Outcome: Failed, Code: "checksum_mismatch"}
 	if errors.Is(err, errTooBig) {
 		return mismatch, nil
 	}
 	if err != nil {
-		return Result{}, fmt.Errorf("paket yuklanmadi: %w", err)
+		return nil, fmt.Errorf("paket yuklanmadi: %w", err)
 	}
 	if out.left != 0 || hex.EncodeToString(hash.Sum(nil)) != p.SHA256 {
 		return mismatch, nil
+	}
+	return nil, nil
+}
+
+// Execute paketni dir'ga yuklab, tekshirib bajaradi. Xato (natijasiz) — qayta urinish mumkin (yuklab bo'lmadi,
+// disk). Fayl har holda o'chiriladi.
+func Execute(ctx context.Context, p Package, dir string, fetch Fetcher, ins Installer) (Result, error) {
+	if (p.Type != "install" && p.Type != "uninstall") || !shaPattern.MatchString(p.SHA256) {
+		return Result{}, fmt.Errorf("dastur amali yaroqsiz: %+v", p)
+	}
+	path := filepath.Join(dir, p.SHA256+".msi")
+	defer func() { _ = os.Remove(path) }()
+	refused, err := Download(ctx, p, path, fetch)
+	if err != nil {
+		return Result{}, err
+	}
+	if refused != nil {
+		return *refused, nil
 	}
 	signer, err := ins.Verify(path)
 	if err != nil {

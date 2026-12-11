@@ -20,7 +20,8 @@ export interface ApiConfig {
   extensionIds?: { chrome: string | null; edge: string | null };
   // P2g: paketlar katalogi (PACKAGES_DIR) va bitta paket chegarasi; null — katalog o'chiq.
   // publishers — o'rnatishga ruxsat berilgan Authenticode noshirlari (SOFTWARE_PUBLISHERS); bo'sh — tarqatib bo'lmaydi.
-  software?: { dir: string; maxBytes: number; publishers: string[] } | null;
+  // updateKey — NetSchool yangilanishini imzolaydigan ochiq kalit (UPDATE_PUBLIC_KEY); yo'q — yangilanish o'chiq.
+  software?: { dir: string; maxBytes: number; publishers: string[]; updateKey?: string | null } | null;
   // P2b: dars fayllari (FILES_DIR); null — o'chiq.
   files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
   // P2a: media server (LiveKit) — ichki HTTP manzili va API kaliti; null — o'qituvchi ekranini uzatish o'chiq.
@@ -149,6 +150,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
   if (publishers.some((p) => !/^[0-9a-f]{40}$/.test(p)))
     problems.push('SOFTWARE_PUBLISHERS must be certificate thumbprints (40 hex digits), separated by commas');
 
+  const updateKey = read(env, 'UPDATE_PUBLIC_KEY') || null;
+  if (updateKey !== null && !/^[A-Za-z0-9+/]{43}=$/.test(updateKey))
+    problems.push('UPDATE_PUBLIC_KEY must be a base64 Ed25519 public key');
+
   // Xabar faqat o'zgaruvchi nomlarini aytadi, qiymatlarni emas.
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   return {
@@ -162,7 +167,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     gateway,
     webDistDir,
     extensionIds,
-    software: packagesDir ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1), publishers } : null,
+    software: packagesDir
+      ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1), publishers, updateKey }
+      : null,
     files: filesDir ? { dir: filesDir, ...fileLimits } : null,
     media,
   };

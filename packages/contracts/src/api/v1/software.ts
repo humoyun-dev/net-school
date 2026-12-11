@@ -10,11 +10,13 @@ export const uploadPackageQuerySchema = z.object({
   fileName: z
     .string()
     .max(200)
-    .regex(/^[^/\\\p{Cc}]+\.msi$/iu),
+    .regex(/^[^/\\\p{Cc}]+\.(msi|nsu)$/iu),
 });
 
 export const softwarePackageSchema = z.object({
   id: z.uuid(),
+  // `netschool` — imzoli yangilanish (.nsu), faqat `update` amali bilan tarqatiladi.
+  kind: z.enum(['msi', 'netschool']),
   name: z.string(),
   version: z.string(),
   fileName: z.string(),
@@ -24,7 +26,7 @@ export const softwarePackageSchema = z.object({
 });
 export type SoftwarePackage = z.infer<typeof softwarePackageSchema>;
 
-export const softwareTypeSchema = z.enum(['install', 'uninstall']);
+export const softwareTypeSchema = z.enum(['install', 'uninstall', 'update']);
 export type SoftwareType = z.infer<typeof softwareTypeSchema>;
 
 export const previewSoftwareActionRequestSchema = z.strictObject({

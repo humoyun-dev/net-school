@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/software"
+	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 )
 
 // P2g agenti chegaralari.
@@ -24,7 +26,11 @@ type SoftwareDeps struct {
 	Open   func() (*software.Journal, error)
 	// Run paketni yuklab, tekshirib bajaradi (software.Execute); xato — qayta urinish mumkin.
 	Run func(ctx context.Context, a hub.SoftwareAction) (software.Result, error)
-	Log func(format string, args ...any)
+	// Booted jarayon boshlanganda o'qilgan, o'zini yangilash natijasi (bo'lsa); Alive helper hub bilan gaplasha
+	// olganda bir marta chaqiriladi (o'rnatuvchi shuni kutadi). Ikkalasi ham ixtiyoriy.
+	Booted func() (string, software.Result, bool)
+	Alive  func()
+	Log    func(format string, args ...any)
 }
 
 // SoftwareAgent P2g dastur amallari: lock-state ishorasi bo'yicha amalni oladi, o'z worker'ida bajaradi (yuklash va
@@ -36,6 +42,9 @@ type SoftwareAgent struct {
 	cancel  context.CancelFunc
 	journal *software.Journal
 	want    string
+	// alive hub lock-state javob berdi; confirmed shundan keyingi ishlar bajarildi.
+	alive, confirmed bool
+	booted           *software.Entry
 	// attempts yuklash urinishlari (xotirada: qayta ishga tushgan helper yana urinadi).
 	attempts          map[string]int
 	fetchAt, reportAt time.Duration
@@ -52,6 +61,7 @@ func NewSoftwareAgent(d SoftwareDeps) *SoftwareAgent {
 
 // Hint lock-state'dagi kutilayotgan amal ID'si (nil — yo'q).
 func (a *SoftwareAgent) Hint(id *string) {
+	a.alive = true
 	want := ""
 	if id != nil {
 		want = *id
@@ -76,6 +86,24 @@ func (a *SoftwareAgent) Step(ctx context.Context, now time.Duration) {
 			return
 		}
 		a.journal = j
+		// Har qanday yangi yangilanishdan OLDIN o'qiladi: shu jarayon yozadigan belgi bilan aralashmasin.
+		if a.d.Booted != nil {
+			if id, r, ok := a.d.Booted(); ok {
+				a.booted = &software.Entry{ID: id, Result: r}
+			}
+		}
+	}
+	if a.alive && !a.confirmed {
+		a.confirmed = true
+		if a.booted != nil && !a.journal.Done(a.booted.ID) {
+			if err := a.journal.Add(a.booted.ID, a.booted.Result); err != nil {
+				a.d.Log("%v", err)
+			}
+			a.reportAt = 0
+		}
+		if a.d.Alive != nil {
+			a.d.Alive()
+		}
 	}
 	a.report(ctx, now)
 	if a.worker.Busy() || a.want == "" || a.journal.Done(a.want) || now < a.fetchAt {
@@ -99,6 +127,10 @@ func (a *SoftwareAgent) Step(ctx context.Context, now time.Duration) {
 }
 
 func (a *SoftwareAgent) finish(act hub.SoftwareAction, result software.Result, err error, started time.Duration) {
+	if errors.Is(err, update.ErrDeferred) {
+		a.fetchAt = started + SoftwareRetry
+		return
+	}
 	if err != nil {
 		a.attempts[act.ID]++
 		a.d.Log("dastur amali %s bajarilmadi (%d-urinish): %v", act.ID, a.attempts[act.ID], err)
