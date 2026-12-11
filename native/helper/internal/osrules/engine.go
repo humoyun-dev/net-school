@@ -164,6 +164,12 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 		rules[keyBlockAppInstall] = result
 	}
 
+	// Oboi qulfi administratorga ham yoziladi (egasi 2026-12-11: admin hisobda ham to'siqsiz ishlasin); admin uni
+	// olib tashlasa drift tsikli qaytaradi. Admin bo'lish oboi uchun xato emas.
+	wall := user
+	if user.Code == codeUserIsAdmin {
+		wall = hub.RuleResult{State: hub.RuleApplied}
+	}
 	switch {
 	case e.d.Wallpaper == nil:
 		if r.LockWallpaper {
@@ -173,21 +179,17 @@ func (e *Engine) apply(r hub.OSRules, console *hub.ConsoleUser, user hub.RuleRes
 		e.logError("oboi qulfini qaytarish", e.d.Wallpaper.UnlockAll())
 		e.st.Wallpaper = nil
 	case console == nil:
-		result := user
-		if user.State == hub.RuleApplied {
+		result := wall
+		if wall.State == hub.RuleApplied {
 			result = failed(codeNoUserYet)
 			if e.st.Wallpaper != nil {
 				result = *e.st.Wallpaper
 			}
 		}
 		rules[keyLockWallpaper] = result
-	case console.Admin:
-		// Admin hive'iga qulf yozilmaydi; oldin standart bo'lgan paytdagi o'z yozuvimiz qaytariladi.
-		e.logError("oboi qulfini qaytarish", e.d.Wallpaper.Unlock(console.SID))
-		rules[keyLockWallpaper] = user
 	default:
 		changed, err := e.d.Wallpaper.Lock(console.SID)
-		result := user
+		result := wall
 		if err != nil {
 			e.logError("oboi qulfi", err)
 			result = failed(codeApplyFailed)

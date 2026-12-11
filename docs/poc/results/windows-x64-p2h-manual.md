@@ -36,10 +36,10 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` va `os.lockWallpaper` — `failed/user_is_admin`; `os.blockAppInstall` — `applied` (2026-12-10 dan taqiq adminga ham amal qiladi) | **o'tdi** — admin `obkel` konsolda receipt `os.blockAppInstall: applied` (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
-| B2 | Admin hisobining registry'siga oboi qulfi yozilmagan (`HKCU\...\Policies`) | yozilmagan | pending | pending |
+| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` — `failed/user_is_admin`; `os.blockAppInstall` va `os.lockWallpaper` — `applied` (taqiq 2026-12-10 dan, oboi qulfi 2026-12-11 dan adminga ham amal qiladi) | **o'tdi** — admin `obkel` konsolda receipt `os.blockAppInstall: applied` (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
+| B2 | Admin hisobida oboi o'zgartirish; registry'dan qulfni (`HKCU\...\Policies`) qo'lda o'chirish | o'zgarmaydi; o'chirilgan qulf ≤60 s da qaytadi, receipt `repaired` | pending | pending |
 | B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | **o'tdi (exe)** — UAC "Да" bilan ochilgan installerlar (`ChromeSetup`, `SteamSetup` va b.) va `ns-test.exe` bloklandi (egasi xabari); `.msi`/`.cmd` alohida xabar qilinmagan (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
-| B4 | Bir mashinada admin keyin standart hisob (qayta kirish) | standartda qulf o'z hive'ida, admin hive'i toza | pending | pending |
+| B4 | Bir mashinada admin keyin standart hisob (qayta kirish) | ikkala hisob ham o'z hive'ida qulflangan | pending | pending |
 
 ## C. Hisoblarni standartga o'tkazish (demote / restore)
 

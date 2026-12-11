@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
@@ -139,32 +138,28 @@ func TestUnverifiedLockIsNotApplied(t *testing.T) {
 	}
 }
 
-func TestAdminHiveNeverWritten(t *testing.T) {
+// Administrator hive'i ham qulflanadi (egasi 2026-12-11: admin hisobda ham to'siqsiz ishlasin).
+func TestAdminHiveIsLockedToo(t *testing.T) {
 	reg, _, _, e := newWallpaperWorld(t)
 	e.Apply(only, student, false)
-	reg.writes = nil
 	rules, _ := e.Apply(only, itAdmin, false)
-	if rules["os.lockWallpaper"] != isAdmin {
+	if rules["os.lockWallpaper"] != applied {
 		t.Fatalf("rules = %+v", rules)
 	}
-	for _, p := range reg.writes {
-		if strings.Contains(p, sidB) {
-			t.Fatalf("admin hive'iga yozildi: %s", p)
-		}
+	if reg.values[val(sidB, noWallpapr)] != 1 {
+		t.Fatalf("admin qulflanmadi: %v", reg.values)
 	}
 	if reg.values[val(sidA, noWallpapr)] != 1 {
 		t.Fatalf("o'quvchi qulfi yo'qoldi: %v", reg.values)
 	}
 }
 
-func TestUserBecameAdminIsUnlocked(t *testing.T) {
-	reg, dir, _, e := newWallpaperWorld(t)
-	reg.values[val(sidA, themesTab)] = 0
+func TestUserBecameAdminStaysLocked(t *testing.T) {
+	reg, _, _, e := newWallpaperWorld(t)
 	e.Apply(only, student, false)
-	e.Apply(only, &hub.ConsoleUser{SID: sidA, Admin: true}, false)
-	want := map[string]uint32{val(sidA, themesTab): 0}
-	if !reflect.DeepEqual(reg.values, want) || journals(t, dir) != nil {
-		t.Fatalf("asliga qaytmadi: %v %v", reg.values, journals(t, dir))
+	rules, _ := e.Apply(only, &hub.ConsoleUser{SID: sidA, Admin: true}, false)
+	if rules["os.lockWallpaper"] != applied || reg.values[val(sidA, noWallpapr)] != 1 {
+		t.Fatalf("rules=%+v values=%v", rules, reg.values)
 	}
 }
 

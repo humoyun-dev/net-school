@@ -121,7 +121,17 @@ func TestLoggedOffKeepsLastResult(t *testing.T) {
 
 	w.engine().Apply(all, itAdmin, false)
 	rules, _ = w.engine().Apply(all, nil, false)
-	want(t, rules, blocked(isAdmin))
+	want(t, rules, map[string]hub.RuleResult{"os.standardUser": isAdmin, "os.blockAppInstall": applied, "os.lockWallpaper": applied})
+}
+
+// Oboi qulfi administratorga ham yoziladi (egasi 2026-12-11); faqat os.standardUser admin haqida xabar beradi.
+func TestWallpaperLockedForAdminToo(t *testing.T) {
+	w := newWorld()
+	rules, _ := w.engine().Apply(all, itAdmin, false)
+	want(t, rules, map[string]hub.RuleResult{"os.standardUser": isAdmin, "os.blockAppInstall": applied, "os.lockWallpaper": applied})
+	if !reflect.DeepEqual(w.wall.calls, []string{"lock " + itAdmin.SID}) {
+		t.Fatalf("wall = %v", w.wall.calls)
+	}
 }
 
 func TestLoggedOffKeepsWallpaperFailure(t *testing.T) {
@@ -177,7 +187,7 @@ func TestWallpaperFollowsConsoleUser(t *testing.T) {
 		t.Fatalf("repaired = %v", repaired)
 	}
 	w.engine().Apply(hub.OSRules{LockWallpaper: true}, itAdmin, false)
-	if !reflect.DeepEqual(w.wall.calls, []string{"lock " + student.SID, "unlock " + itAdmin.SID}) {
+	if !reflect.DeepEqual(w.wall.calls, []string{"lock " + student.SID, "lock " + itAdmin.SID}) {
 		t.Fatalf("wall = %v", w.wall.calls)
 	}
 }
