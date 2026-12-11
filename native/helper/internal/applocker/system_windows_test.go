@@ -78,7 +78,8 @@ foreach ($u in 'Everyone', 'S-1-5-18', 'S-1-5-32-544') {
 			t.Fatalf("%s: %q (%s uchun rad bo'lishi kerak)\n%s", tempExe, d, user, out)
 		}
 	}
-	if d := decisions["S-1-5-18|"+temp]; d != "Allowed" {
+	// Cmdlet SYSTEM uchun qoidani emas, "AllowedByDefault" qaytaradi (CI windows-latest, 2026-12-11); ikkalasi ham ruxsat.
+	if d := decisions["S-1-5-18|"+temp]; d != "Allowed" && d != "AllowedByDefault" {
 		t.Fatalf("%s: %q (SYSTEM uchun ruxsat bo'lishi kerak)\n%s", tempExe, d, out)
 	}
 	if d := decisions["Everyone|"+pfName]; d != "Allowed" {
