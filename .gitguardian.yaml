@@ -1,7 +1,13 @@
 # GitGuardian sozlamasi. Fixture'lardagi Ed25519 kalitlari TEST-ONLY imzo vektorlari: hech qanday tizimni
 # himoya qilmaydi, TS va Go testlari ular bilan bir xil imzoni qayta hisoblaydi (izoh fixture ichida).
+# Admin API/panel testlaridagi parollar faqat test bazasidagi soxta foydalanuvchilar uchun.
 version: 2
 secret:
   ignored_paths:
     - packages/contracts/fixtures/device-signature.json
     - packages/contracts/fixtures/claim-proof.json
+  ignored_matches:
+    - name: test-only admin user password (apps/api/test/admin-api.test.ts)
+      match: Uzun-parol-123
+    - name: test-only one-time password (apps/web/test/admin-users.test.tsx)
+      match: bir-martalik-parol
