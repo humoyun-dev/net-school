@@ -114,3 +114,27 @@
 
 - [ ] ADR 0008 (darssiz admin sessiyasi, `lesson_id` nullable, yopilish qoidalari), ADR 0009 (kuzatuv, heartbeat `thumbnails`, ingest qoidasi), ADR 0011 (admin xona sahifasi) — qisqa bo'limlar; ADR 0008 "keyinroq" ro'yxatidagi "it_support uchun darsdan tashqari sessiya" qatori o'zgarmaydi.
 - [ ] Commit `docs(adr): admin live room without a lesson`.
+
+---
+
+## Davomi (2026-12-12, egasi: "kod tomonlarini davom et. reja bo'yicha")
+
+Yakuniy review'dagi ochiq qolgan kod bandlari va egasiga taklif qilingan 60 daqiqa chegarasi.
+
+### Task 5: Darssiz sessiya umri, tezroq qayta ulanish, ChromeOS
+
+**Files:**
+- Modify: `packages/domain/src/remote-sessions.ts` (`LESSONLESS_SESSION_MAX_MS = 60 * 60_000`), `apps/api/src/modules/remote-sessions/remote-sessions.service.ts` (`renew`)
+- Modify: `apps/companion/src/core/agent.ts` (dars id o'zgarsa miniatura oqimini qayta ulash)
+- Modify: `extensions/chromeos/src/loop.ts` (`lesson?.thumbnails ?? hb.thumbnails ?? null`)
+- Modify: `docs/adr/0008-remote-sessions.md` (Ma'lum cheklov → qaror), `docs/superpowers/plans/2026-10-27-netschool-roadmap.md` (P1d/P1f qatoriga qisqa holat)
+- Test: `apps/api/test/remote-sessions-device.test.ts`, `apps/companion/test/agent.test.ts`, ChromeOS loop testi
+
+- [ ] **Step 1: Failing testlar:**
+  - `a lessonless session cannot be renewed after sixty minutes` — soat `openedAt + 60 min` ga surilsa renew 409 `conflict`, lease uzaymaydi; sweep uni `lease_expired` bilan yopadi; 59 daqiqada renew ishlaydi. Dars sessiyasi bu chegaraga bo'ysunmaydi (`a lesson session renews past sixty minutes`).
+  - `restarts the thumbnail stream when the lesson changes` — directive bor holda `hb.lesson.id` null → id (yoki id → boshqa id / null) o'zgarsa uploader `stop()` keyin `start()` chaqiriladi; id o'zgarmasa qayta ulanmaydi.
+  - ChromeOS: `uploads thumbnails on a top-level directive without a lesson`.
+- [ ] **Step 2:** FAIL.
+- [ ] **Step 3:** `renew`: `session.lessonId === null && now - openedAt >= LESSONLESS_SESSION_MAX_MS` → `ApiError('conflict', 'Remote session reached its time limit')` (tranzaksiyadan oldin). Companion: oldingi heartbeat'dagi `lessonId` bilan solishtirib, o'zgarsa va directive bor bo'lsa `uploader.stop(); uploader.start(directive)`. ChromeOS: bir qator.
+- [ ] **Step 4:** Testlar, `pnpm typecheck && pnpm lint` yashil.
+- [ ] **Step 5:** Commit `feat(api,companion,chromeos): cap lessonless sessions and reconnect thumbnails on lesson change`.
