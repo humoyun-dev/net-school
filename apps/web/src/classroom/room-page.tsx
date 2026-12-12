@@ -133,7 +133,8 @@ export function RoomPage(props: {
       )
       .catch(() => {});
 
-  const shown = lesson ? devices.filter((d) => members.has(d.id)) : devices;
+  // Admin dars paytida ham xonadagi hamma kompyuterni ko'radi; darsdan tashqaridagilar faqat masofaviy boshqaruvga.
+  const shown = lesson && !isAdmin ? devices.filter((d) => members.has(d.id)) : devices;
   const helpByDevice = new Map([...state.help.values()].map((h) => [h.deviceId, h]));
   const name = roomName ?? rooms.data?.flatMap((s) => s.rooms).find((r) => r.id === roomId)?.name ?? t('room.title');
 
@@ -243,6 +244,7 @@ export function RoomPage(props: {
         >
           {shown.map((d) => {
             const result = latestResultFor(state, d.id);
+            const commandable = canCommand && (!lesson || members.has(d.id));
             return (
               <DeviceTile
                 key={d.id}
@@ -251,12 +253,12 @@ export function RoomPage(props: {
                 help={lesson ? (helpByDevice.get(d.id) ?? null) : null}
                 result={result ? { type: result.type, status: result.status } : null}
                 selected={selected.includes(d.id)}
-                canCommand={canCommand}
+                canCommand={commandable}
                 onToggle={() => setSelected((s) => (s.includes(d.id) ? s.filter((x) => x !== d.id) : [...s, d.id]))}
                 onClearHelp={clearHelp}
                 policy={policyStatus.get(d.id) ?? null}
                 actions={
-                  lesson && canCommand ? (
+                  lesson && commandable ? (
                     <>
                       {props.renderActions?.(d.id, isAdmin ? null : lesson.id, d.hostname)}
                       {media.data?.enabled && !showingMine && !presenting && (

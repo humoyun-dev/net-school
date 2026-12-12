@@ -72,4 +72,4 @@ ochiq bo'lishi kerak admin uchun". IT/maktab admini darssiz ham xonadagi kompyut
 ## Quruvchiga qoldirilgan
 
 - Kuzatuv registri qaysi servisda yashashi (modul sikli bo'lmasin), WS kodlari matni, i18n kalit nomlari.
-- Dars paytida setka dars a'zolarini ko'rsatadi (oqim xonadagi hamma qurilmani kuzatadi; a'zo bo'lmagan PC kadri ko'rinmaydi) — quruvchi qarori, ADR 0011.
+- Dars paytida admin setkasi xonadagi hamma qurilmani ko'rsatadi; darsdan tashqaridagi kartada tanlash va dars buyruqlari yo'q, faqat "Ko'rish"/"Boshqarish" (2026-12-12, ADR 0011). Teacher setkasi — faqat dars a'zolari.

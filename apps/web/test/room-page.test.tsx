@@ -240,6 +240,28 @@ describe('admin live room', () => {
     expect(actions).toContainEqual([id(10), null, 'pc-01']);
   });
 
+  test('during a lesson an admin also sees room computers outside the lesson, without selection', async () => {
+    const { api } = fakeApi({ activeLesson: { ...lesson, deviceIds: [id(10)] } });
+    const actions: unknown[][] = [];
+    renderRoom(api, admin, {
+      renderActions: (...a) => {
+        actions.push(a);
+        return null;
+      },
+    });
+    await screen.findByText('pc-02');
+    expect(actions).toContainEqual([id(11), null, 'pc-02']);
+    expect(screen.getByLabelText('pc-01 tanlash')).toBeTruthy();
+    expect(screen.queryByLabelText('pc-02 tanlash')).toBeNull();
+  });
+
+  test('during a lesson a teacher sees only lesson computers', async () => {
+    const { api } = fakeApi({ activeLesson: { ...lesson, deviceIds: [id(10)] } });
+    renderRoom(api);
+    await screen.findByText('pc-01');
+    expect(screen.queryByText('pc-02')).toBeNull();
+  });
+
   test('a teacher without a lesson sees dimmed tiles and no feed', async () => {
     const { api } = fakeApi({ activeLesson: null });
     const feeds: Feed[] = [];
