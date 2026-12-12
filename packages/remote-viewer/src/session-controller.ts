@@ -24,7 +24,12 @@ export class ViewerApiError extends Error {
 
 // Panel API'sining viewer uchun kerakli qismi (paket apps/web'ga bog'lanmaydi).
 export interface ViewerApi {
-  openSession(lessonId: string, deviceId: string, mode: ViewerMode, idempotencyKey: string): Promise<RemoteSession>;
+  openSession(
+    lessonId: string | null,
+    deviceId: string,
+    mode: ViewerMode,
+    idempotencyKey: string,
+  ): Promise<RemoteSession>;
   ticket(sessionId: string): Promise<{ url: string }>;
   renew(sessionId: string, fencing: string | undefined): Promise<RemoteSession>;
   close(sessionId: string): Promise<void>;
@@ -82,7 +87,7 @@ export class RemoteSessionController {
     }
   }
 
-  async open(lessonId: string, deviceId: string, mode: ViewerMode): Promise<void> {
+  async open(lessonId: string | null, deviceId: string, mode: ViewerMode): Promise<void> {
     const gen = ++this.#generation;
     this.#set({ kind: 'opening' });
     let session: RemoteSession | null = null;

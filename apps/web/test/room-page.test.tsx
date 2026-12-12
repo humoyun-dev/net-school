@@ -8,6 +8,7 @@ import type { Api } from '../src/api/client.ts';
 import { SessionContextForTest } from '../src/auth/session.tsx';
 import { RoomPage } from '../src/classroom/room-page.tsx';
 import { LocaleProvider } from '../src/i18n/i18n.tsx';
+import { RoomsContext, type SiteRooms } from '../src/rooms/use-rooms.ts';
 
 afterEach(cleanup);
 
@@ -44,6 +45,12 @@ const me = {
   assignments: [{ role: 'teacher' as const, siteId: id(2) }],
   roomIds: [ROOM],
 };
+
+const site = { id: id(2), name: 'S' } as unknown as SiteRooms['site'];
+const room = { id: ROOM, siteId: id(2), name: 'R' } as unknown as SiteRooms['rooms'][number];
+const asAdmin = (siteId: string | null) =>
+  ({ ...me, assignments: [{ role: 'school_admin', siteId }] }) as unknown as typeof me;
+const admin = asAdmin(null);
 
 function fakeApi(opts: {
   activeLesson: Lesson | null;
@@ -98,9 +105,9 @@ function fakeApi(opts: {
   return { api: api as unknown as Api, sent };
 }
 
-function renderRoom(api: Api, who = me) {
+function renderRoom(api: Api, who = me, page: Partial<Parameters<typeof RoomPage>[0]> = {}) {
   const router = createMemoryRouter(
-    [{ path: '/rooms/:roomId', element: <RoomPage createFeed={() => ({ close() {} })} /> }],
+    [{ path: '/rooms/:roomId', element: <RoomPage createFeed={() => ({ close() {} })} {...page} /> }],
     {
       initialEntries: [`/rooms/${ROOM}`],
     },
@@ -109,7 +116,9 @@ function renderRoom(api: Api, who = me) {
     <LocaleProvider initial="uz">
       <ApiProvider api={api}>
         <SessionContextForTest me={who}>
-          <RouterProvider router={router} />
+          <RoomsContext.Provider value={{ data: [{ site, rooms: [room] }], error: null }}>
+            <RouterProvider router={router} />
+          </RoomsContext.Provider>
         </SessionContextForTest>
       </ApiProvider>
     </LocaleProvider>,
@@ -183,6 +192,78 @@ describe('room page', () => {
     await screen.findByText('pc-01');
     expect(screen.queryByRole('button', { name: 'Xabar yuborish' })).toBeNull();
     expect(created).toEqual([]);
+  });
+});
+
+describe('admin live room', () => {
+  type Feed = { url: string; accept: (d: string) => boolean };
+  const streamOf = (calls: Feed[]) => ({
+    createFeed: (url: string, _f: unknown, accept: (d: string) => boolean) => {
+      calls.push({ url, accept });
+      return { close() {} };
+    },
+  });
+  const dimmed = () => document.querySelector('.opacity-55');
+
+  test('an admin sees live tiles and remote buttons without a lesson', async () => {
+    const { api } = fakeApi({ activeLesson: null });
+    const feeds: Feed[] = [];
+    const actions: unknown[][] = [];
+    renderRoom(api, admin, {
+      ...streamOf(feeds),
+      renderActions: (...a) => {
+        actions.push(a);
+        return <span>act</span>;
+      },
+    });
+    await screen.findByText('pc-01');
+    expect(feeds.map((f) => f.url)).toEqual([`/api/v1/rooms/${ROOM}/thumbnails/stream`]);
+    expect(feeds[0]?.accept(id(10))).toBe(true);
+    expect(dimmed()).toBeNull();
+    expect(actions).toContainEqual([id(10), null, 'pc-01']);
+    expect(screen.getByRole('button', { name: 'Darsni boshlash' })).toBeTruthy();
+  });
+
+  test('an admin keeps the room feed during a lesson', async () => {
+    const { api } = fakeApi({ activeLesson: lesson });
+    const feeds: Feed[] = [];
+    const actions: unknown[][] = [];
+    renderRoom(api, admin, {
+      ...streamOf(feeds),
+      renderActions: (...a) => {
+        actions.push(a);
+        return null;
+      },
+    });
+    await screen.findByText('pc-01');
+    expect(feeds.map((f) => f.url)).toEqual([`/api/v1/rooms/${ROOM}/thumbnails/stream`]);
+    expect(actions).toContainEqual([id(10), null, 'pc-01']);
+  });
+
+  test('a teacher without a lesson sees dimmed tiles and no feed', async () => {
+    const { api } = fakeApi({ activeLesson: null });
+    const feeds: Feed[] = [];
+    renderRoom(api, me, { ...streamOf(feeds), renderActions: () => <span>act</span> });
+    await screen.findByText('pc-01');
+    expect(feeds).toEqual([]);
+    expect(dimmed()).not.toBeNull();
+    expect(screen.queryByText('act')).toBeNull();
+  });
+
+  test('an admin of the room site gets the room feed', async () => {
+    const { api } = fakeApi({ activeLesson: null });
+    const feeds: Feed[] = [];
+    renderRoom(api, asAdmin(id(2)), streamOf(feeds));
+    await screen.findByText('pc-01');
+    await waitFor(() => expect(feeds.map((f) => f.url)).toEqual([`/api/v1/rooms/${ROOM}/thumbnails/stream`]));
+  });
+
+  test('an admin of another site gets no room feed', async () => {
+    const { api } = fakeApi({ activeLesson: null });
+    const feeds: Feed[] = [];
+    renderRoom(api, asAdmin(id(8)), streamOf(feeds));
+    await screen.findByText('pc-01');
+    expect(feeds).toEqual([]);
   });
 });
 

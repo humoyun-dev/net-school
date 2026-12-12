@@ -487,6 +487,8 @@ export function fakeHub() {
     lastTs: 0,
     down: false,
     lesson: null as HeartbeatLesson | null,
+    // Darssiz admin kuzatuvi: heartbeat'ning yuqori darajadagi yo'riqnomasi.
+    thumbnails: undefined as HeartbeatLesson['thumbnails'] | undefined,
     commands: [] as DeviceCommand[],
     receipts: [] as { commandId: string; status: string }[],
     capabilities: [] as unknown[],
@@ -524,6 +526,7 @@ export function fakeHub() {
           return json(200, {
             heartbeatIntervalSeconds: 10,
             lesson: hub.lesson,
+            thumbnails: hub.thumbnails ?? undefined,
             policy: hub.policy
               ? {
                   baseline: hub.policy.baseline.revision,

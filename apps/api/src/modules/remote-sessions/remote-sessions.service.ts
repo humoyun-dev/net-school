@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type {
   CapabilityReport,
+  OpenDeviceRemoteSessionRequest,
   OpenRemoteSessionRequest,
   RemoteSession,
   RemoteTicket,
@@ -11,6 +12,7 @@ import {
   type AuthorizedDesktopRequest,
   type CloseReason,
   CONTROL_LEASE_MS,
+  LESSONLESS_SESSION_MAX_MS,
   type RemoteMode,
   type RemoteSessionStatus,
   remoteAction,
@@ -45,11 +47,14 @@ type SessionRow = typeof remoteSessions.$inferSelect;
 type LessonRow = typeof lessons.$inferSelect;
 type LeaseRow = typeof controlLeases.$inferSelect;
 
-const lessonTarget = (l: Pick<LessonRow, 'organizationId' | 'siteId' | 'roomId' | 'teacherUserId'>) => ({
+// Egasi yo'q (darssiz sessiya) — ownerUserId berilmaydi: authorize faqat admin'ga ruxsat beradi.
+const lessonTarget = (
+  l: Pick<LessonRow, 'organizationId' | 'siteId' | 'roomId'> & { teacherUserId: string | null },
+) => ({
   organizationId: l.organizationId,
   siteId: l.siteId,
   roomId: l.roomId,
-  ownerUserId: l.teacherUserId,
+  ...(l.teacherUserId ? { ownerUserId: l.teacherUserId } : {}),
 });
 
 function toRemoteSession(s: SessionRow, lease: LeaseRow | null): RemoteSession {
@@ -133,44 +138,113 @@ export class RemoteSessionsService {
       : [];
     if (!lesson) return this.access.deny(ctx, action, { targetType: 'lesson', targetId: lessonId });
     await this.access.require(ctx, action, lessonTarget(lesson), { targetType: 'lesson', targetId: lesson.id });
+    return this.#launch(ctx, {
+      scope: `POST /lessons/${lesson.id}/remote-sessions`,
+      key,
+      input,
+      target: { organizationId: lesson.organizationId, siteId: lesson.siteId, roomId: lesson.roomId },
+      lessonId: lesson.id,
+      deviceId: input.deviceId,
+      precheck: async () => {
+        if (lesson.status !== 'active') throw new ApiError('conflict', 'Lesson has ended');
+        if (!(await this.#isMember(this.db, lesson.id, input.deviceId))) {
+          return this.access.deny(ctx, action, { targetType: 'device', targetId: input.deviceId }, lesson.siteId);
+        }
+      },
+      recheck: async (tx) => {
+        const [live] = await tx
+          .select({ status: lessons.status })
+          .from(lessons)
+          .where(eq(lessons.id, lesson.id))
+          .for('share');
+        if (live?.status !== 'active') throw new ApiError('conflict', 'Lesson has ended');
+        // A'zolik qatori commit'gacha qulflangan: qurilma chiqishi shu sessiyani ko'rib yopadi.
+        if (!(await this.#isMember(tx, lesson.id, input.deviceId, true))) {
+          throw new ApiError('conflict', 'Device has left the lesson');
+        }
+      },
+    });
+  }
+
+  // Darssiz sessiya (admin): xonaga biriktirilgan qurilma; darvozalar `open` bilan bir xil (#launch).
+  async openForDevice(ctx: RequestContext, deviceId: string, input: OpenDeviceRemoteSessionRequest, key: string) {
+    const actor = this.access.actor(ctx);
+    const action = remoteAction(input.mode);
+    const on: AuditTarget = { targetType: 'device', targetId: deviceId };
+    const [device] = isUuid(deviceId)
+      ? await this.db
+          .select()
+          .from(devices)
+          .where(
+            and(eq(devices.id, deviceId), eq(devices.organizationId, actor.organizationId), isNull(devices.retiredAt)),
+          )
+      : [];
+    if (!device) return this.access.deny(ctx, action, on);
+    // ownerUserId yo'q: teacher o'z darsi xonasida ham rad etiladi.
+    const target = { organizationId: device.organizationId, siteId: device.siteId };
+    await this.access.require(ctx, action, device.roomId ? { ...target, roomId: device.roomId } : target, on);
+    if (!device.roomId) throw new ApiError('conflict', 'Device is not in a room');
+    return this.#launch(ctx, {
+      scope: `POST /devices/${device.id}/remote-sessions`,
+      key,
+      input,
+      target: { ...target, roomId: device.roomId },
+      lessonId: null,
+      deviceId: device.id,
+      // Xona o'qilgandan keyin ko'chirilgan/retire bo'lgan qurilmada sessiya noto'g'ri xonaga yozilmaydi.
+      recheck: async (tx) => {
+        const [live] = await tx
+          .select({ roomId: devices.roomId, retiredAt: devices.retiredAt })
+          .from(devices)
+          .where(eq(devices.id, device.id))
+          .for('share');
+        if (!live || live.retiredAt || live.roomId !== device.roomId) {
+          throw new ApiError('conflict', 'Device has left the room');
+        }
+      },
+    });
+  }
+
+  // Umumiy darvozalar: takroriy so'rov → MeshCentral/capability/agent online → bitta tranzaksiyada qayta tekshiruv,
+  // sessiya va lease → aktivlashtirish. MeshCentral chaqiruvlari tranzaksiyadan tashqarida.
+  async #launch(
+    ctx: RequestContext,
+    p: {
+      scope: string;
+      key: string;
+      input: { mode: RemoteMode };
+      target: { organizationId: string; siteId: string; roomId: string };
+      lessonId: string | null;
+      deviceId: string;
+      precheck?: () => Promise<void>;
+      recheck?: (tx: Db) => Promise<void>;
+    },
+  ) {
+    const { input, target, deviceId } = p;
+    const actor = this.access.actor(ctx);
     // Takroriy so'rov darvozadan oldin: sessiyaning joriy holati (ticket saqlanmaydi, javobda ham yo'q).
-    const scope = `POST /lessons/${lesson.id}/remote-sessions`;
-    const stored = await this.idempotency.replay<RemoteSession>(ctx, scope, key, input);
+    const stored = await this.idempotency.replay<RemoteSession>(ctx, p.scope, p.key, input);
     if (stored) return { status: stored.status, body: await this.#settled(stored.body.id) };
 
-    if (lesson.status !== 'active') throw new ApiError('conflict', 'Lesson has ended');
-    if (!(await this.#isMember(this.db, lesson.id, input.deviceId))) {
-      return this.access.deny(ctx, action, { targetType: 'device', targetId: input.deviceId }, lesson.siteId);
-    }
-    const device = await this.#reachableDevice(lesson.siteId, input.deviceId);
+    await p.precheck?.();
+    const device = await this.#reachableDevice(target.siteId, deviceId);
 
     // Faqat shu so'rov yaratgan sessiyani aktivlashtiradi (parallel bir xil kalit saqlangan javobni oladi).
     const fresh: { session?: SessionRow } = {};
-    const result = await this.idempotency.run(ctx, scope, key, input, 201, async (tx) => {
-      const [live] = await tx
-        .select({ status: lessons.status })
-        .from(lessons)
-        .where(eq(lessons.id, lesson.id))
-        .for('share');
-      if (live?.status !== 'active') throw new ApiError('conflict', 'Lesson has ended');
-      // A'zolik qatori commit'gacha qulflangan: qurilma chiqishi shu sessiyani ko'rib yopadi.
-      if (!(await this.#isMember(tx, lesson.id, input.deviceId, true))) {
-        throw new ApiError('conflict', 'Device has left the lesson');
-      }
+    const result = await this.idempotency.run(ctx, p.scope, p.key, input, 201, async (tx) => {
+      await p.recheck?.(tx);
       // Bog'lanish tranzaksiyadan oldin o'qilgan: commit'gacha qulflab qayta tekshiriladi. Oraliqda unbind bo'lsa
       // sessiya bog'lanmagan node'da ochilmaydi; keyin kelgan unbind esa shu sessiyani ko'rib yopadi.
-      if (!(await this.#stillBound(tx, input.deviceId, device))) {
+      if (!(await this.#stillBound(tx, deviceId, device))) {
         throw new ApiError('capability_unavailable', 'Device is not bound to MeshCentral');
       }
       const at = new Date(this.now());
       const [session] = await tx
         .insert(remoteSessions)
         .values({
-          organizationId: lesson.organizationId,
-          siteId: lesson.siteId,
-          roomId: lesson.roomId,
-          lessonId: lesson.id,
-          deviceId: input.deviceId,
+          ...target,
+          lessonId: p.lessonId,
+          deviceId,
           actorUserId: actor.userId,
           mode: input.mode,
           status: 'opening',
@@ -182,7 +256,7 @@ export class RemoteSessionsService {
       if (input.mode === 'control') {
         const lease = await takeControlLease(tx, {
           deviceId: session.deviceId,
-          organizationId: lesson.organizationId,
+          organizationId: target.organizationId,
           sessionId: session.id,
           at,
         });
@@ -198,12 +272,12 @@ export class RemoteSessionsService {
   }
 
   async issueTicket(ctx: RequestContext, sessionId: string): Promise<RemoteTicket> {
-    const { session, lesson } = await this.#find(ctx, sessionId, 'remote.view');
+    const { session, teacherUserId } = await this.#find(ctx, sessionId, 'remote.view');
     const action = remoteAction(session.mode as RemoteMode);
     const on: AuditTarget = { targetType: 'remote_session', targetId: session.id };
     // Ticket faqat sessiya egasiga: admin ham boshqaning sessiyasiga kira olmaydi.
     if (session.actorUserId !== this.access.actor(ctx).userId) return this.access.deny(ctx, action, on, session.siteId);
-    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId: lesson.teacherUserId }), on);
+    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId }), on);
     if (session.status !== 'active' || session.expiresAt.getTime() <= this.now() || !this.gateway.isOpen(session.id)) {
       throw new ApiError('conflict', 'Remote session is not open');
     }
@@ -214,15 +288,19 @@ export class RemoteSessionsService {
   // Faqat egasi; sessiya va (control) lease birga uzayadi yoki hech biri. Eskirgan fencing, muddati o'tgan yoki
   // yopilgan sessiya — 409: eski controller hech narsani uzaytira olmaydi.
   async renew(ctx: RequestContext, sessionId: string, input: RenewRemoteSessionRequest): Promise<RemoteSession> {
-    const { session, lesson } = await this.#find(ctx, sessionId, 'remote.view');
+    const { session, teacherUserId } = await this.#find(ctx, sessionId, 'remote.view');
     const action = remoteAction(session.mode as RemoteMode);
     const on: AuditTarget = { targetType: 'remote_session', targetId: session.id };
     if (session.actorUserId !== this.access.actor(ctx).userId) return this.access.deny(ctx, action, on, session.siteId);
-    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId: lesson.teacherUserId }), on);
+    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId }), on);
     const fencing = input.fencing;
     if (session.mode === 'control' && fencing === undefined) throw new ApiError('validation_failed');
     // Gateway'da yo'q sessiya uzaymaydi: DB'da yopilmay qolgan bo'lsa ham muddati tugab sweep yopadi.
     if (!this.gateway.isOpen(session.id)) throw new ApiError('conflict', 'Remote session is not open');
+    // Yangilanmasa sweep `lease_expired` bilan yopadi: yangi close sababi (va migratsiya) kerak emas.
+    if (session.lessonId === null && this.now() - session.openedAt.getTime() >= LESSONLESS_SESSION_MAX_MS) {
+      throw new ApiError('conflict', 'Remote session reached its time limit');
+    }
     return this.db.transaction(async (tx) => {
       const at = new Date(this.now());
       const until = new Date(at.getTime() + CONTROL_LEASE_MS);
@@ -257,11 +335,11 @@ export class RemoteSessionsService {
 
   // Egasi (`teacher`) yoki remote.manage (`admin`). Allaqachon yopilgan sessiya o'zgarmaydi.
   async close(ctx: RequestContext, sessionId: string): Promise<void> {
-    const { session, lesson } = await this.#find(ctx, sessionId, 'remote.manage');
+    const { session, teacherUserId } = await this.#find(ctx, sessionId, 'remote.manage');
     const actor = this.access.actor(ctx);
     const own = session.actorUserId === actor.userId;
     const action: Action = own ? remoteAction(session.mode as RemoteMode) : 'remote.manage';
-    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId: lesson.teacherUserId }), {
+    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId }), {
       targetType: 'remote_session',
       targetId: session.id,
     });
@@ -280,10 +358,10 @@ export class RemoteSessionsService {
   }
 
   async get(ctx: RequestContext, sessionId: string): Promise<RemoteSession> {
-    const { session, lesson } = await this.#find(ctx, sessionId, 'remote.manage');
+    const { session, teacherUserId } = await this.#find(ctx, sessionId, 'remote.manage');
     const own = session.actorUserId === this.access.actor(ctx).userId;
     const action: Action = own ? remoteAction(session.mode as RemoteMode) : 'remote.manage';
-    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId: lesson.teacherUserId }), {
+    await this.access.require(ctx, action, lessonTarget({ ...session, teacherUserId }), {
       targetType: 'remote_session',
       targetId: session.id,
     });
@@ -316,9 +394,9 @@ export class RemoteSessionsService {
     const actor = this.access.actor(ctx);
     const [row] = isUuid(sessionId)
       ? await this.db
-          .select({ session: remoteSessions, lesson: { teacherUserId: lessons.teacherUserId } })
+          .select({ session: remoteSessions, teacherUserId: lessons.teacherUserId })
           .from(remoteSessions)
-          .innerJoin(lessons, eq(lessons.id, remoteSessions.lessonId))
+          .leftJoin(lessons, eq(lessons.id, remoteSessions.lessonId))
           .where(and(eq(remoteSessions.id, sessionId), eq(remoteSessions.organizationId, actor.organizationId)))
       : [];
     return row ?? this.access.deny(ctx, action, { targetType: 'remote_session', targetId: sessionId });
@@ -362,7 +440,7 @@ export class RemoteSessionsService {
   async #reachableDevice(siteId: string, deviceId: string): Promise<UpstreamDeviceRef> {
     if (!this.gateway.enabled) throw new ApiError('capability_unavailable', 'Remote desktop is not configured');
     const [site] = await this.db.select().from(sites).where(eq(sites.id, siteId));
-    if (!site) throw new Error('lesson site missing');
+    if (!site) throw new Error('device site missing');
     const { port, scope } = requirePort(this.factory, this.config.meshInstanceId, site);
     const [binding] = await this.db
       .select()
