@@ -12,6 +12,7 @@ import {
   type AuthorizedDesktopRequest,
   type CloseReason,
   CONTROL_LEASE_MS,
+  LESSONLESS_SESSION_MAX_MS,
   type RemoteMode,
   type RemoteSessionStatus,
   remoteAction,
@@ -296,6 +297,10 @@ export class RemoteSessionsService {
     if (session.mode === 'control' && fencing === undefined) throw new ApiError('validation_failed');
     // Gateway'da yo'q sessiya uzaymaydi: DB'da yopilmay qolgan bo'lsa ham muddati tugab sweep yopadi.
     if (!this.gateway.isOpen(session.id)) throw new ApiError('conflict', 'Remote session is not open');
+    // Yangilanmasa sweep `lease_expired` bilan yopadi: yangi close sababi (va migratsiya) kerak emas.
+    if (session.lessonId === null && this.now() - session.openedAt.getTime() >= LESSONLESS_SESSION_MAX_MS) {
+      throw new ApiError('conflict', 'Remote session reached its time limit');
+    }
     return this.db.transaction(async (tx) => {
       const at = new Date(this.now());
       const until = new Date(at.getTime() + CONTROL_LEASE_MS);

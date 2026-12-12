@@ -2,6 +2,7 @@ import { remoteSessionSchema, remoteTicketSchema } from '@netschool/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, controlLeases, events, remoteSessions, sites } from '../src/db/schema.ts';
+import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { makeDeviceKey, seedDevice } from './support/device.ts';
 import { endLesson, idem, startLesson } from './support/lesson.ts';
@@ -149,6 +150,45 @@ describe('remote sessions without a lesson', () => {
     expect((await app.request('DELETE', `/api/v1/remote-sessions/${s.id}`, { cookie: admin })).status).toBe(204);
     expect(await row(s.id)).toMatchObject({ status: 'closed', closeReason: 'teacher' });
     expect(await app.db.db.select().from(controlLeases)).toHaveLength(0);
+  });
+
+  test('a lessonless session cannot be renewed after sixty minutes', async () => {
+    const d = await device();
+    const s = (await openDevice(admin, d, { mode: 'view' })).json;
+    const renew = () => app.request('POST', `/api/v1/remote-sessions/${s.id}/renew`, { body: {}, cookie: admin });
+    // Vaqt sakrashi: muddatni qo'lda "yangilab" boramiz, chegara faqat openedAt'dan hisoblanadi.
+    const keepAlive = () =>
+      app.db.db
+        .update(remoteSessions)
+        .set({ expiresAt: new Date(now + 10_000) })
+        .where(eq(remoteSessions.id, s.id));
+    now = start + 59 * 60_000;
+    await keepAlive();
+    expect((await renew()).status).toBe(200);
+
+    now = start + 60 * 60_000;
+    await keepAlive();
+    const refused = await renew();
+    expect(refused.status).toBe(409);
+    expect(refused.json.error.code).toBe('conflict');
+    expect((await row(s.id))?.expiresAt.getTime()).toBe(now + 10_000);
+
+    now += 10_001;
+    expect((await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now)).expiredSessions).toBe(1);
+    expect(await row(s.id)).toMatchObject({ status: 'closed', closeReason: 'lease_expired' });
+  });
+
+  test('a lesson session renews past sixty minutes', async () => {
+    const d = await device();
+    const lesson = (await startLesson(app, teacher, roomId)).json;
+    const s = (await openLesson(teacher, lesson.id, { deviceId: d, mode: 'view' })).json;
+    now = start + 61 * 60_000;
+    await app.db.db
+      .update(remoteSessions)
+      .set({ expiresAt: new Date(now + 10_000) })
+      .where(eq(remoteSessions.id, s.id));
+    const res = await app.request('POST', `/api/v1/remote-sessions/${s.id}/renew`, { body: {}, cookie: teacher });
+    expect(res.status).toBe(200);
   });
 
   test('control is busy while a teacher controls the device in a lesson', async () => {

@@ -414,6 +414,40 @@ describe('companion agent', () => {
     }
   });
 
+  test('restarts the thumbnail stream when the lesson changes', async () => {
+    const w = await world();
+    try {
+      const roomId = await seedRoom(w.app.db.db, w.orgId, w.siteId, `room-${++roomCounter}`);
+      const key = generateDeviceKey();
+      const deviceId = await seedDevice(w.app.db.db, w.orgId, w.siteId, key.publicKey, { roomId });
+      const identity: DeviceIdentity = {
+        deviceId,
+        publicKey: key.publicKey,
+        privateKey: createPrivateKey(key.privateKeyPem),
+      };
+      const uploader = { start: vi.fn(), stop: vi.fn() };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { thumbnails: uploader as unknown as ThumbnailUploader });
+      await run.agent.start();
+      const release = w.app.get<ThumbnailWatch>(ThumbnailWatch).watch([deviceId]);
+      await eventually(() => uploader.start.mock.calls.length > 0);
+      // Dars id'si o'zgarmagan heartbeat'lar (va birinchisi) oqimni qayta ulamaydi.
+      const seen = run.statuses.length;
+      await eventually(() => run.statuses.length > seen + 3);
+      expect(uploader.stop).not.toHaveBeenCalled();
+
+      await startLesson(w.app, w.admin, roomId);
+      await eventually(() => run.last().lessonId !== null);
+      await eventually(() => uploader.stop.mock.calls.length > 0);
+      expect(uploader.stop).toHaveBeenCalledTimes(1);
+      // stop() dan keyin start(): oqim yangi dars doirasiga darhol bog'lanadi.
+      const stopAt = uploader.stop.mock.invocationCallOrder[0] ?? 0;
+      expect(uploader.start.mock.invocationCallOrder.some((n) => n > stopAt)).toBe(true);
+      release();
+    } finally {
+      await w.close();
+    }
+  });
+
   test('no thumbnails are started while the screen permission is missing', async () => {
     const w = await world();
     try {

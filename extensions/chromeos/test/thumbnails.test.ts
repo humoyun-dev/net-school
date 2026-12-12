@@ -75,6 +75,16 @@ describe('active-tab thumbnails', () => {
     expect(captures()).toBe(taken);
   });
 
+  test('uploads thumbnails on a top-level directive without a lesson', async () => {
+    const { hub, beats } = setup(null);
+    hub.lesson = null;
+    hub.thumbnails = DIRECTIVE;
+    await wake();
+    await until(() => beats() === 1, 'first heartbeat');
+    await vi.advanceTimersByTimeAsync(0);
+    await frames(hub, 1);
+  });
+
   test('never streams faster than the client minimum even if the hub asks for it', async () => {
     const { hub, beats, captures } = setup({ intervalMs: 50, maxWidth: 480 });
     await wake();
