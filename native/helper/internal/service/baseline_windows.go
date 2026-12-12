@@ -19,7 +19,6 @@ import (
 // manifest'i va OS cheklovlari (konsol foydalanuvchisi worker'da aniqlanadi; AppLocker MDM bridge orqali, o'z
 // goroutine'ida).
 func newBaselineAgent(p paths, h PolicyHub, system accounts.System, worker *Worker, warn func(string, ...any)) *PolicyAgent {
-	reg := browser.NewRegistry()
 	apps := applocker.New(applocker.NewSystem(system.Host, p.helperData), p.appLockerJournal, p.appxSnapshot, time.Now)
 	apps.Log = warn
 	engine := osrules.NewEngine(osrules.Deps{
@@ -46,7 +45,7 @@ func newBaselineAgent(p paths, h PolicyHub, system accounts.System, worker *Work
 				}
 				manifest = path
 			}
-			return browser.Apply(reg, browser.Plan(pol, manifest))
+			return browser.ApplyHKLM(browser.Plan(pol, manifest))
 		},
 		Unmanaged: browser.UnmanagedRunning,
 		OS:        osPort(engine, system.Console, worker, warn),
