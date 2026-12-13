@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { type AgentStatus, CompanionAgent } from '../core/agent.ts';
@@ -13,6 +14,7 @@ import { LockPolicy } from '../core/lock-policy.ts';
 import { loadEnrollment, machineDir } from '../core/machine-store.ts';
 import { OverlayController } from '../core/overlay.ts';
 import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sync.ts';
+import { watchAppReplaced } from '../core/relaunch-watch.ts';
 import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
 import { WallpaperGuard } from '../core/wallpaper-guard.ts';
@@ -47,6 +49,29 @@ async function main(): Promise<void> {
 
   await app.whenReady();
   if (process.platform === 'darwin') app.dock?.hide();
+
+  // Linux/macOS: o'z-o'zini yangilash ilova papkasini almashtirsa, yangi versiyada qayta ishga tushamiz (yangilash dars
+  // paytida bajarilmaydi). macOS'da LaunchAgent (KeepAlive) o'zi qayta ochadi, `relaunch` ikkinchi nusxa berardi.
+  if (app.isPackaged && (process.platform === 'linux' || process.platform === 'darwin')) {
+    watchAppReplaced({
+      path: app.getAppPath(),
+      stat: (p) => {
+        try {
+          return statSync(p);
+        } catch {
+          return null;
+        }
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        return () => clearInterval(timer);
+      },
+      onReplaced: () => {
+        if (process.platform === 'linux') app.relaunch();
+        app.exit(0);
+      },
+    });
+  }
 
   // NETSCHOOL_COMPANION_LOCALE: IT admin yoki sinov uchun tilni qo'lda belgilash (uz | ru | en).
   const text = strings[pickLocale(process.env.NETSCHOOL_COMPANION_LOCALE ?? app.getLocale())];
