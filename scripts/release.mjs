@@ -82,25 +82,28 @@ function build(args) {
   // raqamlardan iborat bo'lishi kerak, shuning uchun u tartib raqamidan olinadi.
   const pkgVersion = `0.0.${sequence}`;
   const updateZip = join(out, `netschool-${os}-${arch}-update.zip`);
-  node(
-    join(scripts, os === 'linux' ? 'pack-linux.mjs' : 'pack-mac.mjs'),
-    '--arch',
-    arch,
-    '--update-zip',
-    updateZip,
-    '--pkg-version',
-    pkgVersion,
+  // Pack CLI o'zi chop etgan yo'llar (.deb/.rpm/.pkg) olinadi, nomlar formulasi pack skriptlaridan chetga chiqmasin.
+  const printed = execFileSync(
+    process.execPath,
+    [
+      join(scripts, os === 'linux' ? 'pack-linux.mjs' : 'pack-mac.mjs'),
+      '--arch',
+      arch,
+      '--update-zip',
+      updateZip,
+      '--pkg-version',
+      pkgVersion,
+    ],
+    { cwd: root, env, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['inherit', 'pipe', 'inherit'] },
   );
+  process.stdout.write(printed);
+  const packages = printed.split('\n').filter((line) => /\.(deb|rpm|pkg)$/.test(line));
+  if (packages.length === 0) throw new Error("pack skripti paket yo'lini chop etmadi");
   const bundle = join(out, `netschool-${version}-${os}-${arch}.nsu`);
   const zip = readFileSync(updateZip);
   writeFileSync(bundle, makeBundle({ zip, privateKey: key, version, sequence, arch: goArch, os }));
-  const rpmArch = arch === 'x64' ? 'x86_64' : 'aarch64';
-  const packages =
-    os === 'darwin'
-      ? [`netschool-${pkgVersion}-${arch}.pkg`]
-      : [`netschool_${pkgVersion}_${goArch}.deb`, `netschool-${pkgVersion}-1.${rpmArch}.rpm`];
   console.log("\nqo'lda o'rnatish (birinchi marta):");
-  for (const p of packages) console.log(`  ${join(out, p)}`);
+  for (const p of packages) console.log(`  ${p}`);
   console.log(`paneldan yangilash: ${bundle}`);
 }
 

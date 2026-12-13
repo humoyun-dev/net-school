@@ -177,6 +177,11 @@ function mapEntry(name) {
 // Helper `Extract` qoidasi bilan bir xil: bundan ortig'i kompyuterda baribir rad etilardi.
 const MAX_ZIP_ENTRIES = 5000;
 
+// Helper `linkTarget` qoidasi (native/helper/internal/update): bo'sh emas, `\\` va NUL yo'q, mutlaq emas, `..` elementi yo'q.
+function validLinkTarget(target) {
+  return target !== '' && !/[\\\0]/.test(target) && !target.startsWith('/') && !target.split('/').includes('..');
+}
+
 // Staging root'dagi Companion (yo'llar COMPANION'ga nisbatan) + ildizda netschool-helper; enroll kirmaydi.
 // lstat: havola → havola yozuvi (ma'lumot = maqsad), fayl → o'z rejimi.
 function updateEntries(root) {
@@ -191,8 +196,7 @@ function updateEntries(root) {
       }
       if (lstatSync(p).isSymbolicLink()) {
         const target = readlinkSync(p);
-        if (target.startsWith('/') || target.split('/').includes('..'))
-          throw new Error(`refusing to pack the update zip: symlink ${name} -> ${target}`);
+        if (!validLinkTarget(target)) throw new Error(`refusing to pack the update zip: symlink ${name} -> ${target}`);
         entries.push({ name, data: Buffer.from(target), mode: 0o120777 });
       } else entries.push({ name, data: readFileSync(p), mode: lstatSync(p).mode & 0o7777 });
     }

@@ -364,8 +364,14 @@ describe('macOS package', () => {
         writeZip([...readZip(fakeElectronZip(arch), { withModes: true }), ...extra] as never);
       const link = (target: string) =>
         withEntry([{ name: 'Electron.app/Contents/Frameworks/L', data: Buffer.from(target), mode: 0o120755 }]);
-      await expect(pack('x64', '1.2.3', link('../Resources'), zipOut())).rejects.toThrow(/symlink|link/);
-      await expect(pack('x64', '1.2.3', link('/etc/passwd'), zipOut())).rejects.toThrow(/symlink|link/);
+      // `..` (bundle ichida qolsa ham), bo'sh maqsad va `\` yangilanish zip'i qo'riqchisiga tushadi; mutlaq maqsadni
+      // staging'dan oldingi tekshiruv ushlaydi (u ham "refusing to pack").
+      const guard = /refusing to pack the update zip: symlink/;
+      const early = /refusing to pack: symlink/;
+      await expect(pack('x64', '1.2.3', link('../Resources'), zipOut())).rejects.toThrow(guard);
+      await expect(pack('x64', '1.2.3', link(''), zipOut())).rejects.toThrow(guard);
+      await expect(pack('x64', '1.2.3', link('Res\\ources'), zipOut())).rejects.toThrow(guard);
+      await expect(pack('x64', '1.2.3', link('/etc/passwd'), zipOut())).rejects.toThrow(early);
       await expect(pack('x64', '1.2.3', link('Resources'), zipOut())).resolves.toBeDefined();
       const many = withEntry(
         Array.from({ length: 5000 }, (_, i) => ({ name: `Electron.app/x/${i}`, data: Buffer.from('x'), mode: 0o644 })),
