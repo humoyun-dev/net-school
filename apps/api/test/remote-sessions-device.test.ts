@@ -1,7 +1,7 @@
 import { remoteSessionSchema, remoteTicketSchema } from '@netschool/contracts';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, controlLeases, events, remoteSessions, sites } from '../src/db/schema.ts';
+import { auditEvents, controlLeases, events, outbox, remoteSessions, sites } from '../src/db/schema.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { makeDeviceKey, seedDevice } from './support/device.ts';
@@ -66,6 +66,7 @@ const denied = (action: string) =>
     .select()
     .from(auditEvents)
     .where(and(eq(auditEvents.action, action), eq(auditEvents.result, 'denied')));
+const closeAs = (cookie: string, id: string) => app.request('DELETE', `/api/v1/remote-sessions/${id}`, { cookie });
 const row = async (id: string) => (await app.db.db.select().from(remoteSessions).where(eq(remoteSessions.id, id)))[0];
 
 describe('remote sessions without a lesson', () => {
@@ -105,11 +106,78 @@ describe('remote sessions without a lesson', () => {
     expect(res.json.error.code).toBe('scope_denied');
   });
 
-  test('a device outside any room is refused', async () => {
+  test('an admin opens view and control sessions on a device without a room', async () => {
     const d = await device({ room: null });
-    const res = await openDevice(admin, d, { mode: 'view' });
+    for (const mode of ['view', 'control'] as const) {
+      const res = await openDevice(admin, d, { mode });
+      expect(res.status).toBe(201);
+      expect(res.json).toMatchObject({ lessonId: null, deviceId: d, mode, status: 'active' });
+      expect(await row(res.json.id)).toMatchObject({ roomId: null, lessonId: null });
+      if (mode === 'view') expect((await closeAs(admin, res.json.id)).status).toBe(204);
+    }
+    expect(await app.db.db.select().from(events)).toHaveLength(0);
+    expect(
+      await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'remote_session.open')),
+    ).toHaveLength(2);
+  });
+
+  test('teacher and it_support cannot open a session on a device without a room', async () => {
+    const d = await device({ room: null });
+    for (const cookie of [teacher, itSupport]) {
+      const res = await openDevice(cookie, d, { mode: 'view' });
+      expect(res.status).toBe(403);
+      expect(res.json.error.code).toBe('scope_denied');
+    }
+    expect(await app.db.db.select().from(remoteSessions)).toHaveLength(0);
+  });
+
+  test('assigning a roomless device to a room during the agent check does not open a session', async () => {
+    const d = await device({ room: null });
+    mesh.beforeList = async () => {
+      mesh.beforeList = null;
+      const move = await app.request('PUT', `/api/v1/devices/${d}/room`, { body: { roomId }, cookie: admin });
+      expect(move.status).toBe(200);
+    };
+    const res = await openDevice(admin, d, { mode: 'control' });
     expect(res.status).toBe(409);
     expect(res.json.error.code).toBe('conflict');
+    expect(await app.db.db.select().from(remoteSessions)).toHaveLength(0);
+    expect(await app.db.db.select().from(controlLeases)).toHaveLength(0);
+    expect(remote.opened).toHaveLength(0);
+  });
+
+  test('closing, unbinding, retiring and expiring a roomless session leave audit and revoke but no event', async () => {
+    const closed = async (id: string, reason: string) => {
+      expect(await row(id)).toMatchObject({ status: 'closed', closeReason: reason, roomId: null });
+      const revokes = await app.db.db.select().from(outbox).where(eq(outbox.topic, 'remote.revoke'));
+      expect(revokes.some((r) => (r.payload as { sessionId: string }).sessionId === id)).toBe(true);
+      const audits = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'remote_session.close'));
+      expect(audits.some((a) => a.targetId === id)).toBe(true);
+    };
+    const a = await device({ room: null });
+    const sa = (await openDevice(admin, a, { mode: 'control' })).json;
+    expect((await closeAs(admin, sa.id)).status).toBe(204);
+    await closed(sa.id, 'teacher');
+
+    const b = await device({ room: null });
+    const sb = (await openDevice(admin, b, { mode: 'view' })).json;
+    expect((await app.request('DELETE', `/api/v1/devices/${b}/mesh-binding`, { cookie: admin })).status).toBe(204);
+    await closed(sb.id, 'device_left');
+
+    const c = await device({ room: null });
+    const sc = (await openDevice(admin, c, { mode: 'view' })).json;
+    expect((await app.request('DELETE', `/api/v1/devices/${c}`, { cookie: admin })).status).toBe(204);
+    expect((await row(sc.id))?.status).toBe('closed');
+
+    const e = await device({ room: null });
+    const se = (await openDevice(admin, e, { mode: 'view' })).json;
+    now += 10 * 60_000;
+    await app.get<MaintenanceWorker>(MaintenanceWorker).tick(now);
+    await closed(se.id, 'lease_expired');
+
+    expect((await app.db.db.select().from(events)).filter((ev) => ev.type.startsWith('remote_session.'))).toHaveLength(
+      0,
+    );
   });
 
   test('an unknown or foreign device gets the same audited 403', async () => {

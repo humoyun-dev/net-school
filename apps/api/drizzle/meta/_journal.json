@@ -267,6 +267,13 @@
       "when": 1797003617369,
       "tag": "0037_jazzy_miek",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797147913285,
+      "tag": "0038_ancient_shard",
+      "breakpoints": true
     }
   ]
 }

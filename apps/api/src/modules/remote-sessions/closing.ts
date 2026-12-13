@@ -52,20 +52,23 @@ export async function closeRemoteSessions(
   await tx.delete(controlLeases).where(inArray(controlLeases.sessionId, ids));
   deps.outbox.sessionsClosed(ids);
 
+  // Xonasiz sessiyada xona lock'i, voqea va notify yo'q.
   await deps.events.lockRooms(
     tx,
-    open.map((s) => s.roomId),
+    open.flatMap((s) => (s.roomId ? [s.roomId] : [])),
   );
   const correlation = correlationId ?? randomUUID();
   for (const s of open) {
-    await deps.events.append(tx, {
-      organizationId: s.organizationId,
-      siteId: s.siteId,
-      roomId: s.roomId,
-      lessonId: s.lessonId,
-      type: 'remote_session.closed',
-      data: { sessionId: s.id, deviceId: s.deviceId, mode: s.mode, reason },
-    });
+    if (s.roomId) {
+      await deps.events.append(tx, {
+        organizationId: s.organizationId,
+        siteId: s.siteId,
+        roomId: s.roomId,
+        lessonId: s.lessonId,
+        type: 'remote_session.closed',
+        data: { sessionId: s.id, deviceId: s.deviceId, mode: s.mode, reason },
+      });
+    }
     await deps.outbox.enqueue(tx, s.organizationId, 'remote.revoke', { sessionId: s.id });
     await deps.audit.write(
       tx,
@@ -83,7 +86,9 @@ export async function closeRemoteSessions(
     );
   }
   const byOrg = new Map<string, Set<string>>();
-  for (const s of open) byOrg.set(s.organizationId, (byOrg.get(s.organizationId) ?? new Set()).add(s.roomId));
+  for (const s of open) {
+    if (s.roomId) byOrg.set(s.organizationId, (byOrg.get(s.organizationId) ?? new Set()).add(s.roomId));
+  }
   for (const [organizationId, roomIds] of byOrg) {
     await deps.outbox.enqueue(tx, organizationId, 'notify.rooms', { roomIds: [...roomIds].sort() });
   }
