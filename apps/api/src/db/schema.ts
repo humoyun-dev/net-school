@@ -1050,6 +1050,8 @@ export const softwarePackages = pgTable(
     sha256: text('sha256').notNull(),
     // Paket mo'ljallangan OS (windows|linux|darwin); MSI doim windows.
     os: text('os').notNull().default('windows'),
+    // Protsessor arxitekturasi (amd64|arm64): faqat `nsu`da, manifestdan; boshqa formatlarda null (filtr yo'q).
+    arch: text('arch'),
     // Paket formati: msi | nsu | deb | rpm | pkg.
     format: text('format', { enum: ['msi', 'nsu', 'deb', 'rpm', 'pkg'] })
       .notNull()
