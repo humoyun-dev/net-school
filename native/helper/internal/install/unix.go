@@ -419,6 +419,9 @@ func (u *Unix) installDarwin(out io.Writer) error {
 	return nil
 }
 
+// renameDir yangi papkani joyiga qo'yadigan rename; testlarda almashtirish xatosini taqlid qilish uchun almashtiriladi.
+var renameDir = os.Rename
+
 // dirSwap papkani yangisiga almashtirish qadami: eskisi `old`da saqlanadi, bajarilgan qadamlar bayroqda (qaytarish uchun).
 type dirSwap struct {
 	dir, staged, old     string
@@ -432,7 +435,7 @@ func (s *dirSwap) apply() error {
 		}
 		s.movedOld = true
 	}
-	if err := os.Rename(s.staged, s.dir); err != nil {
+	if err := renameDir(s.staged, s.dir); err != nil {
 		return fmt.Errorf("%s o'rnatilmadi: %w", s.dir, err)
 	}
 	s.movedStage = true
@@ -540,7 +543,11 @@ func (u *Unix) reportRestart(out io.Writer, err error) {
 // stageConfirmed plan[0].staged'ga yangi helper, plan[1].staged'ga yangi Companion nusxasini tayyorlaydi.
 func (u *Unix) stageConfirmed(plan []*dirSwap, companionSrc string) error {
 	helperName := layout.HelperExeName(u.OS)
+	// Mkdir umask'ga bog'liq: 077'da helper katalogi 0700 bo'lib, brauzer native host (o'quvchi sifatida) unga yetolmasdi.
 	if err := os.Mkdir(plan[0].staged, 0o755); err != nil {
+		return err
+	}
+	if err := os.Chmod(plan[0].staged, 0o755); err != nil {
 		return err
 	}
 	if err := copyBinary(u.Self, filepath.Join(plan[0].staged, helperName)); err != nil {

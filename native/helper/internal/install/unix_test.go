@@ -817,10 +817,64 @@ func TestUnixConfirmInstallRollsBackWhenTheServiceFails(t *testing.T) {
 			t.Errorf("%s: helper qaytmadi: %q", goos, b)
 		}
 		noStale(t, goos, root, p)
-		last := cmd.calls[len(cmd.calls)-1]
-		if !strings.HasPrefix(last, "systemctl restart") && !strings.HasPrefix(last, "launchctl bootstrap") {
-			t.Errorf("%s: eski xizmat qayta ishga tushmadi: %v", goos, cmd.calls)
+		// Yiqilgan chaqiruv ham yoziladi: qaytarishda kamida yana bittasi (eski xizmatni ishga tushirish) bo'lishi kerak.
+		starts := 0
+		for _, c := range cmd.calls {
+			if strings.HasPrefix(c, "systemctl restart") || strings.HasPrefix(c, "launchctl bootstrap") {
+				starts++
+			}
 		}
+		if starts != 2 {
+			t.Errorf("%s: xizmat %d marta ishga tushirildi, want 2 (yiqilgan + qaytarish): %v", goos, starts, cmd.calls)
+		}
+	}
+}
+
+func TestUnixConfirmInstallRollsBackAMidSwapFailureWithoutTouchingTheService(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		u, cmd, root := installedOld(t, goos)
+		p := u.Paths
+		before := [2]map[string]string{snapshot(t, filepath.Join(root, p.HelperDir)), snapshot(t, filepath.Join(root, p.CompanionDir))}
+		// Helper papkasi almashadi, Companion'niki yiqiladi.
+		orig := renameDir
+		defer func() { renameDir = orig }()
+		renameDir = func(from, to string) error {
+			if to == filepath.Join(root, p.CompanionDir) {
+				return errors.New("fake: rename")
+			}
+			return orig(from, to)
+		}
+		u.WaitConfirmed = func(string, io.Writer) error { t.Error("almashtirish yiqilgan, tasdiq kutilmasligi kerak"); return nil }
+		if err := u.Install(confirmSrc(t, goos), true, &bytes.Buffer{}); err == nil {
+			t.Fatalf("%s: xato qaytmadi", goos)
+		}
+		renameDir = orig
+		after := [2]map[string]string{snapshot(t, filepath.Join(root, p.HelperDir)), snapshot(t, filepath.Join(root, p.CompanionDir))}
+		if !reflect.DeepEqual(before, after) {
+			t.Errorf("%s: papkalar baytma-bayt qaytmadi:\n%v\n%v", goos, before, after)
+		}
+		noStale(t, goos, root, p)
+		if len(cmd.calls) != 0 {
+			t.Errorf("%s: xizmatga tegilmasligi kerak: %v", goos, cmd.calls)
+		}
+	}
+}
+
+func TestUnixConfirmInstallMakesNewDirsTraversableUnderUmask077(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	u, _, root := installedOld(t, "linux")
+	u.WaitConfirmed = func(string, io.Writer) error { return nil }
+	if err := u.Install(confirmSrc(t, "linux"), true, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{u.Paths.HelperDir, u.Paths.CompanionDir} {
+		if got := mode(t, filepath.Join(root, d)); got != 0o755 {
+			t.Errorf("%s: %o, want 755", d, got)
+		}
+	}
+	if got := mode(t, filepath.Join(root, u.Paths.HelperExe)); got != 0o755 {
+		t.Errorf("helper %o, want 755", got)
 	}
 }
 
