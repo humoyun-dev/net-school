@@ -102,6 +102,18 @@ Daemon `bootout` qilinadi, plist'lar, helper va Companion papkalari, shuningdek 
 
 **OS cheklovlari macOS'da yo'q.** Standart foydalanuvchi, dastur o'rnatish taqiqi va oboi qulfi (`os.*`) macOS'da `unsupported` kod `mdm_required` bilan ko'rinadi: ularni faqat MDM konfiguratsiya profili bilan bering; helper hech narsa yozmaydi va `applied` demaydi. O'quvchi `.pkg`ni o'zi o'rnata olishi va oboni o'zgartira olishi MDM'siz saqlanadi.
 
-## 7. Hozircha yo'q
+## 7. Paneldan yangilash ([ADR 0021](../adr/0021-self-update.md))
 
-Qattiq blok, helper'ni paneldan yangilash (Unix self-update yo'q: yangilash uchun yangi `.pkg`ni o'rnating), paketda MeshAgent yo'q, imzo va notarizatsiya (Developer ID Application va Installer sertifikatlari kelgach: `productsign`, ichkaridan-tashqariga imzolash), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).
+Reliz (shu Mac'da, `pkgbuild` va `codesign` bilan; reliz kaliti `~/.netschool/update-signing.key`):
+
+```bash
+node scripts/release.mjs build --os darwin --arch arm64   # yoki x64
+# → apps/companion/out/netschool-0.0.<n>-<arch>.pkg (qo'lda o'rnatish uchun)
+#   va netschool-<versiya>-darwin-<amd64|arm64>.nsu (paneldan yangilash uchun)
+```
+
+Panelda **Dasturlar** → `.nsu`ni yuklash → "Yangilash". Intel va Apple Silicon Mac'lar uchun alohida `.nsu` kerak: mos kelmaydigan Mac rollout'ga kirmaydi (`arch_mismatch`). Helper tekshiradi, yangi versiyani o'rnatadi; yangi helper 3 daqiqada hub'ga ulanmasa eskisi qaytadi. Companion yangilangach bir daqiqa ichida yopiladi va LaunchAgent uni yangi versiyada ochadi; ad-hoc imzo sabab macOS Screen Recording ruxsatini qayta so'rashi mumkin. Birinchi o'rnatish `release.mjs` paketidan bo'lishi kerak (`pack:mac` dev paketida kalit yo'q). Yangilashdan keyin `pkgutil` dastlabki versiyani ko'rsatadi.
+
+## 8. Hozircha yo'q
+
+Qattiq blok, paketda MeshAgent yo'q, imzo va notarizatsiya (Developer ID Application va Installer sertifikatlari kelgach: `productsign`, ichkaridan-tashqariga imzolash), Companion'ni helper qayta ishga tushirishi: launchd `KeepAlive` yopilgan yoki qulagan Companion'ni qaytaradi, lekin standart foydalanuvchi o'z sessiyasida `launchctl bootout gui/$UID/uz.netschool.companion` qila oladi va Companion keyingi kirishgacha qaytmaydi (helper `restarting` ko'rsatadi, hub baseline'i esa helper tomonidan baribir qo'llanadi). Bu bo'shliq runbook'da tekshiriladi (27-qator).
