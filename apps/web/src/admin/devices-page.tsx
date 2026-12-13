@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { useApi } from '../api/api-context.tsx';
 import { RequireRole } from '../auth/require-role.tsx';
 import { useMe } from '../auth/session.tsx';
+import { useRemoteViewer } from '../classroom/remote-panel.tsx';
 import { useErrorText, useT } from '../i18n/i18n.tsx';
 import { Notice, Toolbar } from '../layout/toolbar.tsx';
 import { Badge } from '../ui/badge.tsx';
@@ -40,6 +41,8 @@ function DevicesPanel() {
   const [params, setParams] = useSearchParams();
   const [room, setRoom] = useState('all');
   const [open, setOpen] = useState<Open | null>(null);
+  // Viewer paneli sahifada bitta; tugmalar faqat maktab admini uchun (it_support'da device.manage yo'q).
+  const viewer = useRemoteViewer();
   const site = sites?.find((s) => s.id === params.get('site')) ?? sites?.[0];
   const data = useLoad(site ? `devices:${site.id}` : null, async (signal) => {
     const [{ devices }, { rooms }] = await Promise.all([
@@ -109,6 +112,8 @@ function DevicesPanel() {
                 </span>
                 {manage && (
                   <>
+                    {/* TileButton'lar qorong'i sahna uchun (och matn): qatorda ham o'qilishi uchun qorong'i fon. */}
+                    <span className="rounded-md bg-stage p-0.5">{viewer.actions(d.id, null, d.hostname)}</span>
                     {d.agent === 'unbound' ? (
                       <Button
                         size="sm"
@@ -136,6 +141,7 @@ function DevicesPanel() {
         )}
       </div>
 
+      {viewer.panel}
       {open?.kind === 'move' && (
         <MoveDialog device={open.device} rooms={data.data?.rooms ?? []} onDone={data.reload} onClose={close} />
       )}
