@@ -120,7 +120,7 @@ Reliz (dasturchi mashinasida, Docker kerak; reliz kaliti `~/.netschool/update-si
 ```bash
 node scripts/release.mjs build --os linux --arch x64     # yoki arm64
 # → apps/companion/out/netschool_0.0.<n>_<arch>.deb, netschool-0.0.<n>-1.<arch>.rpm (qo'lda o'rnatish uchun)
-#   va netschool-<versiya>-linux-<amd64|arm64>.nsu (paneldan yangilash uchun)
+#   va netschool-<versiya>-linux-<x64|arm64>.nsu (paneldan yangilash uchun)
 ```
 
 Panelda **Dasturlar** → `.nsu`ni yuklash → "Yangilash" → xona/bino/kompyuterlar. Helper paketni imzo, OS, arxitektura va tartib raqami bo'yicha tekshiradi, yangi versiyani o'rnatadi va qayta ishga tushadi; yangi helper 3 daqiqada hub'ga ulanmasa eski versiya o'zi qaytadi (`rolled_back`). Dars paytida yangilanmaydi. Ishlayotgan Companion bir daqiqa ichida yangi versiyada qayta ochiladi. Paneldan yangilanishi uchun kompyuterga birinchi marta shu `release.mjs` bilan yig'ilgan paket o'rnatilgan bo'lishi kerak (`pack:linux` bilan yig'ilgan dev paketda kalit yo'q: `not_supported`). Yangilashdan keyin `dpkg -l`/`rpm -q` dastlabki versiyani ko'rsatadi; haqiqiy versiya panelda.

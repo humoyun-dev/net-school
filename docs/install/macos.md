@@ -109,7 +109,7 @@ Reliz (shu Mac'da, `pkgbuild` va `codesign` bilan; reliz kaliti `~/.netschool/up
 ```bash
 node scripts/release.mjs build --os darwin --arch arm64   # yoki x64
 # → apps/companion/out/netschool-0.0.<n>-<arch>.pkg (qo'lda o'rnatish uchun)
-#   va netschool-<versiya>-darwin-<amd64|arm64>.nsu (paneldan yangilash uchun)
+#   va netschool-<versiya>-darwin-<x64|arm64>.nsu (paneldan yangilash uchun)
 ```
 
 Panelda **Dasturlar** → `.nsu`ni yuklash → "Yangilash". Intel va Apple Silicon Mac'lar uchun alohida `.nsu` kerak: mos kelmaydigan Mac rollout'ga kirmaydi (`arch_mismatch`). Helper tekshiradi, yangi versiyani o'rnatadi; yangi helper 3 daqiqada hub'ga ulanmasa eskisi qaytadi. Companion yangilangach bir daqiqa ichida yopiladi va LaunchAgent uni yangi versiyada ochadi; ad-hoc imzo sabab macOS Screen Recording ruxsatini qayta so'rashi mumkin. Birinchi o'rnatish `release.mjs` paketidan bo'lishi kerak (`pack:mac` dev paketida kalit yo'q). Yangilashdan keyin `pkgutil` dastlabki versiyani ko'rsatadi.

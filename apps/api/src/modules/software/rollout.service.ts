@@ -151,7 +151,7 @@ export class RolloutService {
     // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
     const unable = [
       ...rows.filter((r) => !r.helperPublicKey).map((d) => ({ ...d, code: 'no_helper' })),
-      // os_mismatch/arch_mismatch oldin: Unix helper `features`i bo'sh (outdated), lekin Windows `.nsu` uchun haqiqiy sabab — OS.
+      // os_mismatch/arch_mismatch oldin tekshiriladi: helper `features`i yetishmasa ham (eski helper) foydalanuvchi haqiqiy sababni (OS/arxitektura mos emas) ko'radi.
       ...rows.flatMap((r) => {
         const code = r.helperPublicKey ? mismatch(r) : null;
         return code ? [{ ...r, code }] : [];

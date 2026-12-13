@@ -18,7 +18,7 @@
 - Windows xatti-harakati va Windows `.nsu` baytlari o'zgarmaydi (mavjud Windows testlari yashil qoladi).
 - `--confirm`siz `install` (paket `postinst`, qo'lda o'rnatish) xatti-harakati o'zgarmaydi.
 - Tasdiq kutish: 3 daqiqa (`confirmTimeout`), `update-alive` faylida yangi helper'ning tartib raqami.
-- Linux mustaqil jarayon: `systemd-run --unit netschool-update --collect --wait --quiet -p StandardOutput=file:<log> -p StandardError=file:<log> -- <dir>/netschool-helper install --companion-dir <dir> --confirm`.
+- Linux mustaqil jarayon: `systemd-run --unit netschool-update --collect --wait --quiet -p StandardOutput=append:<log> -p StandardError=append:<log> -- <dir>/netschool-helper install --companion-dir <dir> --confirm`.
 - Go testlari Linux'da ham, macOS'da ham o'tadi (`go test ./...` `native/helper`da); Windows uchun `GOOS=windows go vet ./...`.
 
 ## Review Focus

@@ -57,16 +57,20 @@ orqaga qaytarish bilan yangilansin.
   `features`da `update` `update.Own()` bo'lsa har OS'da. Umumiy kod build tag'siz faylga chiqariladi, Windows xatti-harakati
   o'zgarmaydi.
 - **Mustaqil o'rnatuvchi jarayon.** Linux: `systemd-run --unit netschool-update --collect --wait --quiet
-  -p StandardOutput=file:<update.log> -p StandardError=file:<update.log> -- <dir>/netschool-helper install
+  -p StandardOutput=append:<update.log> -p StandardError=append:<update.log> -- <dir>/netschool-helper install
   --companion-dir <dir> --confirm` (helper cgroup'idan tashqarida, `systemctl restart` uni o'ldirmaydi). macOS: oddiy
   exec, `Setsid` bilan yangi sessiya (launchd job to'xtaganda faqat job process group'ini o'ldiradi). Ikkala holda helper
-  o'rnatuvchi tugashini kutadi; xizmat qayta ishga tushganda helper o'ladi, o'rnatuvchi davom etadi.
+  o'rnatuvchi tugashini kutadi; xizmat qayta ishga tushganda helper o'ladi, o'rnatuvchi davom etadi. Linux unit'ida
+  `KillMode=mixed`: to'xtatishda SIGTERM faqat helper'ga boradi, cgroup'dagi `systemd-run --wait` mijozi helper chiqquncha
+  tirik turadi (aks holda mijoz bilan birga o'lib, `update.Apply` kutilayotgan natijani `install_failed` deb o'chirardi).
+  systemd ishlayotgan bo'lsa-yu `systemd-run` topilmasa, to'g'ridan-to'g'ri ishga tushirilmaydi: amal `install_failed`.
 - **`install --confirm` (Unix).** `HelperDir.new` va `CompanionDir.new`ga nusxa (ildizdagi helper Companion'ga
   nusxalanmaydi), Linux'da `chrome-sandbox` root egaligida `4755`; `rename` bilan almashtirish, eskilari `*.old`
   bo'lib qoladi; `update-alive` o'chiriladi; xizmat qayta ishga tushadi (Linux: unit qayta yoziladi, `daemon-reload`,
   `restart`; macOS: `bootout` + `bootstrap`); `update-alive`da shu binary'ning tartib raqami 3 daqiqada paydo bo'lishi
-  kutiladi. Muvaffaqiyatda `*.old` o'chadi. Har xatoda (nusxa, almashtirish, xizmat, tasdiq yo'q) `*.old` joyiga qaytadi
-  va eski helper xizmati qayta ishga tushadi. `--confirm`siz `install` (paket `postinst`, qo'lda o'rnatish) o'zgarmaydi.
+  kutiladi. Muvaffaqiyatda helper `*.old` o'chadi, `CompanionDir.old` qoladi (eski Companion jarayoni/Electron relauncher
+  shu papkadan ishlayotgan bo'lishi mumkin; keyingi yangilash va `uninstall` tozalaydi). Har xatoda (nusxa, almashtirish, xizmat, tasdiq yo'q) `*.old` joyiga qaytadi
+  (yangi Companion daraxti `CompanionDir.new`ga chetga olinadi, o'chirilmaydi) va eski helper xizmati qayta ishga tushadi. `--confirm`siz `install` (paket `postinst`, qo'lda o'rnatish) o'zgarmaydi.
 - **Ishlayotgan Companion.** Unix'da Companion'ni helper emas, foydalanuvchi sessiyasi (XDG autostart, LaunchAgent)
   ishga tushiradi, shuning uchun almashtirishdan keyin eski jarayon yangi fayllar bilan aralashib qoladi. Companion
   (faqat Linux/macOS) har 60 s `app.getAppPath()` papkasining inode'ini tekshiradi; boshlanishdagidan farq qilsa (papka
