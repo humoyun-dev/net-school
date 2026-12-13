@@ -271,11 +271,23 @@ func TestExtractKeepsExecBitsWithoutSetuid(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows'da Unix rejimlari yo'q")
 	}
-	root, err := extractTo(t, []zEntry{
-		{name: "bin", body: "x", mode: 0o4755},
+	entries := []zEntry{
+		{name: "bin", body: "x", mode: fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky | 0o755},
 		{name: "data", body: "x", mode: 0o644},
 		{name: "plain", body: "x", noMode: true},
-	})
+	}
+	// Arxivning o'zida maxsus bitlar bo'lishi shart, aks holda test bo'sh o'tadi.
+	raw := zipModes(t, entries)
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if f.Name == "bin" && f.Mode()&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky {
+			t.Fatalf("test arxivida maxsus bitlar yo'q: %v", f.Mode())
+		}
+	}
+	root, err := extractTo(t, entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,6 +336,9 @@ func TestExtractRefusesEscapingSymlinks(t *testing.T) {
 		}
 		if ents, _ := os.ReadDir(root); len(ents) > 1 {
 			t.Errorf("%q: dir tashqarisida narsa yaratildi", tgt)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "in", filepath.FromSlash(name))); err == nil {
+			t.Errorf("%q: havola dir ichida yaratildi", tgt)
 		}
 	}
 }

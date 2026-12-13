@@ -238,7 +238,8 @@ func writeEntry(entry *zip.File, target string, left int64) (int64, error) {
 	}
 	defer in.Close()
 	perm := fs.FileMode(0o700)
-	if entry.CreatorVersion>>8 == 3 { // Unix rejimi bor: setuid/setgid/sticky tashlanadi
+	// Faqat Unix yaratuvchisi (3) rejimi hisobga olinadi, boshqa yaratuvchilarda 0o700 qoladi.
+	if entry.CreatorVersion>>8 == 3 { // setuid/setgid/sticky tashlanadi
 		perm = 0o644
 		if entry.Mode().Perm()&0o111 != 0 {
 			perm = 0o755
