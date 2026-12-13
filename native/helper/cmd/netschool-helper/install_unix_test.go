@@ -83,11 +83,14 @@ func TestEnrollCommandsExitCodes(t *testing.T) {
 		"bad args":  helperKeyCmd(u, []string{"--token", "x"}, strings.NewReader(""), &out, &errb),
 		"bad token": helperKeyCmd(u, []string{"--token-stdin"}, strings.NewReader("a b\n"), &out, &errb),
 		"hub args":  setHubCmd(u, []string{"--origin", "https://h.uz"}, strings.NewReader(""), &out, &errb),
-		"confirm":   installCmd(u, []string{"--companion-dir", "d", "--confirm"}, &out, &errb),
 	} {
 		if c != install.ExitUsage {
 			t.Errorf("%s: exit %d, want 2", name, c)
 		}
+	}
+	// --confirm Unix'da argument xatosi emas (self-update shu bilan chaqiradi): root bo'lmasa 5.
+	if c := installCmd(nonRoot, []string{"--companion-dir", "d", "--confirm"}, &out, &errb); c != install.ExitNotAdmin {
+		t.Errorf("confirm: exit %d, want %d", c, install.ExitNotAdmin)
 	}
 	// Yaroqli argument, lekin hub xatosi: 1.
 	if code := setHubCmd(u, []string{"--origin", "http://h.uz", "--device-id", "d"}, strings.NewReader(""), &out, &errb); code != install.ExitFailed {

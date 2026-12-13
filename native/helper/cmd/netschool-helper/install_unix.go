@@ -56,14 +56,11 @@ func exitCode(err error, stderr io.Writer, prefix string) int {
 // installCmd `install --companion-dir <dir>`. Argumentlar root tekshiruvidan oldin tekshiriladi (Windows kabi).
 func installCmd(u *install.Unix, args []string, stdout, stderr io.Writer) int {
 	dir, confirm, err := parseInstallArgs(args)
-	if err != nil || confirm {
-		if err == nil {
-			err = fmt.Errorf("--confirm Unix'da yo'q")
-		}
+	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return install.ExitUsage
 	}
-	return exitCode(u.Install(dir, stdout), stderr, "install")
+	return exitCode(u.Install(dir, confirm, stdout), stderr, "install")
 }
 
 func uninstallCmd(u *install.Unix, args []string, stdout, stderr io.Writer) int {
