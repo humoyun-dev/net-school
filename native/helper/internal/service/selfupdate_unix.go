@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,17 +81,30 @@ func unixInstallerCommand(dir, logPath string, systemd bool) (name string, args 
 	}
 	args = []string{
 		"--unit", "netschool-update", "--collect", "--wait", "--quiet",
-		"-p", "StandardOutput=file:" + logPath, "-p", "StandardError=file:" + logPath, "--", exe,
+		"-p", "StandardOutput=append:" + logPath, "-p", "StandardError=append:" + logPath, "--", exe,
 	}
 	return "systemd-run", append(args, install...), false
+}
+
+// unixInstallerMode systemd'da ishlaymizmi (systemdRunning) va systemd-run bormi (haveSystemdRun) bo'yicha usul tanlaydi.
+// systemd ishlayotgan bo'lsa-yu systemd-run topilmasa xato: to'g'ridan-to'g'ri ishga tushirilgan o'rnatuvchi xizmat
+// cgroup'ida qolib, o'zining `systemctl restart`i bilan o'zini o'ldirardi (hech narsaga tegilmay `install_failed`).
+func unixInstallerMode(systemdRunning, haveSystemdRun bool) (systemd bool, err error) {
+	if systemdRunning && !haveSystemdRun {
+		return false, errors.New("systemd ishlayapti, lekin systemd-run topilmadi: yangilash boshlanmadi")
+	}
+	return systemdRunning, nil
 }
 
 // startUnixInstaller o'rnatuvchini xizmat ctx'isiz ishga tushiradi va tugashini kutadi (u xizmatni to'xtatadi; qaytsa
 // update.Apply `install_failed` deydi).
 func startUnixInstaller(dir, logPath string) error {
-	systemdRun, err := syscmd.Resolve("systemd-run")
-	_, noSystemd := os.Stat("/run/systemd/system")
-	systemd := err == nil && noSystemd == nil
+	systemdRun, runErr := syscmd.Resolve("systemd-run")
+	_, statErr := os.Stat("/run/systemd/system")
+	systemd, err := unixInstallerMode(statErr == nil, runErr == nil)
+	if err != nil {
+		return err
+	}
 	name, args, setsid := unixInstallerCommand(dir, logPath, systemd)
 	if systemd {
 		name = systemdRun // PATH'ga ishonilmaydi: tizim papkasidagi yo'l

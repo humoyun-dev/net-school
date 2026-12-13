@@ -85,10 +85,11 @@ const (
 )
 
 // SystemdUnit helper xizmati unit'i. StartLimitIntervalSec=0: 1 s kechikish bilan qayta ishga tushish systemd'ning
-// start chegarasiga (10 s'da 5) tushib to'xtab qolmasin.
+// start chegarasiga (10 s'da 5) tushib to'xtab qolmasin. KillMode=mixed: to'xtatishda SIGTERM faqat helper'ga boradi
+// (cgroup'dagi `systemd-run --wait` mijozi o'rnatuvchi tugamasdan o'lmaydi), helper chiqqach qolganlari SIGKILL oladi.
 func SystemdUnit(exe string) string {
 	return "[Unit]\nDescription=NetSchool Helper\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n\n" +
-		"[Service]\nType=simple\nUser=root\nExecStart=" + exe + " run\nRestart=always\nRestartSec=1\n\n" +
+		"[Service]\nType=simple\nUser=root\nExecStart=" + exe + " run\nRestart=always\nRestartSec=1\nKillMode=mixed\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"
 }
 
@@ -426,6 +427,9 @@ var renameDir = os.Rename
 type dirSwap struct {
 	dir, staged, old     string
 	movedOld, movedStage bool
+	// keepAside Companion uchun: eski jarayon (Linux'da Electron relauncher) `.old`dan, qaytarishdan keyin esa yangisi
+	// `.new`dan ishlayotgan bo'lishi mumkin, shuning uchun ular o'chirilmaydi; keyingi yangilash/uninstall tozalaydi.
+	keepAside bool
 }
 
 func (s *dirSwap) apply() error {
@@ -442,16 +446,22 @@ func (s *dirSwap) apply() error {
 	return nil
 }
 
-// undo apply'ning bajarilgan qadamlarini qaytaradi va `.new`ni tozalaydi.
+// undo apply'ning bajarilgan qadamlarini qaytaradi: yangi papka keepAside bo'lsa `.new`ga chetga olinadi, bo'lmasa
+// o'chiriladi; o'rnatilmay qolgan `.new` o'chiriladi.
 func (s *dirSwap) undo() error {
 	var errs []error
-	if s.movedStage {
+	switch {
+	case !s.movedStage:
+		errs = append(errs, os.RemoveAll(s.staged))
+	case s.keepAside:
+		errs = append(errs, os.Rename(s.dir, s.staged))
+	default:
 		errs = append(errs, os.RemoveAll(s.dir))
 	}
 	if s.movedOld {
 		errs = append(errs, os.Rename(s.old, s.dir))
 	}
-	return errors.Join(append(errs, os.RemoveAll(s.staged))...)
+	return errors.Join(errs...)
 }
 
 // installConfirmed o'zini yangilash o'rnatuvchisi (Windows `Install(confirm=true)` bilan bir xil shartnoma): companionSrc
@@ -465,7 +475,7 @@ func (u *Unix) installConfirmed(companionSrc string, out io.Writer) (err error) 
 			return err
 		}
 	}
-	plan := []*dirSwap{{dir: u.abs(p.HelperDir)}, {dir: u.abs(p.CompanionDir)}}
+	plan := []*dirSwap{{dir: u.abs(p.HelperDir)}, {dir: u.abs(p.CompanionDir), keepAside: true}}
 	for _, s := range plan {
 		s.staged, s.old = s.dir+".new", s.dir+".old"
 		if err := errors.Join(os.RemoveAll(s.staged), os.RemoveAll(s.old)); err != nil {
@@ -524,6 +534,9 @@ func (u *Unix) installConfirmed(companionSrc string, out io.Writer) (err error) 
 		return err
 	}
 	for _, s := range plan {
+		if s.keepAside {
+			continue
+		}
 		if rerr := os.RemoveAll(s.old); rerr != nil {
 			fmt.Fprintf(out, "ogohlantirish: %s o'chirilmadi: %v\n", s.old, rerr)
 		}
@@ -661,7 +674,7 @@ func (u *Unix) Uninstall(out io.Writer) error {
 		run := func(name string, args ...string) (string, error) { return "", u.Cmd.Run(name, args...) }
 		errs = append(errs, osrules.RemoveLinux(u.Root, run, u.have))
 	}
-	for _, d := range []string{p.HelperDir, p.CompanionDir, p.CompanionDir + ".new", p.CompanionDir + ".old", p.UpdateDir} {
+	for _, d := range []string{p.HelperDir, p.HelperDir + ".new", p.HelperDir + ".old", p.CompanionDir, p.CompanionDir + ".new", p.CompanionDir + ".old", p.UpdateDir} {
 		if d == "" {
 			continue
 		}

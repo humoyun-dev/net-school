@@ -83,7 +83,7 @@ func TestSystemdUnitHasTheSpecValues(t *testing.T) {
 	unit := SystemdUnit("/opt/netschool/helper/netschool-helper")
 	for _, want := range []string{
 		"User=root\n", "Restart=always\n", "RestartSec=1\n", "WantedBy=multi-user.target\n",
-		"ExecStart=/opt/netschool/helper/netschool-helper run\n", "StartLimitIntervalSec=0\n",
+		"ExecStart=/opt/netschool/helper/netschool-helper run\n", "StartLimitIntervalSec=0\n", "KillMode=mixed\n",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit'da %q yo'q:\n%s", want, unit)
@@ -404,10 +404,25 @@ func TestUninstallRemovesOnlyItsOwnFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// Yangilash qoldiqlari (`.new`/`.old`) ham olib tashlanadi.
+		var leftovers []string
+		for _, d := range []string{p.HelperDir, p.CompanionDir} {
+			for _, suffix := range []string{".new", ".old"} {
+				leftovers = append(leftovers, d+suffix)
+				if err := os.MkdirAll(filepath.Join(root, d+suffix), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		cmd.calls = nil
 		var out bytes.Buffer
 		if err := u.Uninstall(&out); err != nil {
 			t.Fatal(err)
+		}
+		for _, l := range leftovers {
+			if _, err := os.Lstat(filepath.Join(root, l)); err == nil {
+				t.Errorf("%s: %s qoldi", goos, l)
+			}
 		}
 		for _, s := range strangers {
 			if _, err := os.Stat(s); err != nil {
@@ -709,10 +724,14 @@ func confirmSrc(t *testing.T, goos string) string {
 	return dir
 }
 
-func noStale(t *testing.T, goos, root string, p layout.Paths) {
+// noStale `*.old`/`*.new` qoldiqlari yo'qligini tekshiradi; keep ro'yxatidagi yo'llar (Companion `.old`/`.new`) istisno.
+func noStale(t *testing.T, goos, root string, p layout.Paths, keep ...string) {
 	t.Helper()
 	for _, d := range []string{p.HelperDir, p.CompanionDir} {
 		for _, suffix := range []string{".old", ".new"} {
+			if slices.Contains(keep, d+suffix) {
+				continue
+			}
 			if _, err := os.Lstat(filepath.Join(root, d+suffix)); err == nil {
 				t.Errorf("%s: %s%s qoldi", goos, d, suffix)
 			}
@@ -720,10 +739,21 @@ func noStale(t *testing.T, goos, root string, p layout.Paths) {
 	}
 }
 
-func TestUnixConfirmInstallSwapsAndRemovesOld(t *testing.T) {
+// noStaleExceptNewCompanion qaytarishdan keyin: yangi Companion daraxti `.new`ga chetga olingan (qaytarilgan relauncher/
+// Companion jarayoni undan ishlayotgan bo'lishi mumkin), qolgan hamma qoldiq tozalangan.
+func noStaleExceptNewCompanion(t *testing.T, goos, root string, p layout.Paths) {
+	t.Helper()
+	noStale(t, goos, root, p, p.CompanionDir+".new")
+	if b, _ := os.ReadFile(filepath.Join(root, p.CompanionDir+".new", strings.TrimPrefix(p.CompanionExe, p.CompanionDir+"/"))); string(b) != "companion-new" {
+		t.Errorf("%s: yangi Companion %s.new'ga chetga olinmadi: %q", goos, p.CompanionDir, b)
+	}
+}
+
+func TestUnixConfirmInstallSwapsAndKeepsTheOldCompanion(t *testing.T) {
 	for _, goos := range []string{"linux", "darwin"} {
 		u, cmd, root := installedOld(t, goos)
 		p := u.Paths
+		oldCompanion := snapshot(t, filepath.Join(root, p.CompanionDir))
 		var waited string
 		u.WaitConfirmed = func(path string, out io.Writer) error {
 			waited = path
@@ -744,7 +774,11 @@ func TestUnixConfirmInstallSwapsAndRemovesOld(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(root, p.CompanionExe)); string(b) != "companion-new" {
 			t.Errorf("%s: Companion %q", goos, b)
 		}
-		noStale(t, goos, root, p)
+		// Eski Companion jarayoni (Linux'da Electron relauncher) shu papkadan ishlayotgan bo'lishi mumkin: `.old` qoladi.
+		noStale(t, goos, root, p, p.CompanionDir+".old")
+		if !reflect.DeepEqual(oldCompanion, snapshot(t, filepath.Join(root, p.CompanionDir+".old"))) {
+			t.Errorf("%s: Companion.old eski daraxt emas", goos)
+		}
 		want := []string{"systemctl daemon-reload", "systemctl restart netschool-helper.service"}
 		if goos == "darwin" {
 			want = []string{"launchctl bootout system/uz.netschool.helper", "launchctl bootstrap system " + filepath.Join(root, "/Library/LaunchDaemons/uz.netschool.helper.plist")}
@@ -779,7 +813,7 @@ func TestUnixConfirmInstallRollsBackWithoutConfirmation(t *testing.T) {
 		if !reflect.DeepEqual(before, after) {
 			t.Errorf("%s: eski fayllar baytma-bayt qaytmadi:\n%v\n%v", goos, before, after)
 		}
-		noStale(t, goos, root, p)
+		noStaleExceptNewCompanion(t, goos, root, p)
 		if !strings.Contains(out.String(), "ogohlantirish") {
 			t.Errorf("%s: ogohlantirish chiqmadi: %q", goos, out.String())
 		}
@@ -816,7 +850,7 @@ func TestUnixConfirmInstallRollsBackWhenTheServiceFails(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(root, p.HelperExe)); string(b) != "#!helper-binary" {
 			t.Errorf("%s: helper qaytmadi: %q", goos, b)
 		}
-		noStale(t, goos, root, p)
+		noStaleExceptNewCompanion(t, goos, root, p)
 		// Yiqilgan chaqiruv ham yoziladi: qaytarishda kamida yana bittasi (eski xizmatni ishga tushirish) bo'lishi kerak.
 		starts := 0
 		for _, c := range cmd.calls {
@@ -856,6 +890,36 @@ func TestUnixConfirmInstallRollsBackAMidSwapFailureWithoutTouchingTheService(t *
 		noStale(t, goos, root, p)
 		if len(cmd.calls) != 0 {
 			t.Errorf("%s: xizmatga tegilmasligi kerak: %v", goos, cmd.calls)
+		}
+	}
+}
+
+func TestUnixConfirmInstallClearsStaleAsideDirsOfAPreviousUpdate(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		u, _, root := installedOld(t, goos)
+		p := u.Paths
+		u.WaitConfirmed = func(string, io.Writer) error { return errors.New("hub'ga yetmadi") }
+		if err := u.Install(confirmSrc(t, goos), true, &bytes.Buffer{}); err == nil { // 1: qaytarildi, companion.new qoldi
+			t.Fatalf("%s: xato qaytmadi", goos)
+		}
+		u.WaitConfirmed = func(string, io.Writer) error { return nil }
+		if err := os.WriteFile(filepath.Join(root, p.CompanionDir+".new", "stale"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, p.CompanionDir+".old"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p.CompanionDir+".old", "stale"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := u.Install(confirmSrc(t, goos), true, &bytes.Buffer{}); err != nil { // 2: tasdiqlandi
+			t.Fatalf("%s: %v", goos, err)
+		}
+		noStale(t, goos, root, p, p.CompanionDir+".old")
+		for _, d := range []string{p.CompanionDir, p.CompanionDir + ".old"} {
+			if _, err := os.Lstat(filepath.Join(root, d, "stale")); err == nil {
+				t.Errorf("%s: %s ichida eski qoldiq qoldi", goos, d)
+			}
 		}
 	}
 }

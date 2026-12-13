@@ -31,7 +31,7 @@ func TestUnixInstallerCommandUsesATransientUnit(t *testing.T) {
 	name, args, setsid := unixInstallerCommand("/d", "/log/u.log", true)
 	want := []string{
 		"--unit", "netschool-update", "--collect", "--wait", "--quiet",
-		"-p", "StandardOutput=file:/log/u.log", "-p", "StandardError=file:/log/u.log", "--",
+		"-p", "StandardOutput=append:/log/u.log", "-p", "StandardError=append:/log/u.log", "--",
 		exe, "install", "--companion-dir", "/d", "--confirm",
 	}
 	if name != "systemd-run" || !slices.Equal(args, want) || setsid {
@@ -40,6 +40,22 @@ func TestUnixInstallerCommandUsesATransientUnit(t *testing.T) {
 	name, args, setsid = unixInstallerCommand("/d", "/log/u.log", false)
 	if name != exe || !slices.Equal(args, []string{"install", "--companion-dir", "/d", "--confirm"}) || !setsid {
 		t.Fatalf("%q %q setsid=%v", name, args, setsid)
+	}
+}
+
+func TestUnixInstallerModeNeverFallsBackToTheServiceCgroupUnderSystemd(t *testing.T) {
+	for _, c := range []struct {
+		running, haveRun, systemd, fails bool
+	}{
+		{running: true, haveRun: true, systemd: true},
+		{running: true, haveRun: false, fails: true}, // systemd bor, systemd-run yo'q: Setsid ham xizmat cgroup'ida qolardi
+		{running: false, haveRun: false},             // macOS va systemd'siz Linux: Setsid
+		{running: false, haveRun: true},
+	} {
+		systemd, err := unixInstallerMode(c.running, c.haveRun)
+		if systemd != c.systemd || (err != nil) != c.fails {
+			t.Errorf("%+v: systemd=%v err=%v", c, systemd, err)
+		}
 	}
 }
 
