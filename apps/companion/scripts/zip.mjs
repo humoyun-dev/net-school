@@ -64,7 +64,8 @@ export function writeZip(entries) {
     central.writeUInt32LE(packed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(nameBuf.length, 28);
-    if (mode !== undefined) central.writeUInt32LE(((0o100000 | mode) << 16) >>> 0, 38);
+    // Tur bitlari bor rejim (havola: 0o120777, ma'lumot = maqsad) o'zgarishsiz; yo'q bo'lsa oddiy fayl.
+    if (mode !== undefined) central.writeUInt32LE(((mode & 0o170000 ? mode : 0o100000 | mode) << 16) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
     centrals.push(central, nameBuf);
     offset += 30 + nameBuf.length + packed.length;
