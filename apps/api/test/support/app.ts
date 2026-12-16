@@ -67,6 +67,8 @@ export async function startTestApp(
     media?: { url: string; apiKey: string; apiSecret: string };
     // P2b: dars fayllari; berilmasa o'chiq.
     files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number };
+    // Ekran yozuvi segmentlari; berilmasa o'chiq.
+    recordings?: { dir: string; quotaBytes: number; retentionDays: number; maxSegmentBytes: number };
     // Gateway public origin'i (CSP frame-src); remote berilmasa ham config'ga yoziladi.
     gatewayOrigin?: string;
     // P3c: kampus hub'i (markaz manzili, CA pin, kalit fayli); berilmasa standalone.
@@ -99,6 +101,7 @@ export async function startTestApp(
       extensionIds: opts.extensionIds ?? { chrome: null, edge: null },
       software: opts.software ?? null,
       files: opts.files ?? null,
+      recordings: opts.recordings ?? null,
       media: opts.media ?? null,
       campus: opts.campus ?? null,
     },
