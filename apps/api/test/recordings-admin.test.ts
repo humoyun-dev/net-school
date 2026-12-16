@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lessonRecordingsSchema } from '@netschool/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, lessonRecordings, lessons } from '../src/db/schema.ts';
+import { auditEvents, lessonRecordings } from '../src/db/schema.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { makeDeviceKey, seedDevice } from './support/device.ts';
 import { startLesson } from './support/lesson.ts';
@@ -127,5 +127,13 @@ describe('admin reads recordings', () => {
     expect((await app.request('GET', `/api/v1/recordings/not-a-uuid/content`, { cookie: admin })).status).toBe(403);
     expect((await audits()).length).toBe(0);
   });
+
+  test('a ready row without its file is a clean 404 and writes no succeeded audit row', async () => {
+    const id = await seg(1);
+    rmSync(join(dir, id));
+    const res = await app.request('GET', `/api/v1/recordings/${id}/content`, { cookie: admin });
+    expect(res.status).toBe(404);
+    expect(JSON.stringify(res.json)).not.toContain(dir);
+    expect(await audits()).toHaveLength(0);
+  });
 });
-void lessons;

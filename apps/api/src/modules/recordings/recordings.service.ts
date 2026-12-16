@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
@@ -192,6 +192,11 @@ export class RecordingsService {
     if (!found) return this.access.deny(ctx, 'recording.view', on);
     const { rec } = found;
     await this.access.require(ctx, 'recording.view', { organizationId: rec.organizationId, siteId: rec.siteId }, on);
+    // Audit faqat haqiqiy oqim berilsa yoziladi; fayl yo'q bo'lsa yo'l oshkor qilinmaydi.
+    const path = join(this.#store().dir, rec.id);
+    await stat(path).catch(() => {
+      throw new ApiError('not_found');
+    });
     await this.audit.write(
       this.db,
       {
@@ -209,7 +214,7 @@ export class RecordingsService {
     return {
       name: `${found.hostname ?? rec.deviceId}-${found.title ?? rec.lessonId}-${rec.seq}.webm`,
       size: rec.size,
-      stream: createReadStream(join(this.#store().dir, rec.id)),
+      stream: createReadStream(path),
     };
   }
 
