@@ -156,19 +156,26 @@ function Player(props: { playlist: Playlist; onEnded: () => void }) {
   const { playlist } = props;
   const segment = playlist.segments[playlist.index];
   const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const segmentId = segment?.id;
   useEffect(() => {
     if (!segmentId) return;
     const abort = new AbortController();
     let url: string | null = null;
     setSrc(null);
+    setFailed(false);
     fetch(`/api/v1/recordings/${segmentId}/content`, { credentials: 'same-origin', signal: abort.signal })
       .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
       .then((blob) => {
+        // Tozalashdan keyin kelgan blob uchun URL yaratilmasin (revoke qilinmay qolardi).
+        if (abort.signal.aborted) return;
         url = URL.createObjectURL(blob);
         setSrc(url);
       })
-      .catch(() => {});
+      .catch(() => {
+        // Segment almashganda/yopilganda abort normal holat; xato ko'rsatilmaydi.
+        if (!abort.signal.aborted) setFailed(true);
+      });
     return () => {
       abort.abort();
       if (url) URL.revokeObjectURL(url);
@@ -179,6 +186,18 @@ function Player(props: { playlist: Playlist; onEnded: () => void }) {
       <span className="text-[12px] text-muted-foreground">
         {t('recordings.playing')}: {playlist.label} ({playlist.index + 1}/{playlist.segments.length})
       </span>
+      {failed && (
+        <div className="flex items-center gap-2">
+          <Notice tone="error" className="p-0 text-left">
+            {t('recordings.playError')}
+          </Notice>
+          {playlist.index + 1 < playlist.segments.length && (
+            <Button size="sm" onClick={props.onEnded}>
+              {t('recordings.next')}
+            </Button>
+          )}
+        </div>
+      )}
       {src && (
         // biome-ignore lint/a11y/useMediaCaption: ekran yozuvida ovoz/matn yo'q.
         <video

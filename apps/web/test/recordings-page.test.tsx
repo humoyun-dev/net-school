@@ -40,6 +40,8 @@ const fake: Fake = {
 };
 
 const fetchMock = vi.fn(async () => new Response(new Blob(['x'])));
+// jsdom'da bu metodlar yo'q; testdan keyin asl holatiga qaytariladi.
+const realUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   URL.createObjectURL = vi.fn(() => 'blob:seg');
@@ -47,8 +49,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  URL.createObjectURL = realUrl.create;
+  URL.revokeObjectURL = realUrl.revoke;
   vi.unstubAllGlobals();
-  fetchMock.mockClear();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async () => new Response(new Blob(['x'])));
 });
 
 describe('recordings page', () => {
@@ -62,6 +67,23 @@ describe('recordings page', () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(`/api/v1/recordings/${id(101)}/content`, expect.anything()),
     );
+  });
+
+  test('advances to the next segment on ended and shows an error when a fetch fails', async () => {
+    renderPage(<RecordingsPage />, siteAdmin, fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ijro etish' }));
+    expect(await screen.findByText(/\(1\/3\)/)).toBeTruthy();
+    const video = await waitFor(() => {
+      const v = document.querySelector('video');
+      if (!v) throw new Error('no video yet');
+      return v;
+    });
+    fetchMock.mockResolvedValueOnce(new Response('no', { status: 403 }));
+    fireEvent.ended(video);
+    expect(await screen.findByText(/\(2\/3\)/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/v1/recordings/${id(102)}/content`, expect.anything());
+    expect(await screen.findByText("Bo'lakni yuklab bo'lmadi")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keyingisi' })).toBeTruthy();
   });
 
   test('it_support is denied', async () => {
