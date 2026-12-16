@@ -141,14 +141,16 @@ describe('device uploads recording segments', () => {
     expect(existsSync(join(dir, json.id))).toBe(false);
   });
 
-  test('an upload that would exceed the quota is rejected and writes no file', async () => {
-    await seedRow('00000000-0000-4000-8000-000000000001', 1, 10_000, now);
+  test('an upload over the quota evicts the oldest ready segment and stores the new one', async () => {
+    const oldId = '00000000-0000-4000-8000-000000000001';
+    await seedRow(oldId, 1, 10_000, now - 3_600_000);
     const body = randomBytes(3000); // 10_000 + 3000 > 12_000
     const { json } = await declare(body, { seq: 2 });
-    expect(await put(json.id, body)).toBe(409);
-    expect(existsSync(join(dir, json.id))).toBe(false);
-    const [row] = await app.db.db.select().from(lessonRecordings).where(eq(lessonRecordings.id, json.id));
-    expect(row?.status).toBe('pending');
+    expect(await put(json.id, body)).toBe(204);
+    expect(existsSync(join(dir, oldId))).toBe(false);
+    expect(existsSync(join(dir, json.id))).toBe(true);
+    const rows = await app.db.db.select().from(lessonRecordings);
+    expect(rows.map((r) => [r.id, r.status])).toEqual([[json.id, 'ready']]);
   });
 
   test('a row purged mid-upload is a retriable 503, not a silent 204', async () => {

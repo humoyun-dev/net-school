@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import type { DeclareRecordingRequest, LessonRecordings } from '@netschool/contracts';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -92,14 +92,6 @@ export class RecordingsService {
     if (row.status === 'ready') return;
     // Uzunlik oldindan aniq bo'lishi shart (chunked rad etiladi).
     if (length !== row.size) throw new ApiError('validation_failed', 'Size does not match the declaration');
-    // Disk yuklashda ham cheklanadi (purge'ni kutmasdan): purge kabi hub bo'yicha jami `ready` hajmi.
-    const [used] = await this.db
-      .select({ bytes: sql<string | null>`sum(${lessonRecordings.size})` })
-      .from(lessonRecordings)
-      .where(eq(lessonRecordings.status, 'ready'));
-    if (Number(used?.bytes ?? 0) + row.size > quotaBytes) {
-      throw new ApiError('conflict', 'Recording storage quota exceeded', 'quota_exceeded');
-    }
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `.upload-${randomUUID()}`);
     try {
@@ -107,6 +99,10 @@ export class RecordingsService {
       if (got.tooLarge || got.size !== row.size || got.sha256 !== row.sha256) {
         throw new ApiError('validation_failed', 'Content does not match the declaration');
       }
+      // Disk yozish paytida cheklanadi: sig'im bo'lmasa eng eski `ready` yozuvlar o'chadi, yangisi (joriy dars) saqlanadi.
+      // shortcut: parallel qabul qilishda kvotadan yo'ldagi bo'laklar qadar oshishi mumkin (purge kabi); bitta bo'lak
+      // kvotadan katta bo'lsa (amalda maxSegmentBytes buni to'sadi) qolgan hammasi o'chib, u qabul qilinadi.
+      await this.#evictOldest(Math.max(0, quotaBytes - row.size));
       // rename oxirgi: u xato bersa status ham qaytadi (qator `ready`, fayl yo'q bo'lib qolmaydi).
       await this.db.transaction(async (tx) => {
         const [done] = await tx
@@ -252,6 +248,16 @@ export class RecordingsService {
         ),
       )
       .returning({ id: lessonRecordings.id });
+    const over = await this.#evictOldest(quotaBytes);
+    const removed = [...expired.map((r) => r.id), ...over];
+    // Bitta fayl xatosi qolganlarini yetim qoldirmasin.
+    for (const id of expired.map((r) => r.id)) await rm(join(dir, id), { force: true }).catch(() => undefined);
+    return removed.length;
+  }
+
+  // `ready` jami hajm `limit`dan oshmaguncha eng eski (createdAt, id) yozuvlarni qator va fayl bilan o'chiradi.
+  async #evictOldest(limit: number): Promise<string[]> {
+    const { dir } = this.#store();
     const ready = await this.db
       .select({ id: lessonRecordings.id, size: lessonRecordings.size })
       .from(lessonRecordings)
@@ -260,15 +266,13 @@ export class RecordingsService {
     let total = ready.reduce((sum, r) => sum + r.size, 0);
     const over: string[] = [];
     for (const r of ready) {
-      if (total <= quotaBytes) break;
+      if (total <= limit) break;
       over.push(r.id);
       total -= r.size;
     }
     for (const id of over) await this.db.delete(lessonRecordings).where(eq(lessonRecordings.id, id));
-    const removed = [...expired.map((r) => r.id), ...over];
-    // Bitta fayl xatosi qolganlarini yetim qoldirmasin.
-    for (const id of removed) await rm(join(dir, id), { force: true }).catch(() => undefined);
-    return removed.length;
+    for (const id of over) await rm(join(dir, id), { force: true }).catch(() => undefined);
+    return over;
   }
 
   #store() {
