@@ -1,4 +1,7 @@
 import { createPrivateKey } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makeCert } from '@netschool/test-support';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ThumbnailWatch } from '../../api/src/modules/thumbnails/thumbnail-watch.ts';
@@ -16,6 +19,7 @@ import { HubClient } from '../src/core/hub-client.ts';
 import { type DeviceIdentity, generateDeviceKey, RequestSigner } from '../src/core/identity.ts';
 import { OverlayController } from '../src/core/overlay.ts';
 import { hubPolicyDeps, PolicySync } from '../src/core/policy-sync.ts';
+import type { ScreenRecorder } from '../src/core/recording.ts';
 import type { ThumbnailUploader } from '../src/core/thumbnails.ts';
 
 // Har test to'liq hub (ilova, DB, TLS) ishga tushiradi: to'liq suite yukida 5 s yetmaydi.
@@ -55,8 +59,11 @@ interface World {
   close(): Promise<void>;
 }
 
-async function world(): Promise<World> {
-  const app = await startTestApp();
+async function world(opts: { recordings?: boolean } = {}): Promise<World> {
+  const recDir = opts.recordings ? mkdtempSync(join(tmpdir(), 'ns-agent-rec-')) : null;
+  const app = await startTestApp(
+    recDir ? { recordings: { dir: recDir, maxSegmentBytes: 5000, quotaBytes: 12_000, retentionDays: 7 } } : {},
+  );
   const { orgId, siteId } = await seedOrg(app.db.db);
   await seedUser(app.db.db, orgId, 'admin1', [{ role: 'school_admin', siteId }]);
   const admin = await loginAs(app, 'admin1');
@@ -75,6 +82,7 @@ async function world(): Promise<World> {
     close: async () => {
       for (const r of running.splice(0)) await r.stop();
       await closeHub();
+      if (recDir) rmSync(recDir, { recursive: true, force: true });
     },
   };
 }
@@ -117,6 +125,7 @@ function makeAgent(
     sources?: ClockSources;
     facts?: () => Promise<PlatformFacts>;
     thumbnails?: ThumbnailUploader | null;
+    recording?: ScreenRecorder | null;
     policy?: (hub: HubClient, cache: StateCache) => PolicySync;
   } = {},
 ): Run {
@@ -141,6 +150,7 @@ function makeAgent(
       overlay,
       commands,
       thumbnails: over.thumbnails ?? null,
+      recording: over.recording ?? null,
       facts: over.facts ?? (async () => WINDOWS),
       onStatus: (s) => statuses.push(s),
       ...(over.policy ? { policy: over.policy(hub, cache) } : {}),
@@ -378,6 +388,33 @@ describe('companion agent', () => {
       expect(end.status).toBe(200);
       await eventually(() => run.last().thumbnails === 'off' && run.last().lessonId === null);
       expect(uploader.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('the recording directive starts the recorder with the lesson and stops it when the lesson ends', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity, lessonId } = await lessonWithDevice(w);
+      let state = 'on';
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => state };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { recording: recorder as unknown as ScreenRecorder });
+      await run.agent.start();
+      await eventually(() => recorder.start.mock.calls.length > 0);
+      expect(recorder.start).toHaveBeenCalledWith({ segmentSeconds: 60, fps: 2, maxWidth: 1280, bitrateKbps: 250 });
+      await eventually(() => run.last().recording === 'on');
+      state = 'buffering';
+      await eventually(() => run.last().recording === 'buffering');
+
+      const end = await w.app.request('POST', `/api/v1/lessons/${lessonId}/end`, {
+        cookie: w.admin,
+        headers: { 'idempotency-key': `end-${lessonId}` },
+      });
+      expect(end.status).toBe(200);
+      state = 'off';
+      await eventually(() => run.last().recording === 'off' && run.last().lessonId === null);
+      expect(recorder.stop).toHaveBeenCalled();
     } finally {
       await w.close();
     }

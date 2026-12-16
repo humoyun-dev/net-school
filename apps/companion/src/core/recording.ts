@@ -1,0 +1,151 @@
+// Ekran yozuvi yadrosi (platformadan mustaqil): sink bo'laklarni beradi, uploader hub'ga yuklaydi.
+// Haqiqiy ekran olish (Electron) va HTTP yuklash src/main'da shu portlarni amalga oshiradi.
+export interface RecordingSegment {
+  seq: number;
+  startedAt: number;
+  durationMs: number;
+  bytes: Buffer;
+}
+
+export interface RecordingOptions {
+  segmentSeconds: number;
+  fps: number;
+  maxWidth: number;
+  bitrateKbps: number;
+}
+
+// Bitta start()..stop() davomida har `segmentSeconds`da bitta bo'lak; seq 0 dan, 1 qadam bilan o'sadi.
+// start() rad etsa — shu qurilma ekranni yoza olmaydi (state 'unsupported').
+export interface RecordingSink {
+  start(opts: RecordingOptions): Promise<void>;
+  // Bir marta ulanadi (ScreenRecorder konstruktorida); sink har start()da shu callback'ni chaqiraveradi.
+  onSegment(cb: (seg: RecordingSegment) => void): void;
+  stop(): Promise<void>;
+}
+
+// Hub ack'ida resolve bo'ladi; xatoda tashlaydi (ScreenRecorder qayta urinadi).
+export interface RecordingUploader {
+  upload(seg: RecordingSegment): Promise<void>;
+}
+
+export type RecordingState = 'off' | 'on' | 'uploading' | 'buffering' | 'unsupported';
+
+export class ScreenRecorder {
+  readonly #sink: RecordingSink;
+  readonly #uploader: RecordingUploader;
+  readonly #maxBufferBytes: number;
+  readonly #backoffMin: number;
+  readonly #backoffMax: number;
+  #running = false;
+  #unsupported = false;
+  // stop()/start() har yangi sessiyada oshadi: eski sessiyaning kechikkan natijalari e'tiborsiz qoladi.
+  #gen = 0;
+  #queue: RecordingSegment[] = [];
+  #bytes = 0;
+  #inFlight = false;
+  #backoff: number;
+  #retryTimer: NodeJS.Timeout | null = null;
+
+  constructor(deps: {
+    sink: RecordingSink;
+    uploader: RecordingUploader;
+    maxBufferBytes: number;
+    backoffMinMs?: number;
+    backoffMaxMs?: number;
+  }) {
+    this.#sink = deps.sink;
+    this.#uploader = deps.uploader;
+    this.#maxBufferBytes = deps.maxBufferBytes;
+    this.#backoffMin = deps.backoffMinMs ?? 1_000;
+    this.#backoffMax = deps.backoffMaxMs ?? 30_000;
+    this.#backoff = this.#backoffMin;
+    this.#sink.onSegment((seg) => this.#enqueue(seg));
+  }
+
+  state(): RecordingState {
+    if (this.#unsupported) return 'unsupported';
+    if (!this.#running) return 'off';
+    if (this.#inFlight) return 'uploading';
+    return this.#queue.length > 0 ? 'buffering' : 'on';
+  }
+
+  // Har heartbeat'da chaqirilishi mumkin: ishlab turgan (yoki 'unsupported') yozuvda hech narsa qilmaydi.
+  // shortcut: yo'riqnoma o'zgarsa qayta ishga tushirilmaydi, keyingi darsda (stop) yangilanadi.
+  async start(directive: RecordingOptions): Promise<void> {
+    if (this.#running || this.#unsupported) return;
+    this.#running = true;
+    const gen = ++this.#gen;
+    try {
+      await this.#sink.start({
+        segmentSeconds: directive.segmentSeconds,
+        fps: directive.fps,
+        maxWidth: directive.maxWidth,
+        bitrateKbps: directive.bitrateKbps,
+      });
+    } catch {
+      if (gen !== this.#gen) return; // kutish paytida stop() bo'lgan
+      this.#running = false;
+      this.#unsupported = true;
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.#unsupported = false;
+    if (!this.#running) return;
+    this.#running = false;
+    this.#gen++;
+    if (this.#retryTimer) clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    this.#queue = [];
+    this.#bytes = 0;
+    this.#backoff = this.#backoffMin;
+    await this.#sink.stop().catch(() => undefined);
+  }
+
+  #enqueue(seg: RecordingSegment): void {
+    if (!this.#running) return;
+    // Xotira cheklanadi: uzoq uzilishda eng eski bo'laklar tashlanadi (yangisi har doim saqlanadi).
+    while (this.#queue.length > 0 && this.#bytes + seg.bytes.length > this.#maxBufferBytes) {
+      const old = this.#queue.shift();
+      if (old) this.#bytes -= old.bytes.length;
+    }
+    this.#queue.push(seg);
+    this.#bytes += seg.bytes.length;
+    void this.#pump();
+  }
+
+  // Bir vaqtda bitta yuklash, seq tartibida (navbat sink tartibida to'ladi).
+  async #pump(): Promise<void> {
+    if (this.#inFlight || this.#retryTimer || !this.#running) return;
+    const seg = this.#queue[0];
+    if (!seg) return;
+    const gen = this.#gen;
+    this.#inFlight = true;
+    let ok = false;
+    try {
+      await this.#uploader.upload(seg);
+      ok = true;
+    } catch {
+      // qayta uriniladi
+    }
+    this.#inFlight = false;
+    if (gen !== this.#gen) return;
+    // Yuklash paytida bufer to'lib seg tashlangan bo'lishi mumkin: faqat hali navbatda bo'lsa o'chiramiz.
+    if (ok) {
+      this.#backoff = this.#backoffMin;
+      const i = this.#queue.indexOf(seg);
+      if (i >= 0) {
+        this.#queue.splice(i, 1);
+        this.#bytes -= seg.bytes.length;
+      }
+      void this.#pump();
+      return;
+    }
+    const delay = this.#backoff;
+    this.#backoff = Math.min(this.#backoff * 2, this.#backoffMax);
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = null;
+      void this.#pump();
+    }, delay);
+  }
+}

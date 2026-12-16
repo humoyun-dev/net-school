@@ -162,6 +162,7 @@ async function main(): Promise<void> {
       overlay,
       commands,
       thumbnails,
+      recording: null, // Task 6: haqiqiy sink/uploader ulanadi
       policy,
       facts: async () => ({
         ...(await platformFacts(hardLockFacts)),

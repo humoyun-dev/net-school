@@ -76,6 +76,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('classroom load (synthetic)', ()
           overlay,
           commands: new CommandProcessor({ hub, cache, overlay, ui: { showMessage: () => {} } }),
           thumbnails: new ThumbnailUploader({ hub, signer, source: { capture: async () => frame() } }),
+          recording: null,
           facts: async () => ({ platform: 'win32', arch: 'x64', sessionType: null, screenAccess: 'granted' }),
           onStatus: () => {},
         });
