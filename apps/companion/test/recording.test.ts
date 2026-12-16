@@ -167,4 +167,56 @@ describe('screen recorder (fake sink and uploader)', () => {
     await f.recorder.stop(); // directive null
     expect(f.recorder.state()).toBe('off');
   });
+
+  test('a new session uploads its segment even if the previous session upload was still in flight', async () => {
+    vi.useFakeTimers();
+    const f = fakes();
+    await f.recorder.start(DIRECTIVE);
+    let release: () => void = () => {};
+    f.up.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    f.emit(seg(0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0]);
+    await f.recorder.stop();
+    await f.recorder.start(DIRECTIVE); // yangi dars
+    f.emit(seg(0)); // yangi sessiya: seq yana 0 dan
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0]); // eski yuklash band: yangisi kutadi
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0, 0]);
+    expect(f.recorder.state()).toBe('on');
+  });
+
+  test('stop() while sink.start() is pending leaves the sink stopped and the state off', async () => {
+    let resolveStart: () => void = () => {};
+    const f = fakes({
+      sinkStart: () =>
+        new Promise<void>((r) => {
+          resolveStart = r;
+        }),
+    });
+    const starting = f.recorder.start(DIRECTIVE);
+    await f.recorder.stop();
+    expect(f.sink.stops).toBe(1);
+    resolveStart();
+    await starting;
+    expect(f.sink.stops).toBe(2); // kech ishga tushgan sink qayta to'xtatildi
+    expect(f.recorder.state()).toBe('off');
+    f.emit(seg(0));
+    expect(f.up.attempts).toEqual([]);
+  });
+
+  test('a failed sink.start() stops the half-started sink', async () => {
+    const f = fakes({
+      sinkStart: async () => {
+        throw new Error('no permission');
+      },
+    });
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.state()).toBe('unsupported');
+    expect(f.sink.stops).toBe(1);
+  });
 });

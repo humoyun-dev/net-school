@@ -173,6 +173,8 @@ export class CompanionAgent {
           help: hb.lesson?.helpRequest ?? null,
         };
         this.#syncThumbnails();
+        // Yuqoridagi kutishlar paytida agent to'xtatilgan bo'lishi mumkin: to'xtatilgan agent yozuvni boshlamasin.
+        if (!this.#running) return;
         const recorder = this.#deps.recording;
         if (recorder) {
           // start() kutilmaydi: ekranni ochish sekin bo'lsa heartbeat sikli to'xtamasin (xatoni o'zi 'unsupported'ga aylantiradi).

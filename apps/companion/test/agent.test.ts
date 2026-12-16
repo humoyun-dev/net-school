@@ -126,6 +126,7 @@ function makeAgent(
     facts?: () => Promise<PlatformFacts>;
     thumbnails?: ThumbnailUploader | null;
     recording?: ScreenRecorder | null;
+    show?: { onHeartbeat(showId: string | null): Promise<void> };
     policy?: (hub: HubClient, cache: StateCache) => PolicySync;
   } = {},
 ): Run {
@@ -151,6 +152,7 @@ function makeAgent(
       commands,
       thumbnails: over.thumbnails ?? null,
       recording: over.recording ?? null,
+      ...(over.show ? { show: over.show } : {}),
       facts: over.facts ?? (async () => WINDOWS),
       onStatus: (s) => statuses.push(s),
       ...(over.policy ? { policy: over.policy(hub, cache) } : {}),
@@ -415,6 +417,31 @@ describe('companion agent', () => {
       state = 'off';
       await eventually(() => run.last().recording === 'off' && run.last().lessonId === null);
       expect(recorder.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('an in-flight heartbeat does not start the recorder after the agent was stopped', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity } = await lessonWithDevice(w);
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => 'on' };
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const onHeartbeat = vi.fn(() => gate);
+      const run = makeAgent(w.app.origin, w.app.ca, identity, {
+        recording: recorder as unknown as ScreenRecorder,
+        show: { onHeartbeat },
+      });
+      await run.agent.start();
+      await eventually(() => onHeartbeat.mock.calls.length > 0);
+      const stopping = run.agent.stop(); // heartbeat hali show'da kutmoqda
+      release();
+      await stopping;
+      expect(recorder.start).not.toHaveBeenCalled();
     } finally {
       await w.close();
     }

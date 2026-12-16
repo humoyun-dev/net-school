@@ -86,7 +86,13 @@ export class ScreenRecorder {
       if (gen !== this.#gen) return; // kutish paytida stop() bo'lgan
       this.#running = false;
       this.#unsupported = true;
+      // Yarim ochilgan sink oqib qolmasin.
+      await this.#sink.stop().catch(() => undefined);
+      return;
     }
+    // start() kutilayotganda stop() kelgan: sink ishga tushib bo'ldi, lekin yozuv endi kerak emas (maxfiylik).
+    // Yangi sessiya allaqachon boshlangan bo'lsa unga tegmaymiz (sink chaqiruvlarini ketma-ketlashtirish — sink'ning vazifasi).
+    if (gen !== this.#gen && !this.#running) await this.#sink.stop().catch(() => undefined);
   }
 
   async stop(): Promise<void> {
@@ -129,7 +135,11 @@ export class ScreenRecorder {
       // qayta uriniladi
     }
     this.#inFlight = false;
-    if (gen !== this.#gen) return;
+    if (gen !== this.#gen) {
+      // Eski sessiyaning kechikkan natijasi: yangi sessiya faqat band bayroqni bo'shatishni kutgan edi.
+      if (this.#running) void this.#pump();
+      return;
+    }
     // Yuklash paytida bufer to'lib seg tashlangan bo'lishi mumkin: faqat hali navbatda bo'lsa o'chiramiz.
     if (ok) {
       this.#backoff = this.#backoffMin;
