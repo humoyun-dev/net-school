@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lessonRecordingsSchema } from '@netschool/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, lessonRecordings } from '../src/db/schema.ts';
+import { API_CONFIG, type ApiConfig } from '../src/config/config.ts';
+import { auditEvents, lessonRecordings, lessons } from '../src/db/schema.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { makeDeviceKey, seedDevice } from './support/device.ts';
 import { startLesson } from './support/lesson.ts';
@@ -87,6 +88,47 @@ describe('admin reads recordings', () => {
     expect(l?.devices).toHaveLength(1);
     expect(l?.devices[0]).toMatchObject({ deviceId: pcId, hostname: 'pc-01' });
     expect(l?.devices[0]?.segments.map((s) => s.seq)).toEqual([1, 3]);
+  });
+
+  test('a recording disabled after upload (no RECORDINGS_DIR) is no longer listed', async () => {
+    await seg(1);
+    const config = app.get<ApiConfig>(API_CONFIG);
+    const saved = config.recordings;
+    (config as { recordings: ApiConfig['recordings'] }).recordings = null;
+    try {
+      const res = await list(admin);
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual([]);
+    } finally {
+      (config as { recordings: ApiConfig['recordings'] }).recordings = saved;
+    }
+  });
+
+  test('every lesson within the retention window is listed, not just the 20 newest', async () => {
+    const [base] = await app.db.db.select().from(lessons);
+    if (!base) throw new Error('no lesson');
+    const ended = (startedAt: number) => ({
+      ...base,
+      id: crypto.randomUUID(),
+      status: 'ended',
+      startedAt: new Date(startedAt),
+      endedAt: new Date(startedAt + 60_000),
+      endReason: 'teacher',
+    });
+    // 25 yangi dars (yozuvsiz) + 5 kun oldingi (saqlash 7 kun ichida) + 8 kun oldingi (muddatdan tashqari).
+    for (let i = 0; i < 25; i++) await app.db.db.insert(lessons).values(ended(now - 60_000 * (i + 1)));
+    const within = ended(now - 5 * 86_400_000);
+    const expired = ended(now - 8 * 86_400_000);
+    await app.db.db.insert(lessons).values([within, expired]);
+    await seg(1, { lessonId: within.id });
+    await seg(2, { lessonId: expired.id, createdAt: new Date(now) });
+    const res = await list(admin);
+    expect(
+      lessonRecordingsSchema
+        .array()
+        .parse(res.json)
+        .map((l) => l.lessonId),
+    ).toEqual([within.id]);
   });
 
   test('teacher and it_support are denied', async () => {

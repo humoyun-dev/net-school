@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import type { DeclareRecordingRequest, LessonRecordings } from '@netschool/contracts';
-import { and, asc, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -23,7 +23,9 @@ const PENDING_TTL_MS = 60 * 60_000;
 
 // Ekran yozuvi segmentlari. Media baytlari faqat diskda; DB'da metadata. Audit yozilmaydi (yuklash — heartbeat
 // darajasidagi shovqin); faqat admin ko'rishi auditga tushadi (metadata, baytsiz).
-const RECENT_LESSONS = 20;
+// Saqlash muddati ichidagi darslar ko'rsatiladi; bu — xonaga bitta so'rovda qaytadigan darslarning yuqori chegarasi.
+const MAX_LESSONS = 200;
+
 @Injectable()
 export class RecordingsService {
   constructor(
@@ -79,7 +81,7 @@ export class RecordingsService {
   }
 
   async receive(device: AuthenticatedDevice, id: string, length: number, body: Readable): Promise<void> {
-    const { dir } = this.#store();
+    const { dir, quotaBytes } = this.#store();
     const [row] = isUuid(id)
       ? await this.db
           .select()
@@ -90,6 +92,14 @@ export class RecordingsService {
     if (row.status === 'ready') return;
     // Uzunlik oldindan aniq bo'lishi shart (chunked rad etiladi).
     if (length !== row.size) throw new ApiError('validation_failed', 'Size does not match the declaration');
+    // Disk yuklashda ham cheklanadi (purge'ni kutmasdan): purge kabi hub bo'yicha jami `ready` hajmi.
+    const [used] = await this.db
+      .select({ bytes: sql<string | null>`sum(${lessonRecordings.size})` })
+      .from(lessonRecordings)
+      .where(eq(lessonRecordings.status, 'ready'));
+    if (Number(used?.bytes ?? 0) + row.size > quotaBytes) {
+      throw new ApiError('conflict', 'Recording storage quota exceeded', 'quota_exceeded');
+    }
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `.upload-${randomUUID()}`);
     try {
@@ -104,7 +114,9 @@ export class RecordingsService {
           .set({ status: 'ready' })
           .where(and(eq(lessonRecordings.id, row.id), eq(lessonRecordings.status, 'pending')))
           .returning({ id: lessonRecordings.id });
-        if (done) await rename(temp, join(dir, row.id));
+        // Qator purge tomonidan o'chirilgan: 204 qaytarsak mijoz segmentni tashlab yuboradi; qayta e'lon + yuklash kerak.
+        if (!done) throw new ApiError('upstream_unavailable', 'Recording declaration expired, retry');
+        await rename(temp, join(dir, row.id));
       });
     } finally {
       await rm(temp, { force: true });
@@ -123,12 +135,21 @@ export class RecordingsService {
       : [];
     if (!room) return this.access.deny(ctx, 'recording.view', on);
     await this.access.require(ctx, 'recording.view', { organizationId: actor.organizationId, siteId: room.siteId }, on);
+    // Yozuv o'chirilgan (RECORDINGS_DIR yo'q): eski qatorlar ko'rsatilmaydi (standart — o'chiq).
+    if (!this.config.recordings) return [];
+    const since = new Date(this.now() - this.config.recordings.retentionDays * 86_400_000);
     const recent = await this.db
       .select()
       .from(lessons)
-      .where(and(eq(lessons.roomId, roomId), eq(lessons.organizationId, actor.organizationId)))
+      .where(
+        and(
+          eq(lessons.roomId, roomId),
+          eq(lessons.organizationId, actor.organizationId),
+          gte(lessons.startedAt, since),
+        ),
+      )
       .orderBy(desc(lessons.startedAt))
-      .limit(RECENT_LESSONS);
+      .limit(MAX_LESSONS);
     if (recent.length === 0) return [];
     const rows = await this.db
       .select({ rec: lessonRecordings, hostname: devices.hostname })

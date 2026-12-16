@@ -12,11 +12,13 @@ export const recordingDirectiveSchema = z.object({
 export type RecordingDirective = z.infer<typeof recordingDirectiveSchema>;
 
 // Qurilma segmentni e'lon qiladi (seq bo'yicha idempotent); baytlar keyin yuklanadi.
+// Chegara — Postgres `integer` (int32): noto'g'ri qiymat 500 emas, aniq 400 bo'lsin.
+const INT32_MAX = 2_147_483_647;
 export const declareRecordingRequestSchema = z.strictObject({
-  seq: z.int().nonnegative(),
+  seq: z.int().nonnegative().max(INT32_MAX),
   startedAt: timestamp,
-  durationMs: z.int().positive(),
-  size: z.int().positive(),
+  durationMs: z.int().positive().max(INT32_MAX),
+  size: z.int().positive().max(INT32_MAX),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export type DeclareRecordingRequest = z.infer<typeof declareRecordingRequestSchema>;

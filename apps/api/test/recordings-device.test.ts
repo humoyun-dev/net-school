@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, lessonRecordings } from '../src/db/schema.ts';
 import { RecordingsService } from '../src/modules/recordings/recordings.service.ts';
@@ -136,6 +138,33 @@ describe('device uploads recording segments', () => {
     const body = randomBytes(100);
     const { json } = await declare(body);
     expect(await put(json.id, randomBytes(100))).toBe(400);
+    expect(existsSync(join(dir, json.id))).toBe(false);
+  });
+
+  test('an upload that would exceed the quota is rejected and writes no file', async () => {
+    await seedRow('00000000-0000-4000-8000-000000000001', 1, 10_000, now);
+    const body = randomBytes(3000); // 10_000 + 3000 > 12_000
+    const { json } = await declare(body, { seq: 2 });
+    expect(await put(json.id, body)).toBe(409);
+    expect(existsSync(join(dir, json.id))).toBe(false);
+    const [row] = await app.db.db.select().from(lessonRecordings).where(eq(lessonRecordings.id, json.id));
+    expect(row?.status).toBe('pending');
+  });
+
+  test('a row purged mid-upload is a retriable 503, not a silent 204', async () => {
+    const body = randomBytes(100);
+    const { json } = await declare(body);
+    const svc = app.get<RecordingsService>(RecordingsService);
+    // purge qatorni yuklash paytida o'chiradi: oqim ochilganda qator yo'qoladi.
+    const stream = Readable.from(
+      (async function* () {
+        await app.db.db.delete(lessonRecordings).where(eq(lessonRecordings.id, json.id));
+        yield body;
+      })(),
+    );
+    await expect(svc.receive({ id: pc.id } as never, json.id, body.length, stream)).rejects.toMatchObject({
+      code: 'upstream_unavailable',
+    });
     expect(existsSync(join(dir, json.id))).toBe(false);
   });
 

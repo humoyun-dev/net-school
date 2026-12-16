@@ -1,3 +1,5 @@
+import { HubError } from './hub-client.ts';
+
 // Ekran yozuvi yadrosi (platformadan mustaqil): sink bo'laklarni beradi, uploader hub'ga yuklaydi.
 // Haqiqiy ekran olish (Electron) va HTTP yuklash src/main'da shu portlarni amalga oshiradi.
 export interface RecordingSegment {
@@ -26,9 +28,16 @@ export interface RecordingSink {
   stop(): Promise<void>;
 }
 
-// Hub ack'ida resolve bo'ladi; xatoda tashlaydi (ScreenRecorder qayta urinadi).
+// Hub ack'ida resolve bo'ladi; xatoda tashlaydi. `permanent: true` (hub 4xx) — bo'lak hech qachon qabul qilinmaydi:
+// ScreenRecorder uni tashlab keyingisiga o'tadi. Boshqa xato (5xx, tarmoq, timeout) — vaqtinchalik, qayta uriniladi.
 export interface RecordingUploader {
   upload(seg: RecordingSegment): Promise<void>;
+}
+
+// Hub HTTP 4xx (408/429 dan tashqari) — qayta urinish foyda bermaydi.
+export function isPermanentUploadError(e: unknown): boolean {
+  if (!(e instanceof HubError) || e.kind !== 'http' || e.status === null) return false;
+  return e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
 }
 
 export type RecordingState = 'off' | 'on' | 'uploading' | 'buffering' | 'unsupported';
@@ -146,11 +155,13 @@ export class ScreenRecorder {
     const gen = this.#gen;
     this.#inFlight = true;
     let ok = false;
+    let permanent = false;
     try {
       await this.#uploader.upload(seg);
       ok = true;
-    } catch {
-      // qayta uriniladi
+    } catch (e) {
+      // Doimiy rad etilgan bo'lak abadiy qayta urinilib qurilmani to'sib qo'ymasin: tashlanadi (admin pleyeri bo'shliqni ko'rsatadi).
+      permanent = isPermanentUploadError(e);
     }
     this.#inFlight = false;
     if (gen !== this.#gen) {
@@ -159,7 +170,7 @@ export class ScreenRecorder {
       return;
     }
     // Yuklash paytida bufer to'lib seg tashlangan bo'lishi mumkin: faqat hali navbatda bo'lsa o'chiramiz.
-    if (ok) {
+    if (ok || permanent) {
       this.#backoff = this.#backoffMin;
       const i = this.#queue.indexOf(seg);
       if (i >= 0) {

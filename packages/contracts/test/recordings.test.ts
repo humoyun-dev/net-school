@@ -37,4 +37,14 @@ describe('recording contracts', () => {
     expect(declareRecordingRequestSchema.safeParse({ ...declare, sha256: 'a'.repeat(63) }).success).toBe(false);
     expect(declareRecordingRequestSchema.safeParse({ ...declare, extra: 1 }).success).toBe(false);
   });
+
+  test('declare: int32 chegarasidan oshgan qiymat rad etiladi', () => {
+    const max = 2_147_483_647;
+    expect(declareRecordingRequestSchema.safeParse({ ...declare, seq: max, durationMs: max, size: max }).success).toBe(
+      true,
+    );
+    for (const key of ['seq', 'durationMs', 'size'] as const) {
+      expect(declareRecordingRequestSchema.safeParse({ ...declare, [key]: max + 1 }).success).toBe(false);
+    }
+  });
 });

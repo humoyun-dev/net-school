@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { HubError } from '../src/core/hub-client.ts';
 import {
   type RecordingSegment,
   type RecordingSink,
@@ -36,12 +37,13 @@ function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> 
     done: [] as number[],
     attempts: [] as number[],
     fail: false,
+    failWith: null as Error | null,
     // Qo'lda hal qilinadigan yuklash: test aniq paytda ack/xato beradi.
     gate: null as null | Promise<void>,
     upload: async (s: RecordingSegment) => {
       up.attempts.push(s.seq);
       if (up.gate) await up.gate;
-      if (up.fail) throw new Error('network');
+      if (up.fail) throw up.failWith ?? new Error('network');
       up.done.push(s.seq);
     },
   } satisfies RecordingUploader & Record<string, unknown>;
@@ -100,6 +102,36 @@ describe('screen recorder (fake sink and uploader)', () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(f.up.done).toEqual([0, 1]); // tartib saqlangan, yo'qolgan yo'q
     expect(f.recorder.state()).toBe('on');
+  });
+
+  test('a permanently rejected segment (hub 4xx) is dropped and the queue advances', async () => {
+    vi.useFakeTimers();
+    const f = fakes();
+    await f.recorder.start(DIRECTIVE);
+    f.up.fail = true;
+    f.up.failWith = new HubError('http', 'hub answered 400', 400, 'validation_failed');
+    f.emit(seg(0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0]);
+    f.up.fail = false; // keyingi bo'lak qabul qilinadi
+    f.emit(seg(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0, 1]); // 0 qayta urinilmadi
+    expect(f.up.done).toEqual([1]);
+    expect(f.recorder.state()).toBe('on');
+  });
+
+  test('a transient hub error (5xx) is still retried', async () => {
+    vi.useFakeTimers();
+    const f = fakes();
+    await f.recorder.start(DIRECTIVE);
+    f.up.fail = true;
+    f.up.failWith = new HubError('http', 'hub answered 503', 503);
+    f.emit(seg(0));
+    await vi.advanceTimersByTimeAsync(0);
+    f.up.fail = false;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.up.done).toEqual([0]);
   });
 
   test('drops the oldest buffered segment when the buffer cap is exceeded', async () => {

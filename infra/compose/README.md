@@ -76,7 +76,7 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 
 `recordings` volume'i (`RECORDINGS_DIR`) dars paytida o'quvchi kompyuterlari yuboradigan ekran yozuvi segmentlarini (~60 s WebM, faqat video: ovoz va kamera yo'q) saqlaydi. Maktab admini ularni panelning **Yozuvlar** sahifasida ko'radi (`recording.view`, har ko'rish auditlanadi). Kompyuterda hech narsa sozlanmaydi: hub yoqsa, Companion avtomatik yozadi ([Windows](../../docs/install/windows.md)).
 
-- **Standart holat:** `compose.yaml`da `RECORDINGS_DIR` o'rnatilgan, ya'ni yozuv yoqiq. Yozuv kerak bo'lmasa shu qatorni olib tashlang: direktiva, endpoint va panel sahifasi ishlamaydi.
+- **Standart holat:** `compose.yaml`da `RECORDINGS_DIR` o'rnatilgan, ya'ni yozuv yoqiq. Yozuv kerak bo'lmasa shu qatorni olib tashlang: direktiva, endpoint va panel sahifasi ishlamaydi. Yozuv o'chirilgach katalog noma'lum bo'lgani uchun saqlash muddati va kvota ishlamaydi: eski fayllarni `recordings` volume'idan qo'lda o'chiring.
 - **Standart qiymatlar** (o'zgartirish uchun `api` `environment`ga qo'shing): `RECORDINGS_RETENTION_DAYS` — 14 kun, `RECORDINGS_QUOTA_BYTES` — 1 TiB (hub bo'yicha jami), `RECORDINGS_MAX_SEGMENT_BYTES` — 32 MiB. Muddati o'tgan va kvotadan oshgan eng eski segmentlarni maintenance worker o'chiradi.
 - **Alohida disk.** `recordings` volume'ini alohida diskka yoki NAS'ga ulang, aks holda yozuv ma'lumotlar bazasi diskini to'ldirib qo'yishi mumkin. Diskda OS shifrlashini (BitLocker/LUKS) yoqing.
 - **Zaxira.** Yozuvlar faqat shu volume zaxiralansagina zaxiraga kiradi; zaxira kerak bo'lmasa, uni zaxiradan chiqarib qo'yish ham mumkin (retention baribir 14 kun).
