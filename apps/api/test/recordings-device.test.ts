@@ -149,10 +149,11 @@ describe('device uploads recording segments', () => {
   });
 
   test('uploads write no audit entry', async () => {
+    const before = (await app.db.db.select().from(auditEvents)).length;
     const body = randomBytes(100);
     const { json } = await declare(body);
     await put(json.id, body);
-    expect((await app.db.db.select().from(auditEvents)).filter((e) => e.action.includes('recording'))).toEqual([]);
+    expect(await app.db.db.select().from(auditEvents)).toHaveLength(before);
   });
 });
 

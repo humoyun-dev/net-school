@@ -90,12 +90,15 @@ export class RecordingsService {
       if (got.tooLarge || got.size !== row.size || got.sha256 !== row.sha256) {
         throw new ApiError('validation_failed', 'Content does not match the declaration');
       }
-      const [done] = await this.db
-        .update(lessonRecordings)
-        .set({ status: 'ready' })
-        .where(and(eq(lessonRecordings.id, row.id), eq(lessonRecordings.status, 'pending')))
-        .returning({ id: lessonRecordings.id });
-      if (done) await rename(temp, join(dir, row.id));
+      // rename oxirgi: u xato bersa status ham qaytadi (qator `ready`, fayl yo'q bo'lib qolmaydi).
+      await this.db.transaction(async (tx) => {
+        const [done] = await tx
+          .update(lessonRecordings)
+          .set({ status: 'ready' })
+          .where(and(eq(lessonRecordings.id, row.id), eq(lessonRecordings.status, 'pending')))
+          .returning({ id: lessonRecordings.id });
+        if (done) await rename(temp, join(dir, row.id));
+      });
     } finally {
       await rm(temp, { force: true });
     }
@@ -128,7 +131,8 @@ export class RecordingsService {
     }
     for (const id of over) await this.db.delete(lessonRecordings).where(eq(lessonRecordings.id, id));
     const removed = [...expired.map((r) => r.id), ...over];
-    for (const id of removed) await rm(join(dir, id), { force: true });
+    // Bitta fayl xatosi qolganlarini yetim qoldirmasin.
+    for (const id of removed) await rm(join(dir, id), { force: true }).catch(() => undefined);
     return removed.length;
   }
 
