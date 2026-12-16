@@ -1,0 +1,47 @@
+import { z } from 'zod';
+
+const timestamp = z.iso.datetime({ offset: true });
+
+// Ekran yozuvi yo'riqnomasi: heartbeat orqali serverdan keladi; null — yozilmaydi.
+export const recordingDirectiveSchema = z.object({
+  segmentSeconds: z.int().positive(),
+  fps: z.int().min(1).max(10),
+  maxWidth: z.int().min(320).max(1920),
+  bitrateKbps: z.int().min(50).max(4000),
+});
+export type RecordingDirective = z.infer<typeof recordingDirectiveSchema>;
+
+// Qurilma segmentni e'lon qiladi (seq bo'yicha idempotent); baytlar keyin yuklanadi.
+export const declareRecordingRequestSchema = z.strictObject({
+  seq: z.int().nonnegative(),
+  startedAt: timestamp,
+  durationMs: z.int().positive(),
+  size: z.int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type DeclareRecordingRequest = z.infer<typeof declareRecordingRequestSchema>;
+
+// Admin ko'rinishi: dars -> qurilma -> segmentlar.
+export const recordingSegmentSchema = z.object({
+  id: z.uuid(),
+  seq: z.int().nonnegative(),
+  startedAt: timestamp,
+  durationMs: z.int().positive(),
+  size: z.int().positive(),
+});
+export type RecordingSegment = z.infer<typeof recordingSegmentSchema>;
+
+export const lessonRecordingsSchema = z.object({
+  lessonId: z.uuid(),
+  title: z.string().nullable(),
+  startedAt: timestamp,
+  endedAt: timestamp.nullable(),
+  devices: z.array(
+    z.object({
+      deviceId: z.uuid(),
+      hostname: z.string().nullable(),
+      segments: z.array(recordingSegmentSchema),
+    }),
+  ),
+});
+export type LessonRecordings = z.infer<typeof lessonRecordingsSchema>;

@@ -121,6 +121,8 @@ export class PresenceService {
               leaseSeconds: joined.leaseSeconds,
             },
             thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH },
+            // Ekran yozuvi API'ga keyingi vazifada ulanadi.
+            recording: null,
             helpRequest: await this.help.openOfDevice(this.db, joined.lessonId, device.id),
             show: joined.show,
           }
