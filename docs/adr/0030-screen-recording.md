@@ -1,0 +1,40 @@
+# ADR 0030: dars ekran yozuvi (monitoring)
+
+Sana: 2026-12-17 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Kontekst: spec §13 (screen recording), P2i · Dizayn: [screen-recording-design](../superpowers/specs/2026-12-17-screen-recording-design.md)
+
+## Qaror
+
+- **Standart o'chiq.** `RECORDINGS_DIR` o'rnatilmasa direktiva, endpoint'lar va panel sahifasi ma'lumoti yo'q. Compose'da `RECORDINGS_DIR` o'rnatilgan (qatorni olib tashlash o'chiradi).
+- Hub yoqilgan bo'lsa, dars paytida har o'quvchi kompyuteridagi Companion ekranini ~60 s li WebM segmentlarga yozadi: VP8, 2 fps, eni 1280 px, ~250 kbps, **faqat video: ovoz ham, kamera ham yo'q**.
+- Segment hub'ga yuboriladi: avval e'lon (declare), keyin imzolangan PUT; (dars, kompyuter, `seq`) bo'yicha idempotent.
+- Hub segmentni `RECORDINGS_DIR` ostida fayl sifatida saqlaydi, metadata DB'da (`lesson_recordings`).
+- Maktab admini segmentlarni panelning yangi **Yozuvlar** sahifasida (`/admin/recordings`) ko'radi. Sahifa faqat adminlar uchun yangi `recording.view` amali bilan himoyalangan; har yuklab olish auditlanadi (`recording.view`, faqat metadata).
+- Retention (`RECORDINGS_RETENTION_DAYS`, 14 kun) va kvota (`RECORDINGS_QUOTA_BYTES`, 1 TiB; segment chegarasi `RECORDINGS_MAX_SEGMENT_BYTES`, 32 MiB) maintenance worker'da qo'llanadi.
+- Kompyuter tomoni faqat Windows.
+
+## Yondashuvlar
+
+1. **Jonli thumbnail oqimini saqlash** — rad etildi: sifat past (kichik kadrlar, tarmoq uzilishida teshiklar), mavjud thumbnail yo'li "kadr hech qayerga yozilmaydi" qoidasiga qurilgan.
+2. **LiveKit Egress** — rad etildi: P2a media serveri ixtiyoriy va standart o'chiq, har kompyuter hub'ga doimiy media oqimi yuborishi kerak bo'lardi (UDP/TURN sinalmagan), egress uchun alohida og'ir komponent.
+3. **Kompyuter o'zi yozadi va yuklaydi (tanlandi)** — qo'shimcha komponent yo'q, hub faqat fayl qabul qiladi, tarmoq uzilsa segmentlar kompyuterda to'planadi, mavjud imzolangan hub so'rovlari va Companion yo'lidan foydalaniladi.
+4. **MeshCentral sessiya yozuvi** — rad etildi: adapter qatlami MeshCentral ichki saqlashini o'qimaydi/yozmaydi, yozuv MeshCentral'ning o'z formatida va saqlashida bo'lardi, dars/kompyuter bilan bog'lash va retention nazorati yo'q.
+
+## Media qoidasi
+
+Baytlar faqat diskka yoziladi; DB, outbox va auditga **hech qachon** tushmaydi. DB'da faqat metadata (dars, kompyuter, `seq`, hajm, holat). Audit faqat admin ko'rganda yoziladi (`recording.view`, metadata). Bu "kadrlar DB, outbox va auditga yozilmaydi" qattiq qoidasini saqlaydi: fayl diskda, boshqa hech qayerda emas.
+
+## "Ko'rinadigan belgi" chetlashuvi
+
+Arxitektura spesifikatsiyasi avval yozuv uchun "ko'rinadigan holat" talab qilgan edi. **Egasi qaror qildi: o'quvchi ekranida hech qanday belgi bo'lmaydi.** Monitoring vakolatli, chunki kompyuterlar maktab/universitet mulki. Asos — bir martalik yozma foydalanish qoidasi yoki kirish xabari (o'quvchi va o'qituvchi qabul qiladi), har sessiyada ekrandagi indikator emas. Spesifikatsiyadagi gap shunga moslab yangilandi. Bu ADR 0020 dagi "Ekraningiz sinfga ko'rsatilmoqda" yozuvidan farqli qaror: u yerda ekran sinfga ochiladi, bu yerda faqat admin ko'radi. Yozuvni yoqishdan oldin yozma qoida e'lon qilinishi **tashkilot javobgarligi**; hub buni tekshirmaydi.
+
+## Cheklovlar / Qoldiq risklar
+
+- Kompyuterdagi bufer RAM'da, 64 MiB bilan cheklangan (250 kbps'da ~30 daqiqa) — uzoq (>~30 daqiqa) tarmoq uzilishida eng eski segmentlar tashlanadi. Dizaynda "~2 soat" deyilgan edi; diskka asoslangan 2 soatlik bufer kelajakdagi yaxshilanish.
+- Dars tugaganda oxirgi to'liq bo'lmagan segment (~60 s gacha) yuborilmaydi (ataylab tashlanadi).
+- Ekranni olish dars o'rtasida o'lsa (ekran qulfi, secure desktop, ekran o'lchami o'zgarishi, monitor uyqusi), yozuv to'xtaydi va holat `unsupported` bo'ladi; dars ichida avtomatik qayta boshlash yo'q.
+- `seq` — epoch-soniya (int32): 2038 gacha yaroqli.
+- Olish yashirin Electron oynasida ishlaydi; **haqiqiy Windows kompyuterida sinalmagan**: yashirin oynada MediaRecorder'ning sekinlashtirilishi, uchdan-uchga yuklash, haqiqiy track-end, HiDPI/ko'p monitor, ishga tushishda temp tozalash.
+- Kvota organizatsiyalar bo'yicha emas, global; ko'chirish faqat `ready` qatorlarni hisoblaydi (yuklanayotganlar oshishi ≤ `maxSegmentBytes` × kompyuterlar); ko'chirish faol darsning eng eski segmentini kesib tashlashi mumkin.
+- WebM segmentlarida davomiylik/cue yo'q (har biri alohida qidirilmaydi); admin pleyeri ularni ketma-ket ulaydi.
+- Shifrlash va alohida disk — deployment vazifasi ([compose README](../../infra/compose/README.md#dars-ekran-yozuvi-monitoring)); yozuv zaxiraga faqat shu volume zaxiralansa kiradi.
+- Yangilash tartibi: avval hub, keyin kompyuterlar. Eski Companion yozmaydi.
