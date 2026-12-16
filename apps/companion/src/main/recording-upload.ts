@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { declareRecordingResponseSchema } from '@netschool/contracts';
 import type { HubClient } from '../core/hub-client.ts';
@@ -10,18 +9,23 @@ import type { RecordingSegment, RecordingUploader } from '../core/recording.ts';
 // takroriy PUT'ini e'tiborsiz qoldiradi, shuning uchun yo'qolgan javobdan keyingi qayta urinish xavfsiz.
 export class HubRecordingUploader implements RecordingUploader {
   readonly #hub: Pick<HubClient, 'json' | 'upload'>;
+  readonly #dir: string;
 
-  constructor(deps: { hub: Pick<HubClient, 'json' | 'upload'> }) {
+  // `dir` — ilovaning o'z katalogi (ekran kadrlari tizim temp'iga tarqalmasin); ishga tushganda tozalanishi main'ning ishi.
+  constructor(deps: { hub: Pick<HubClient, 'json' | 'upload'>; dir: string }) {
     this.#hub = deps.hub;
+    this.#dir = deps.dir;
   }
 
   async upload(seg: RecordingSegment): Promise<void> {
+    const started = new Date(seg.startedAt);
+    if (Number.isNaN(started.getTime())) throw new Error('invalid recording startedAt');
     const { id } = await this.#hub.json(
       'POST',
       '/api/v1/device/recordings',
       {
         seq: seg.seq,
-        startedAt: new Date(seg.startedAt).toISOString(),
+        startedAt: started.toISOString(),
         durationMs: seg.durationMs,
         size: seg.bytes.length,
         sha256: createHash('sha256').update(seg.bytes).digest('hex'),
@@ -29,7 +33,8 @@ export class HubRecordingUploader implements RecordingUploader {
       declareRecordingResponseSchema,
     );
     // HubClient.upload fayldan oqim qiladi; baytlar faqat shu qisqa muddatli faylda (0600) turadi.
-    const temp = join(tmpdir(), `netschool-rec-${randomUUID()}.webm`);
+    await mkdir(this.#dir, { recursive: true });
+    const temp = join(this.#dir, `netschool-rec-${randomUUID()}.webm`);
     try {
       await writeFile(temp, seg.bytes, { mode: 0o600 });
       await this.#hub.upload(`/api/v1/device/recordings/${id}/content`, temp, seg.bytes.length);

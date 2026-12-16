@@ -14,6 +14,7 @@ function seg(seq: number, size = 10): RecordingSegment {
 
 function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> } = {}) {
   let emit: (s: RecordingSegment) => void = () => {};
+  let fail: () => void = () => {};
   const sink = {
     started: [] as unknown[],
     stops: 0,
@@ -23,6 +24,9 @@ function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> 
     },
     onSegment: (cb: (s: RecordingSegment) => void) => {
       emit = cb;
+    },
+    onFailed: (cb: () => void) => {
+      fail = cb;
     },
     stop: async () => {
       sink.stops++;
@@ -48,7 +52,7 @@ function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> 
     backoffMinMs: 100,
     backoffMaxMs: 400,
   });
-  return { sink, up, recorder, emit: (s: RecordingSegment) => emit(s) };
+  return { sink, up, recorder, emit: (s: RecordingSegment) => emit(s), fail: () => fail() };
 }
 
 describe('screen recorder (fake sink and uploader)', () => {
@@ -218,5 +222,21 @@ describe('screen recorder (fake sink and uploader)', () => {
     await f.recorder.start(DIRECTIVE);
     expect(f.recorder.state()).toBe('unsupported');
     expect(f.sink.stops).toBe(1);
+  });
+
+  test('capture dying after a successful start leaves the state unsupported and stops uploads', async () => {
+    const f = fakes();
+    await f.recorder.start(DIRECTIVE);
+    f.emit(seg(0));
+    await Promise.resolve();
+    expect(f.recorder.state()).not.toBe('off');
+    f.fail();
+    await Promise.resolve();
+    expect(f.recorder.state()).toBe('unsupported');
+    expect(f.sink.stops).toBe(1);
+    f.emit(seg(1));
+    expect(f.up.attempts).toEqual([0]);
+    await f.recorder.stop(); // dars tugadi: yangi sessiya mumkin
+    expect(f.recorder.state()).toBe('off');
   });
 });

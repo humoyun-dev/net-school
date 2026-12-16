@@ -14,12 +14,15 @@ export interface RecordingOptions {
   bitrateKbps: number;
 }
 
-// Bitta start()..stop() davomida har `segmentSeconds`da bitta bo'lak; seq 0 dan, 1 qadam bilan o'sadi.
+// Bitta start()..stop() davomida har `segmentSeconds`da bitta bo'lak. seq qat'iy o'sadi va qayta ishga tushirishdan
+// omon qoladi (hub'da (dars, qurilma, seq) noyob): amalda bo'lak boshlangan vaqtning epoch soniyalari.
 // start() rad etsa — shu qurilma ekranni yoza olmaydi (state 'unsupported').
 export interface RecordingSink {
   start(opts: RecordingOptions): Promise<void>;
   // Bir marta ulanadi (ScreenRecorder konstruktorida); sink har start()da shu callback'ni chaqiraveradi.
   onSegment(cb: (seg: RecordingSegment) => void): void;
+  // Bir marta ulanadi: start() muvaffaqiyatli bo'lgach ekran olish uzilsa (oqim tugadi, oyna ishdan chiqdi) chaqiriladi.
+  onFailed(cb: () => void): void;
   stop(): Promise<void>;
 }
 
@@ -60,6 +63,7 @@ export class ScreenRecorder {
     this.#backoffMax = deps.backoffMaxMs ?? 30_000;
     this.#backoff = this.#backoffMin;
     this.#sink.onSegment((seg) => this.#enqueue(seg));
+    this.#sink.onFailed(() => void this.#failed());
   }
 
   state(): RecordingState {
@@ -99,6 +103,20 @@ export class ScreenRecorder {
     this.#unsupported = false;
     if (!this.#running) return;
     this.#running = false;
+    this.#gen++;
+    if (this.#retryTimer) clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    this.#queue = [];
+    this.#bytes = 0;
+    this.#backoff = this.#backoffMin;
+    await this.#sink.stop().catch(() => undefined);
+  }
+
+  // Ekran olish yozuv paytida uzildi: yolg'on «yozilmoqda» demaymiz — holat 'unsupported' (keyingi dars/stop() gacha).
+  async #failed(): Promise<void> {
+    if (!this.#running) return;
+    this.#running = false;
+    this.#unsupported = true;
     this.#gen++;
     if (this.#retryTimer) clearTimeout(this.#retryTimer);
     this.#retryTimer = null;

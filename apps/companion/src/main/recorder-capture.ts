@@ -6,15 +6,20 @@ import { hardenContents, windowPreferences } from './security.ts';
 
 const START_TIMEOUT_MS = 15_000;
 const CANCELLED = 'recording cancelled';
+// Hub'ning maxSegmentBytes chegarasi (32 MiB): kattaroq bo'lak hech qachon qabul qilinmaydi va qayta urinishni to'sib qo'yardi.
+const MAX_SEGMENT_BYTES = 32 * 1024 * 1024;
 
 // Ekran yozuvi: yashirin sandbox oyna (MediaRecorder DOM API, shuning uchun renderer'da) ekranni oladi va tayyor
-// WebM bo'laklarini IPC orqali beradi; seq'ni shu yerda (main) 0 dan sanaymiz. start()/stop() ketma-ket bajariladi.
+// WebM bo'laklarini IPC orqali beradi. seq = bo'lak boshlangan vaqtning epoch soniyalari: qayta ishga tushirishdan keyin
+// ham hub'dagi (dars, qurilma, seq) bilan to'qnashmaydi, tartibi saqlanadi, qayta yuborish bir xil seq (idempotent).
+// shortcut: int32 chegarasi (2038-yil), hub ustuni kengaytirilganda olib tashlanadi. start()/stop() ketma-ket bajariladi.
 export class ElectronRecorderSink implements RecordingSink {
   readonly #preload: string;
   readonly #page: string;
   #cb: ((seg: RecordingSegment) => void) | null = null;
+  #onFailed: (() => void) | null = null;
   #win: BrowserWindow | null = null;
-  #seq = 0;
+  #lastSeq = -1;
   // stop() har chaqirilganda oshadi: undan oldin navbatga qo'yilgan start() hech narsa ochmaydi.
   #gen = 0;
   #tail: Promise<unknown> = Promise.resolve();
@@ -25,14 +30,15 @@ export class ElectronRecorderSink implements RecordingSink {
     this.#preload = opts.preload;
     this.#page = join(opts.rendererDir, 'recorder.html');
     // Faqat shu sink'ning oynasidan kelgan xabarlar qabul qilinadi.
-    const mine = (e: Electron.IpcMainEvent) => this.#win !== null && e.sender === this.#win.webContents;
+    const mine = (e: Electron.IpcMainEvent) =>
+      this.#win !== null && !this.#win.isDestroyed() && e.sender === this.#win.webContents;
     ipcMain.on('recorder:started', (e) => {
       if (mine(e)) this.#settle?.ok();
     });
     ipcMain.on('recorder:failed', (e) => {
       if (!mine(e)) return;
       if (this.#settle) this.#settle.fail(new Error('screen capture failed'));
-      else this.#destroy(); // yozish paytida oqim uzildi
+      else this.#died(this.#win); // yozish paytida oqim uzildi
     });
     ipcMain.on('recorder:segment', (e, seg: unknown) => {
       if (mine(e)) this.#segment(seg);
@@ -41,6 +47,10 @@ export class ElectronRecorderSink implements RecordingSink {
 
   onSegment(cb: (seg: RecordingSegment) => void): void {
     this.#cb = cb;
+  }
+
+  onFailed(cb: () => void): void {
+    this.#onFailed = cb;
   }
 
   start(opts: RecordingOptions): Promise<void> {
@@ -98,14 +108,18 @@ export class ElectronRecorderSink implements RecordingSink {
     hardenContents(win.webContents);
     win.setMenu(null);
     this.#win = win;
-    this.#seq = 0;
+    this.#lastSeq = -1;
+    win.on('closed', () => this.#died(win));
 
     const timer: { id?: NodeJS.Timeout } = {};
     const started = new Promise<void>((ok, fail) => {
       this.#settle = { ok, fail };
       timer.id = setTimeout(() => fail(new Error('screen capture timed out')), START_TIMEOUT_MS);
     });
-    win.webContents.once('render-process-gone', () => this.#settle?.fail(new Error('recorder window gone')));
+    win.webContents.on('render-process-gone', () => {
+      if (this.#settle) this.#settle.fail(new Error('recorder window gone'));
+      else this.#died(win);
+    });
     win.webContents.once('did-finish-load', () => {
       if (!win.isDestroyed()) win.webContents.send('recorder:start', start);
     });
@@ -127,17 +141,47 @@ export class ElectronRecorderSink implements RecordingSink {
     if (win && !win.isDestroyed()) win.destroy();
   }
 
+  // Oyna yozish paytida o'ldi (oqim tugadi, renderer qulab tushdi, oyna yopildi): ScreenRecorder'ga xabar beramiz.
+  // Bizning o'z #destroy()imiz #win'ni oldin null qiladi, shuning uchun u bu yerga kelmaydi.
+  #died(win: BrowserWindow | null): void {
+    if (!win || this.#win !== win) return;
+    this.#destroy();
+    this.#onFailed?.();
+  }
+
+  // Rad etishda faqat sabab yoziladi (ekran baytlari hech qachon logga tushmaydi).
   #segment(raw: unknown): void {
+    const reject = (why: string): void => {
+      console.error(`recorder: segment rejected (${why})`);
+    };
     const seg = raw as { startedAt?: unknown; durationMs?: unknown; bytes?: unknown } | null;
-    if (!seg || !(seg.bytes instanceof Uint8Array) || seg.bytes.byteLength === 0) return;
+    // Renderer ArrayBuffer yuboradi; Uint8Array/Buffer ham qabul qilinadi.
+    const bytes =
+      seg?.bytes instanceof ArrayBuffer
+        ? Buffer.from(new Uint8Array(seg.bytes))
+        : seg?.bytes instanceof Uint8Array
+          ? Buffer.from(seg.bytes)
+          : null;
+    if (!seg || !bytes || bytes.length === 0) {
+      reject('no bytes');
+      return;
+    }
+    if (bytes.length > MAX_SEGMENT_BYTES) {
+      reject('too large');
+      return;
+    }
     const { startedAt, durationMs } = seg;
-    if (typeof startedAt !== 'number' || typeof durationMs !== 'number' || !Number.isFinite(startedAt)) return;
-    if (!Number.isInteger(durationMs) || durationMs < 1) return;
-    this.#cb?.({
-      seq: this.#seq++,
-      startedAt,
-      durationMs,
-      bytes: Buffer.from(seg.bytes.buffer, seg.bytes.byteOffset, seg.bytes.byteLength),
-    });
+    if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || startedAt <= 0) {
+      reject('startedAt');
+      return;
+    }
+    if (typeof durationMs !== 'number' || !Number.isInteger(durationMs) || durationMs < 1) {
+      reject('durationMs');
+      return;
+    }
+    // Bir soniyada ikkita bo'lak chiqsa ham seq qat'iy o'sadi.
+    const seq = Math.max(Math.floor(startedAt / 1000), this.#lastSeq + 1);
+    this.#lastSeq = seq;
+    this.#cb?.({ seq, startedAt, durationMs, bytes });
   }
 }

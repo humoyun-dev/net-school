@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { type AgentStatus, CompanionAgent } from '../core/agent.ts';
@@ -160,6 +161,10 @@ async function main(): Promise<void> {
     });
     // Ekran yozuvi faqat o'rnatilgan Windows ilovasida (dev/boshqa OS'da heartbeat yo'riqnomasi e'tiborsiz).
     // 64 MiB ≈ 250 kbps'da ~30 daqiqa; uzoq uzilishda eng eski bo'laklar tashlanadi (v1 ongli chegarasi).
+    const recordingDir = join(app.getPath('userData'), 'recordings-tmp');
+    // Oldingi ishga tushishdan qolgan yarim yuklangan bo'laklar (ekran kadrlari) o'chiriladi.
+    if (app.isPackaged && process.platform === 'win32')
+      await rm(recordingDir, { recursive: true, force: true }).catch(() => undefined);
     const recording =
       app.isPackaged && process.platform === 'win32'
         ? new ScreenRecorder({
@@ -167,7 +172,7 @@ async function main(): Promise<void> {
               preload: join(here, 'recorder-preload.cjs'),
               rendererDir: windows.rendererDir,
             }),
-            uploader: new HubRecordingUploader({ hub }),
+            uploader: new HubRecordingUploader({ hub, dir: recordingDir }),
             maxBufferBytes: 64 * 1024 * 1024,
           })
         : null;
