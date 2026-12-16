@@ -1,30 +1,37 @@
 import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
-import type { DeclareRecordingRequest } from '@netschool/contracts';
-import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
+import type { DeclareRecordingRequest, LessonRecordings } from '@netschool/contracts';
+import { and, asc, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import { receiveFile } from '../../common/receive-file.ts';
+import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { lessonDevices, lessonRecordings, lessons } from '../../db/schema.ts';
+import { devices, lessonDevices, lessonRecordings, lessons, rooms } from '../../db/schema.ts';
+import { AuditWriter } from '../audit/audit.writer.ts';
 import type { AuthenticatedDevice } from '../devices/device-auth.guard.ts';
 
 // E'lon qilingan, lekin baytlari kelmagan segment.
 const PENDING_TTL_MS = 60 * 60_000;
 
 // Ekran yozuvi segmentlari. Media baytlari faqat diskda; DB'da metadata. Audit yozilmaydi (yuklash — heartbeat
-// darajasidagi shovqin); faqat admin ko'rishi auditga tushadi.
+// darajasidagi shovqin); faqat admin ko'rishi auditga tushadi (metadata, baytsiz).
+const RECENT_LESSONS = 20;
 @Injectable()
 export class RecordingsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly now: Clock,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
+    @Inject(Access) private readonly access: Access,
+    @Inject(AuditWriter) private readonly audit: AuditWriter,
   ) {}
 
   // Takroriy e'lon (ack yo'qolganda) o'sha qatorning id'sini qaytaradi.
@@ -102,6 +109,108 @@ export class RecordingsService {
     } finally {
       await rm(temp, { force: true });
     }
+  }
+
+  // Xonaning oxirgi darslari yozuvlari: kompyuter bo'yicha, seq tartibida (seq bo'shlig'i — uzilgan oraliq). Faqat admin.
+  async ofRoom(ctx: RequestContext, roomId: string): Promise<LessonRecordings[]> {
+    const actor = this.access.actor(ctx);
+    const on = { targetType: 'room', targetId: roomId };
+    const [room] = isUuid(roomId)
+      ? await this.db
+          .select({ siteId: rooms.siteId })
+          .from(rooms)
+          .where(and(eq(rooms.id, roomId), eq(rooms.organizationId, actor.organizationId)))
+      : [];
+    if (!room) return this.access.deny(ctx, 'recording.view', on);
+    await this.access.require(ctx, 'recording.view', { organizationId: actor.organizationId, siteId: room.siteId }, on);
+    const recent = await this.db
+      .select()
+      .from(lessons)
+      .where(and(eq(lessons.roomId, roomId), eq(lessons.organizationId, actor.organizationId)))
+      .orderBy(desc(lessons.startedAt))
+      .limit(RECENT_LESSONS);
+    if (recent.length === 0) return [];
+    const rows = await this.db
+      .select({ rec: lessonRecordings, hostname: devices.hostname })
+      .from(lessonRecordings)
+      .leftJoin(devices, eq(devices.id, lessonRecordings.deviceId))
+      .where(
+        and(
+          inArray(
+            lessonRecordings.lessonId,
+            recent.map((l) => l.id),
+          ),
+          eq(lessonRecordings.status, 'ready'),
+        ),
+      )
+      .orderBy(asc(lessonRecordings.seq));
+    const out: LessonRecordings[] = [];
+    for (const l of recent) {
+      const devs = new Map<string, LessonRecordings['devices'][number]>();
+      for (const { rec, hostname } of rows) {
+        if (rec.lessonId !== l.id) continue;
+        const d = devs.get(rec.deviceId) ?? { deviceId: rec.deviceId, hostname, segments: [] };
+        devs.set(rec.deviceId, d);
+        d.segments.push({
+          id: rec.id,
+          seq: rec.seq,
+          startedAt: rec.startedAt.toISOString(),
+          durationMs: rec.durationMs,
+          size: rec.size,
+        });
+      }
+      if (devs.size === 0) continue;
+      out.push({
+        lessonId: l.id,
+        title: l.title,
+        startedAt: l.startedAt.toISOString(),
+        endedAt: l.endedAt?.toISOString() ?? null,
+        devices: [...devs.values()].sort((a, b) => (a.hostname ?? a.deviceId).localeCompare(b.hostname ?? b.deviceId)),
+      });
+    }
+    return out;
+  }
+
+  // Admin ko'rishi/yuklab olishi: audit (metadata, baytsiz) va oqim.
+  async view(ctx: RequestContext, id: string) {
+    const actor = this.access.actor(ctx);
+    const on = { targetType: 'recording', targetId: id };
+    const [found] = isUuid(id)
+      ? await this.db
+          .select({ rec: lessonRecordings, hostname: devices.hostname, title: lessons.title })
+          .from(lessonRecordings)
+          .leftJoin(devices, eq(devices.id, lessonRecordings.deviceId))
+          .innerJoin(lessons, eq(lessons.id, lessonRecordings.lessonId))
+          .where(
+            and(
+              eq(lessonRecordings.id, id),
+              eq(lessonRecordings.organizationId, actor.organizationId),
+              eq(lessonRecordings.status, 'ready'),
+            ),
+          )
+      : [];
+    if (!found) return this.access.deny(ctx, 'recording.view', on);
+    const { rec } = found;
+    await this.access.require(ctx, 'recording.view', { organizationId: rec.organizationId, siteId: rec.siteId }, on);
+    await this.audit.write(
+      this.db,
+      {
+        organizationId: rec.organizationId,
+        siteId: rec.siteId,
+        actorUserId: actor.userId,
+        action: 'recording.view',
+        targetType: 'recording',
+        targetId: rec.id,
+        result: 'succeeded',
+        details: { recordingId: rec.id, lessonId: rec.lessonId, deviceId: rec.deviceId, seq: rec.seq },
+      },
+      ctx.correlationId,
+    );
+    return {
+      name: `${found.hostname ?? rec.deviceId}-${found.title ?? rec.lessonId}-${rec.seq}.webm`,
+      size: rec.size,
+      stream: createReadStream(join(this.#store().dir, rec.id)),
+    };
   }
 
   // Saqlash muddati o'tganlar, baytlari kelmagan e'lonlar, so'ng kvotadan oshgan eng eski segmentlar.
