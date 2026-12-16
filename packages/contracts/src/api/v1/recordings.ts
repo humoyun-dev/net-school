@@ -21,6 +21,9 @@ export const declareRecordingRequestSchema = z.strictObject({
 });
 export type DeclareRecordingRequest = z.infer<typeof declareRecordingRequestSchema>;
 
+// E'lon javobi: baytlar `PUT /api/v1/device/recordings/:id/content`ga yuklanadi.
+export const declareRecordingResponseSchema = z.object({ id: z.uuid() });
+
 // Admin ko'rinishi: dars -> qurilma -> segmentlar.
 export const recordingSegmentSchema = z.object({
   id: z.uuid(),
