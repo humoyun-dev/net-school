@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { declareRecordingRequestSchema, recordingDirectiveSchema } from '../src/index.ts';
+import { declareRecordingRequestSchema, heartbeatLessonSchema, recordingDirectiveSchema } from '../src/index.ts';
 
 const directive = { segmentSeconds: 60, fps: 2, maxWidth: 1280, bitrateKbps: 250 };
 const declare = {
@@ -15,6 +15,21 @@ describe('recording contracts', () => {
     expect(recordingDirectiveSchema.safeParse(directive).success).toBe(true);
     expect(recordingDirectiveSchema.safeParse({ ...directive, fps: 0 }).success).toBe(false);
     expect(recordingDirectiveSchema.safeParse({ ...directive, maxWidth: 100 }).success).toBe(false);
+    expect(recordingDirectiveSchema.safeParse({ ...directive, segmentSeconds: 600 }).success).toBe(true);
+    expect(recordingDirectiveSchema.safeParse({ ...directive, segmentSeconds: 601 }).success).toBe(false);
+  });
+
+  test('eski hub `recording` yubormasa ham heartbeat lesson o`qiladi', () => {
+    const lesson = {
+      id: '00000000-0000-4000-8000-000000000001',
+      overlay: { locked: true, sequence: null, leaseExpiresAt: '2026-12-17T10:00:00.000Z', leaseSeconds: 120 },
+      thumbnails: null,
+      helpRequest: null,
+    };
+    const parsed = heartbeatLessonSchema.safeParse(lesson);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.recording).toBeUndefined();
+    expect(heartbeatLessonSchema.safeParse({ ...lesson, recording: directive }).success).toBe(true);
   });
 
   test('declare: sha256 va qo`shimcha maydon', () => {

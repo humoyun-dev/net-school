@@ -4,7 +4,7 @@ const timestamp = z.iso.datetime({ offset: true });
 
 // Ekran yozuvi yo'riqnomasi: heartbeat orqali serverdan keladi; null — yozilmaydi.
 export const recordingDirectiveSchema = z.object({
-  segmentSeconds: z.int().positive(),
+  segmentSeconds: z.int().positive().max(600),
   fps: z.int().min(1).max(10),
   maxWidth: z.int().min(320).max(1920),
   bitrateKbps: z.int().min(50).max(4000),

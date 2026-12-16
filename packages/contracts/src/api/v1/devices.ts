@@ -126,8 +126,8 @@ export const heartbeatLessonSchema = z.object({
   }),
   // Faqat faol darsda; null — miniatura so'ralmaydi. Interval va kenglikni server beradi.
   thumbnails: thumbnailDirectiveSchema.nullable(),
-  // Ekran yozuvi: faqat faol darsda va yoqilganda; null — yozilmaydi.
-  recording: recordingDirectiveSchema.nullable(),
+  // Ekran yozuvi: faqat faol darsda va yoqilganda; null — yozilmaydi. Eski hub yubormaydi (undefined == null).
+  recording: recordingDirectiveSchema.nullable().optional(),
   // Qurilmaning ochiq yordam so'rovi (Task 2 to'ldiradi).
   helpRequest: z.object({ id: z.uuid(), raisedAt: timestamp }).nullable(),
   // P2a: joriy ko'rsatuv id'si (yo'q bo'lsa null) — qurilma `/device/show`dan tomosha tokenini oladi; id
