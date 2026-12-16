@@ -45,7 +45,7 @@
 
 **Interfaces:**
 - Produces:
-  - `recordingDirectiveSchema` = `z.object({ segmentSeconds: z.int().positive(), fps: z.int().min(1).max(10), maxWidth: z.int().min(320).max(1920), bitrateKbps: z.int().min(50).max(4000) })`; `heartbeatLessonSchema.recording: recordingDirectiveSchema.nullable()`.
+  - `recordingDirectiveSchema` = `z.object({ segmentSeconds: z.int().positive().max(600), fps: z.int().min(1).max(10), maxWidth: z.int().min(320).max(1920), bitrateKbps: z.int().min(50).max(4000) })`; `heartbeatLessonSchema.recording: recordingDirectiveSchema.nullable().optional()` (spec: eski hub maydonni yubormaydi — `show`/`thumbnails` kabi `.optional()`). Iste'molchilar `recording ?? null` deb o'qiydi.
   - `declareRecordingRequestSchema` = `z.strictObject({ seq: z.int().nonnegative(), startedAt: timestamp, durationMs: z.int().positive(), size: z.int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })`; type `DeclareRecordingRequest`.
   - `recordingSegmentSchema` (admin view): `{ id, seq, startedAt, durationMs, size }`; `lessonRecordingsSchema` = `{ lessonId, title, startedAt, endedAt, devices: Array<{ deviceId, hostname, segments: RecordingSegment[] }> }`.
   - DB `lessonRecordings` (schema.ts §design); columns: id, organizationId, siteId, lessonId, deviceId, seq int, startedAt tz, durationMs int, size int, sha256 text, status text ('pending'|'ready'), createdAt tz. **Unique** `(lessonId, deviceId, seq)` (idempotent declare), index `(organizationId)`, `(createdAt)`. FK `(organizationId, lessonId) → lessons`.
