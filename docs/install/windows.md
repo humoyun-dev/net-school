@@ -13,7 +13,7 @@ dars fayllari hech qaysi kompyuterda sinalmagan. Imzolangan installer yo'q.
 - Companion paketi (§1) administrator yozadigan, o'quvchi yoza olmaydigan papkaga yoyilgan. Dastur taqiqi (`os.blockAppInstall`) amalda bo'lishi mumkin bo'lsa paketni `%ProgramFiles%` ostiga yoying (masalan `C:\Program Files\NetSchool-paket`), aks holda `.cmd` va MeshAgent `.exe` ishlamaydi (§3).
 - Paket yonida `hub-ca.pem` (hub sertifikati ommaviy CA'dan bo'lmasa). `--ca` bo'lsa u Windows ishonch omboriga qo'shiladi: bu teacher ekranini tomosha qilish uchun ham kerak.
 - `--ca` nisbiy yo'li avval `setup.cmd` yonidagi paket papkasida qidiriladi, topilmasa joriy papkada (zaxira). Shuning uchun `hub-ca.pem` `setup.cmd` yonida tursa `--ca hub-ca.pem` administrator terminalidan ham, GPO startup skriptidan ham (joriy papka `C:\Windows\System32`) ishlaydi; o'quvchi yoza oladigan papkadagi qo'yilgan fayl paket papkasidagisidan oldin olinmaydi. Fayl ikkala joyda ham yo'q bo'lsa setup 3 kodi bilan tugaydi va tekshirilgan ikkala yo'lni yozadi. Hub sertifikati ommaviy CA'dan bo'lsa `--ca` ni tushirib qoldirish mumkin.
-- **Windows xona tokeni:** panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari → Windows xona tokeni** (bino, xona, muddat kunlarda, kompyuterlar chegarasi). Standart muddat 1 kun (24 soat). Token `nsk_` bilan boshlanadi, ko'p martalik (bir token butun xona uchun). Oynada tayyor `setup.cmd ...` buyrug'i nusxalanadi. Bir martalik `nse_` token ham ishlaydi.
+- **Windows xona tokeni:** panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari → Windows xona tokeni** (bino, xona, muddat kunlarda, kompyuterlar chegarasi). Standart muddat 1 kun (24 soat), kompyuterlar chegarasi 40 (o'zgartirish yoki bo'shatish mumkin). Token `nsk_` bilan boshlanadi, ko'p martalik (bir token butun xona uchun). Oynada tayyor `setup.cmd ...` buyrug'i nusxalanadi. Bir martalik `nse_` token ham ishlaydi.
 - Hubda MeshCentral sozlangan bo'lsin (aks holda MeshAgent berilmaydi, kod 5; "Ko'p bino" pastda).
 
 ### Qo'lda (bitta kompyuter)
@@ -82,7 +82,7 @@ GPO uchun:
 | 0 | Hammasi tayyor (yoki `--no-meshagent` bilan ro'yxatdan o'tish va helper tayyor) |
 | 1 | Bog'lash qo'lda kerak: qolgani tayyor. Panelda **Bog'lash** |
 | 2 | Noto'g'ri foydalanish yoki administrator emas |
-| 3 | Hub, TLS yoki tarmoq xatosi (shu jumladan `--ca` qo'shib bo'lmadi va hub band: `429`) |
+| 3 | Hub, TLS yoki tarmoq xatosi (shu jumladan `--ca` qo'shib bo'lmadi va hub band: `429`, bir kompyuter soatiga 5 martadan ko'p MeshAgent yuklay olmaydi: keyinroq qayta urining) |
 | 4 | Token rad etildi yoki kompyuter hubda allaqachon ro'yxatdan o'tgan (`--force` va panelda chiqarish: "Xato bo'lsa") |
 | 5 | MeshAgent o'rnatilmadi (hub bermadi yoki o'rnatuvchi yiqildi) |
 | 6 | NetSchool xizmati (helper) o'rnatilmadi |
@@ -108,7 +108,7 @@ Hub MeshAgent o'rnatuvchisini xizmat hisobi bilan faqat **default MeshCentral do
 - **Xona tokeni skriptda va GPO'da ko'rinadi.** Uni olgan kishi muddat ichida o'sha xonaga kompyuter qo'sha oladi. Yumshatish: qisqa muddat (standart 24 soat), kompyuterlar chegarasi, panelda bekor qilish, audit, faqat o'quvchi qurilmasi. Tarqatish tugagach tokenni **bekor qiling**. GPO skripti `SYSVOL`da turadi va domen foydalanuvchilari o'qiy oladi: tokenni faqat qisqa muddatli va chegarali qiling.
 - **Avtomatik bog'lash kompyuter nomi bo'yicha.** Faqat bog'lanmagan, onlayn, birinchi DNS yorlig'i (katta-kichik harfsiz) mos va aynan bitta tugun bog'lanadi; binoda shu nomli faol qurilma bir nechta bo'lsa rad etiladi (kod 1). Xavf: xona tokeniga ega kishi o'z kompyuterining nomini boshqa kompyuterning nomiga o'zgartirib, o'sha kompyuterning MeshAgent'i hali bog'lanmagan qisqa oynada o'z qurilmasini unga bog'lashi mumkin. Yumshatish: yuqoridagi shartlar, audit (`device.bind`, `via: auto`), panelda qo'lda **Bog'lash** va **Ajratish** qoladi. Tekshiring: yangi qurilmalar to'g'ri tugunga bog'langanini.
 - **MeshAgent endpointi.** Token egasi (ro'yxatdan o'tgan qurilma sifatida) bino guruhiga MeshAgent qo'sha oladi; u bog'lanmagan tugun bo'lib ko'rinadi va boshqa kompyuterlarni boshqara olmaydi. Har yuklash audit qilinadi (`mesh.agent_installer`, `via: device`).
-- **Ma'lum bo'shliqlar:** yuklashlarga qurilma bo'yicha tezlik chegarasi yo'q (faqat audit); MeshAgent vaqtinchalik fayli paket papkasidagi yangi `meshagent-*` papkada (faqat administrator yozadi; avvalgi `%TEMP%` o'rnini bosdi) va o'rnatishdan keyin o'chiriladi: setup `SIGKILL` bilan to'xtatilsa papka qolishi mumkin, qo'lda o'chiring; paket imzosiz: SmartScreen ogohlantirishi mumkin; AppLocker (`os.blockAppInstall`) amalda bo'lsa paket `%ProgramFiles%` ostida bo'lishi shart.
+- **Ma'lum bo'shliqlar:** MeshAgent yuklash chegarasi: bir kompyuter soatiga 5 marta (oshsa kod 3, keyinroq qayta urining); MeshAgent vaqtinchalik fayli paket papkasidagi yangi `meshagent-*` papkada (faqat administrator yozadi; avvalgi `%TEMP%` o'rnini bosdi) va o'rnatishdan keyin o'chiriladi: setup `SIGKILL` bilan to'xtatilsa papka qolishi mumkin, qo'lda o'chiring; paket imzosiz: SmartScreen ogohlantirishi mumkin; AppLocker (`os.blockAppInstall`) amalda bo'lsa paket `%ProgramFiles%` ostida bo'lishi shart.
 
 ## 0. Kompyuterni tayyorlash (majburiy)
 
