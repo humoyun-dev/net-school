@@ -279,3 +279,58 @@ func TestFullEnvOwnToken(t *testing.T) {
 		t.Fatalf("fullEnv CreateEnvironmentBlock'dan farq qiladi:\n%q\n%q", got, user)
 	}
 }
+
+// Har sessiya o'z Job'ini oladi (Windows Job'ni bitta sessiyaga bog'laydi). Boshqa sessiyaning bo'sh Job'i yopiladi,
+// tirik jarayoni bor Job'i esa saqlanadi; Close hammasini o'ldiradi.
+func TestSessionJobsOneJobPerSession(t *testing.T) {
+	jobs := NewSessionJobs()
+	a, err := jobs.job(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := jobs.job(1); again != a {
+		t.Fatal("bir sessiyaga ikkinchi Job yaratildi")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestHelperProcess$")
+	cmd.Env = append(os.Environ(), helperEnv+"=sleep")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AddProcess(cmd.Process.Pid); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("AddProcess: %v", err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+
+	b, err := jobs.job(2)
+	if err != nil || b == a {
+		t.Fatalf("2-sessiya Job'i = %v, %v", b, err)
+	}
+	if len(jobs.jobs) != 2 {
+		t.Fatalf("tirik jarayonli 1-sessiya Job'i yopildi: %d", len(jobs.jobs))
+	}
+	if _, err := jobs.job(3); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := jobs.jobs[2]; ok {
+		t.Fatal("bo'sh 2-sessiya Job'i yopilmadi")
+	}
+	if err := jobs.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	select {
+	case err := <-waited:
+		if err == nil {
+			t.Fatal("jarayon 0 kodi bilan tugadi, kutilgan: Job o'ldirgan")
+		}
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("Close'dan keyin jarayon tugamadi")
+	}
+}

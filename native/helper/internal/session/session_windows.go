@@ -429,6 +429,82 @@ func (j *Job) Close() error {
 	return terr
 }
 
+// jobAccounting — JOBOBJECT_BASIC_ACCOUNTING_INFORMATION (winnt.h).
+type jobAccounting struct {
+	TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime int64
+	TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses     uint32
+}
+
+// empty Job'da tirik jarayon yo'q (so'rov xatosida false: Job saqlanadi).
+func (j *Job) empty() bool {
+	var info jobAccounting
+	if err := windows.QueryInformationJobObject(j.h, windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
+		return false
+	}
+	return info.ActiveProcesses == 0
+}
+
+// SessionJobs har sessiya uchun alohida Job. Windows Job'ni birinchi qo'shilgan jarayon sessiyasiga bog'laydi va
+// boshqa sessiya jarayonini rad etadi (ERROR_ACCESS_DENIED): 2026-12-11 test PC'da foydalanuvchi chiqib-kirgach
+// Companion va guard helper qayta ishga tushguncha ochilmadi. Boshqa sessiyaning bo'shab qolgan Job'i yopiladi.
+type SessionJobs struct {
+	mu   sync.Mutex
+	jobs map[uint32]*Job
+}
+
+func NewSessionJobs() *SessionJobs { return &SessionJobs{jobs: map[uint32]*Job{}} }
+
+func (s *SessionJobs) job(id uint32) (*Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for other, j := range s.jobs {
+		if other != id && j.empty() {
+			_ = windows.CloseHandle(j.h)
+			delete(s.jobs, other)
+		}
+	}
+	if j := s.jobs[id]; j != nil {
+		return j, nil
+	}
+	j, err := NewJob()
+	if err != nil {
+		return nil, err
+	}
+	s.jobs[id] = j
+	return j, nil
+}
+
+// StartAsUser — session.StartAsUser, jarayon shu sessiya Job'i ichida.
+func (s *SessionJobs) StartAsUser(sess Session, exe string, args []string, opts LaunchOptions) (supervise.Proc, error) {
+	j, err := s.job(sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	return j.StartAsUser(sess, exe, args, opts)
+}
+
+// StartAsSystemInSession — session.StartAsSystemInSession, jarayon shu sessiya Job'i ichida.
+func (s *SessionJobs) StartAsSystemInSession(sess Session, exe string, args []string) (supervise.Proc, error) {
+	j, err := s.job(sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	return j.StartAsSystemInSession(sess, exe, args)
+}
+
+// Close hamma Job'dagi jarayonlarni o'ldiradi (Job.Close).
+func (s *SessionJobs) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var errs []error
+	for id, j := range s.jobs {
+		errs = append(errs, j.Close())
+		delete(s.jobs, id)
+	}
+	return errors.Join(errs...)
+}
+
 // ExitError jarayon nol bo'lmagan kod bilan tugadi.
 type ExitError struct{ Code uint32 }
 
