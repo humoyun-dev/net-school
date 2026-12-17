@@ -141,6 +141,21 @@ describe('GET /api/v1/device/mesh-agent', () => {
     expect(controller.cacheSize).toBe(1);
   });
 
+  test('first download links the site with one site.configure_mesh audit row, second writes none', async () => {
+    const configure = () => app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'site.configure_mesh'));
+    await get();
+    const rows = await configure();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      siteId,
+      actorUserId: null,
+      targetId: siteId,
+      details: { meshDomainId: '', previous: null, via: 'device', deviceId: device.id },
+    });
+    await get();
+    expect(await configure()).toHaveLength(1);
+  });
+
   test('domain link never overwrites a domain set meanwhile', async () => {
     await app.db.db.update(sites).set({ meshDomainId: 'bino-a' }).where(eq(sites.id, siteId));
     await get();

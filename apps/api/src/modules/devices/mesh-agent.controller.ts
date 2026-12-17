@@ -55,10 +55,29 @@ export class MeshAgentController {
     // Yuklashdan oldin: domen band bo'lsa (boshqa bino '' ni olgan) 409 — yuklash ham, audit ham yo'q.
     if (site.meshDomainId === null) {
       try {
-        await this.db
-          .update(sites)
-          .set({ meshDomainId: '' })
-          .where(and(eq(sites.id, site.id), isNull(sites.meshDomainId)));
+        await this.db.transaction(async (tx) => {
+          const linked = await tx
+            .update(sites)
+            .set({ meshDomainId: '' })
+            .where(and(eq(sites.id, site.id), isNull(sites.meshDomainId)))
+            .returning({ id: sites.id });
+          // Faqat bog'lashda yutgan so'rov audit yozadi (panel yo'lidagi `site.configure_mesh` bilan bir xil).
+          if (linked.length > 0)
+            await this.audit.write(
+              tx,
+              {
+                organizationId: site.organizationId,
+                siteId: site.id,
+                actorUserId: null,
+                action: 'site.configure_mesh',
+                targetType: 'site',
+                targetId: site.id,
+                result: 'succeeded',
+                details: { meshDomainId: '', previous: null, via: 'device', deviceId: device.id },
+              },
+              correlationIdOf(req),
+            );
+        });
       } catch (err) {
         if (isUniqueViolation(err) && violatedConstraint(err) === 'sites_mesh_domain')
           throw new ApiError('conflict', 'Building has no MeshCentral domain', 'mesh_domain_required');
