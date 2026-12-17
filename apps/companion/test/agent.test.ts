@@ -126,6 +126,7 @@ function makeAgent(
     facts?: () => Promise<PlatformFacts>;
     thumbnails?: ThumbnailUploader | null;
     recording?: ScreenRecorder | null;
+    recordingUploader?: { start(): void; stop(): Promise<void>; state(): 'idle' | 'uploading' | 'buffering' } | null;
     show?: { onHeartbeat(showId: string | null): Promise<void> };
     policy?: (hub: HubClient, cache: StateCache) => PolicySync;
   } = {},
@@ -152,6 +153,7 @@ function makeAgent(
       commands,
       thumbnails: over.thumbnails ?? null,
       recording: over.recording ?? null,
+      recordingUploader: over.recordingUploader ?? null,
       ...(over.show ? { show: over.show } : {}),
       facts: over.facts ?? (async () => WINDOWS),
       onStatus: (s) => statuses.push(s),
@@ -404,10 +406,16 @@ describe('companion agent', () => {
       const run = makeAgent(w.app.origin, w.app.ca, identity, { recording: recorder as unknown as ScreenRecorder });
       await run.agent.start();
       await eventually(() => recorder.start.mock.calls.length > 0);
-      expect(recorder.start).toHaveBeenCalledWith({ segmentSeconds: 60, fps: 2, maxWidth: 1280, bitrateKbps: 250 });
+      expect(recorder.start).toHaveBeenCalledWith({
+        lessonId,
+        segmentSeconds: 60,
+        fps: 2,
+        maxWidth: 1280,
+        bitrateKbps: 250,
+      });
       await eventually(() => run.last().recording === 'on');
-      state = 'buffering';
-      await eventually(() => run.last().recording === 'buffering');
+      state = 'unsupported';
+      await eventually(() => run.last().recording === 'unsupported');
 
       const end = await w.app.request('POST', `/api/v1/lessons/${lessonId}/end`, {
         cookie: w.admin,
@@ -417,6 +425,32 @@ describe('companion agent', () => {
       state = 'off';
       await eventually(() => run.last().recording === 'off' && run.last().lessonId === null);
       expect(recorder.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('the spool uploader outlives the lesson: capture off + uploader buffering reports buffering', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity } = await lessonWithDevice(w);
+      let upState: 'idle' | 'uploading' | 'buffering' = 'buffering';
+      const uploader = { start: vi.fn(), stop: vi.fn(async () => {}), state: () => upState };
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => 'off' };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, {
+        recording: recorder as unknown as ScreenRecorder,
+        recordingUploader: uploader,
+      });
+      await run.agent.start();
+      expect(uploader.start).toHaveBeenCalledTimes(1);
+      await eventually(() => run.last().recording === 'buffering');
+      upState = 'uploading';
+      await eventually(() => run.last().recording === 'uploading');
+      upState = 'idle';
+      await eventually(() => run.last().recording === 'off');
+      expect(uploader.stop).not.toHaveBeenCalled(); // dars bilan emas, agent bilan to'xtaydi
+      await run.agent.stop();
+      expect(uploader.stop).toHaveBeenCalledTimes(1);
     } finally {
       await w.close();
     }

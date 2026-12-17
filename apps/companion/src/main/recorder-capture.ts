@@ -16,7 +16,7 @@ const MAX_SEGMENT_BYTES = 32 * 1024 * 1024;
 export class ElectronRecorderSink implements RecordingSink {
   readonly #preload: string;
   readonly #page: string;
-  #cb: ((seg: RecordingSegment) => void) | null = null;
+  #cb: ((seg: Omit<RecordingSegment, 'lessonId'>) => void) | null = null;
   #onFailed: (() => void) | null = null;
   #win: BrowserWindow | null = null;
   #lastSeq = -1;
@@ -45,7 +45,7 @@ export class ElectronRecorderSink implements RecordingSink {
     });
   }
 
-  onSegment(cb: (seg: RecordingSegment) => void): void {
+  onSegment(cb: (seg: Omit<RecordingSegment, 'lessonId'>) => void): void {
     this.#cb = cb;
   }
 

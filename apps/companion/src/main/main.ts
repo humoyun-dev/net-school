@@ -1,4 +1,3 @@
-import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { type AgentStatus, CompanionAgent } from '../core/agent.ts';
@@ -14,7 +13,6 @@ import { LockPolicy } from '../core/lock-policy.ts';
 import { loadEnrollment, machineDir } from '../core/machine-store.ts';
 import { OverlayController } from '../core/overlay.ts';
 import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sync.ts';
-import { ScreenRecorder } from '../core/recording.ts';
 import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
 import { WallpaperGuard } from '../core/wallpaper-guard.ts';
@@ -22,8 +20,6 @@ import { WallpaperImages } from '../core/wallpaper-image.ts';
 import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
 import { currentSessionId, platformFacts } from './platform.ts';
-import { ElectronRecorderSink } from './recorder-capture.ts';
-import { HubRecordingUploader } from './recording-upload.ts';
 import { hardenSession } from './security.ts';
 import { createTray } from './tray.ts';
 import { startWebPipe, webPipeName, webSocketPath } from './web-pipe.ts';
@@ -159,23 +155,8 @@ async function main(): Promise<void> {
     ipcMain.on('show:failed', (event) => {
       if (windows.isShowSender(event.sender)) show.windowFailed();
     });
-    // Ekran yozuvi faqat o'rnatilgan Windows ilovasida (dev/boshqa OS'da heartbeat yo'riqnomasi e'tiborsiz).
-    // 64 MiB ≈ 250 kbps'da ~30 daqiqa; uzoq uzilishda eng eski bo'laklar tashlanadi (v1 ongli chegarasi).
-    const recordingDir = join(app.getPath('userData'), 'recordings-tmp');
-    // Oldingi ishga tushishdan qolgan yarim yuklangan bo'laklar (ekran kadrlari) o'chiriladi.
-    if (app.isPackaged && process.platform === 'win32')
-      await rm(recordingDir, { recursive: true, force: true }).catch(() => undefined);
-    const recording =
-      app.isPackaged && process.platform === 'win32'
-        ? new ScreenRecorder({
-            sink: new ElectronRecorderSink({
-              preload: join(here, 'recorder-preload.cjs'),
-              rendererDir: windows.rendererDir,
-            }),
-            uploader: new HubRecordingUploader({ hub, dir: recordingDir }),
-            maxBufferBytes: 64 * 1024 * 1024,
-          })
-        : null;
+    // Ekran yozuvi (sink + disk spool + uploader) Task 3'da ulanadi.
+    const recording = null;
     const agent = new CompanionAgent({
       hub,
       show,
@@ -184,6 +165,7 @@ async function main(): Promise<void> {
       commands,
       thumbnails,
       recording,
+      recordingUploader: null,
       policy,
       facts: async () => ({
         ...(await platformFacts(hardLockFacts)),

@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { HubError } from '../src/core/hub-client.ts';
 import {
   type RecordingSegment,
   type RecordingSink,
   type RecordingUploader,
   ScreenRecorder,
+  type SpoolEntry,
+  type SpoolStore,
+  SpoolUploader,
 } from '../src/core/recording.ts';
 
-const DIRECTIVE = { segmentSeconds: 10, fps: 2, maxWidth: 1280, bitrateKbps: 300 };
+const DIRECTIVE = { lessonId: 'L1', segmentSeconds: 10, fps: 2, maxWidth: 1280, bitrateKbps: 300 };
 
-function seg(seq: number, size = 10): RecordingSegment {
-  return { seq, startedAt: 1_000 * seq, durationMs: 10_000, bytes: Buffer.alloc(size, seq) };
+function entry(seq: number, size = 10): SpoolEntry {
+  return { key: `k${seq}`, lessonId: 'L1', seq, startedAt: 1_000 * seq, durationMs: 10_000, size };
 }
 
-function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> } = {}) {
-  let emit: (s: RecordingSegment) => void = () => {};
+function sinkFake(opts: { sinkStart?: () => Promise<void> } = {}) {
   let fail: () => void = () => {};
   const sink = {
     started: [] as unknown[],
@@ -23,9 +24,6 @@ function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> 
       sink.started.push(o);
       await opts.sinkStart?.();
     },
-    onSegment: (cb: (s: RecordingSegment) => void) => {
-      emit = cb;
-    },
     onFailed: (cb: () => void) => {
       fail = cb;
     },
@@ -33,141 +31,74 @@ function fakes(opts: { maxBufferBytes?: number; sinkStart?: () => Promise<void> 
       sink.stops++;
     },
   } satisfies RecordingSink & { started: unknown[]; stops: number };
+  const store = storeFake([entry(0), entry(1)]);
+  return { sink, store, recorder: new ScreenRecorder({ sink }), fail: () => fail() };
+}
+
+type StoreFake = SpoolStore & { entries: SpoolEntry[]; removed: string[] };
+
+function storeFake(initial: SpoolEntry[]): StoreFake {
+  const store: StoreFake = {
+    entries: [...initial],
+    removed: [] as string[],
+    list: async () => [...store.entries],
+    read: async (key: string) => Buffer.from(key),
+    remove: async (key: string) => {
+      store.removed.push(key);
+      store.entries = store.entries.filter((e) => e.key !== key);
+    },
+    totalBytes: async () => store.entries.reduce((n, e) => n + e.size, 0),
+  };
+  return store;
+}
+
+function uploaderFake() {
   const up = {
-    done: [] as number[],
+    done: [] as RecordingSegment[],
     attempts: [] as number[],
     fail: false,
     failWith: null as Error | null,
-    // Qo'lda hal qilinadigan yuklash: test aniq paytda ack/xato beradi.
     gate: null as null | Promise<void>,
     upload: async (s: RecordingSegment) => {
       up.attempts.push(s.seq);
       if (up.gate) await up.gate;
       if (up.fail) throw up.failWith ?? new Error('network');
-      up.done.push(s.seq);
+      up.done.push(s);
     },
   } satisfies RecordingUploader & Record<string, unknown>;
-  const recorder = new ScreenRecorder({
-    sink,
-    uploader: up,
-    maxBufferBytes: opts.maxBufferBytes ?? 1_000,
-    backoffMinMs: 100,
-    backoffMaxMs: 400,
-  });
-  return { sink, up, recorder, emit: (s: RecordingSegment) => emit(s), fail: () => fail() };
+  return up;
 }
 
-describe('screen recorder (fake sink and uploader)', () => {
-  afterEach(() => {
-    vi.useRealTimers();
+function spool(initial: SpoolEntry[], maxSpoolBytes = 1_000) {
+  const store = storeFake(initial);
+  const up = uploaderFake();
+  const uploader = new SpoolUploader({
+    store,
+    uploader: up,
+    maxSpoolBytes,
+    backoffMinMs: 100,
+    backoffMaxMs: 400,
+    pollMs: 50,
   });
+  return { store, up, uploader };
+}
 
-  test('uploads segments one at a time in seq order and clears them after ack', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
+describe('screen recorder (capture only)', () => {
+  test('start() passes the lesson to the sink; stop() stops only the sink and never touches the spool', async () => {
+    const f = sinkFake();
     expect(f.recorder.state()).toBe('off');
     await f.recorder.start(DIRECTIVE);
     expect(f.sink.started).toEqual([DIRECTIVE]);
     expect(f.recorder.state()).toBe('on');
-    let release: () => void = () => {};
-    f.up.gate = new Promise<void>((r) => {
-      release = r;
-    });
-    f.emit(seg(0));
-    f.emit(seg(1));
-    f.emit(seg(2));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0]); // bir vaqtda bitta
-    expect(f.recorder.state()).toBe('uploading');
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.done).toEqual([0, 1, 2]);
-    expect(f.recorder.state()).toBe('on');
-  });
-
-  test('an upload error is retried with backoff and the segment is not lost', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
-    await f.recorder.start(DIRECTIVE);
-    f.up.fail = true;
-    f.emit(seg(0));
-    f.emit(seg(1));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0]);
-    expect(f.recorder.state()).toBe('buffering');
-    await vi.advanceTimersByTimeAsync(100); // 1-qayta urinish
-    await vi.advanceTimersByTimeAsync(200); // 2-qayta urinish (backoff ikki baravar)
-    expect(f.up.attempts).toEqual([0, 0, 0]);
-    f.up.fail = false;
-    await vi.advanceTimersByTimeAsync(400);
-    expect(f.up.done).toEqual([0, 1]); // tartib saqlangan, yo'qolgan yo'q
-    expect(f.recorder.state()).toBe('on');
-  });
-
-  test('a permanently rejected segment (hub 4xx) is dropped and the queue advances', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
-    await f.recorder.start(DIRECTIVE);
-    f.up.fail = true;
-    f.up.failWith = new HubError('http', 'hub answered 400', 400, 'validation_failed');
-    f.emit(seg(0));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0]);
-    f.up.fail = false; // keyingi bo'lak qabul qilinadi
-    f.emit(seg(1));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0, 1]); // 0 qayta urinilmadi
-    expect(f.up.done).toEqual([1]);
-    expect(f.recorder.state()).toBe('on');
-  });
-
-  test('a transient hub error (5xx) is still retried', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
-    await f.recorder.start(DIRECTIVE);
-    f.up.fail = true;
-    f.up.failWith = new HubError('http', 'hub answered 503', 503);
-    f.emit(seg(0));
-    await vi.advanceTimersByTimeAsync(0);
-    f.up.fail = false;
-    await vi.advanceTimersByTimeAsync(100);
-    expect(f.up.done).toEqual([0]);
-  });
-
-  test('drops the oldest buffered segment when the buffer cap is exceeded', async () => {
-    vi.useFakeTimers();
-    const f = fakes({ maxBufferBytes: 25 });
-    await f.recorder.start(DIRECTIVE);
-    f.up.fail = true;
-    f.emit(seg(0));
-    f.emit(seg(1));
-    f.emit(seg(2)); // 30 bayt > 25: seg 0 tashlanadi
-    await vi.advanceTimersByTimeAsync(0);
-    f.up.fail = false;
-    await vi.advanceTimersByTimeAsync(100);
-    expect(f.up.done).toEqual([1, 2]);
-  });
-
-  test('no segment is uploaded after stop()', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
-    await f.recorder.start(DIRECTIVE);
-    f.up.fail = true;
-    f.emit(seg(0));
-    f.emit(seg(1));
-    await vi.advanceTimersByTimeAsync(0);
     await f.recorder.stop();
     expect(f.sink.stops).toBe(1);
     expect(f.recorder.state()).toBe('off');
-    f.up.fail = false;
-    f.emit(seg(2)); // sink kech yuborgan bo'lak ham e'tiborsiz
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(f.up.done).toEqual([]);
-    expect(f.up.attempts).toEqual([0]);
+    expect(f.store.removed).toEqual([]);
+    expect(f.store.entries).toHaveLength(2);
   });
 
   test('stop() when off is a no-op and does not touch the sink', async () => {
-    const f = fakes();
+    const f = sinkFake();
     await f.recorder.stop();
     await f.recorder.stop();
     expect(f.sink.stops).toBe(0);
@@ -175,60 +106,33 @@ describe('screen recorder (fake sink and uploader)', () => {
   });
 
   test('start() is idempotent while running and restarts cleanly after stop()', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
+    const f = sinkFake();
     await f.recorder.start(DIRECTIVE);
     await f.recorder.start(DIRECTIVE);
     expect(f.sink.started).toHaveLength(1);
     await f.recorder.stop();
     await f.recorder.start(DIRECTIVE);
     expect(f.sink.started).toHaveLength(2);
-    f.emit(seg(0));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.done).toEqual([0]);
   });
 
   test('a sink that cannot capture makes the state unsupported until stop()', async () => {
-    const f = fakes({
+    const f = sinkFake({
       sinkStart: async () => {
         throw new Error('no permission');
       },
     });
     await f.recorder.start(DIRECTIVE);
     expect(f.recorder.state()).toBe('unsupported');
+    expect(f.sink.stops).toBe(1); // yarim ochilgan sink to'xtatildi
     await f.recorder.start(DIRECTIVE); // qayta urinmaydi
     expect(f.sink.started).toHaveLength(1);
-    f.emit(seg(0));
-    expect(f.up.attempts).toEqual([]);
-    await f.recorder.stop(); // directive null
-    expect(f.recorder.state()).toBe('off');
-  });
-
-  test('a new session uploads its segment even if the previous session upload was still in flight', async () => {
-    vi.useFakeTimers();
-    const f = fakes();
-    await f.recorder.start(DIRECTIVE);
-    let release: () => void = () => {};
-    f.up.gate = new Promise<void>((r) => {
-      release = r;
-    });
-    f.emit(seg(0));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0]);
     await f.recorder.stop();
-    await f.recorder.start(DIRECTIVE); // yangi dars
-    f.emit(seg(0)); // yangi sessiya: seq yana 0 dan
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0]); // eski yuklash band: yangisi kutadi
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.up.attempts).toEqual([0, 0]);
-    expect(f.recorder.state()).toBe('on');
+    expect(f.recorder.state()).toBe('off');
   });
 
   test('stop() while sink.start() is pending leaves the sink stopped and the state off', async () => {
     let resolveStart: () => void = () => {};
-    const f = fakes({
+    const f = sinkFake({
       sinkStart: () =>
         new Promise<void>((r) => {
           resolveStart = r;
@@ -241,34 +145,110 @@ describe('screen recorder (fake sink and uploader)', () => {
     await starting;
     expect(f.sink.stops).toBe(2); // kech ishga tushgan sink qayta to'xtatildi
     expect(f.recorder.state()).toBe('off');
-    f.emit(seg(0));
-    expect(f.up.attempts).toEqual([]);
   });
 
-  test('a failed sink.start() stops the half-started sink', async () => {
-    const f = fakes({
-      sinkStart: async () => {
-        throw new Error('no permission');
-      },
-    });
+  test('capture dying after a successful start leaves the state unsupported until stop()', async () => {
+    const f = sinkFake();
     await f.recorder.start(DIRECTIVE);
-    expect(f.recorder.state()).toBe('unsupported');
-    expect(f.sink.stops).toBe(1);
-  });
-
-  test('capture dying after a successful start leaves the state unsupported and stops uploads', async () => {
-    const f = fakes();
-    await f.recorder.start(DIRECTIVE);
-    f.emit(seg(0));
-    await Promise.resolve();
-    expect(f.recorder.state()).not.toBe('off');
     f.fail();
     await Promise.resolve();
     expect(f.recorder.state()).toBe('unsupported');
     expect(f.sink.stops).toBe(1);
-    f.emit(seg(1));
-    expect(f.up.attempts).toEqual([0]);
+    expect(f.store.removed).toEqual([]);
     await f.recorder.stop(); // dars tugadi: yangi sessiya mumkin
     expect(f.recorder.state()).toBe('off');
+  });
+});
+
+describe('spool uploader (fake store and uploader)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('uploads oldest first one at a time and removes each entry after ack', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1), entry(2)]);
+    let release: () => void = () => {};
+    f.up.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    expect(f.uploader.state()).toBe('idle');
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0]); // bir vaqtda bitta
+    expect(f.uploader.state()).toBe('uploading');
+    expect(f.store.removed).toEqual([]); // ack'gacha o'chirilmaydi
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.done.map((s) => s.seq)).toEqual([0, 1, 2]);
+    expect(f.up.done[0]).toMatchObject({ lessonId: 'L1', startedAt: 0, durationMs: 10_000 });
+    expect(f.up.done[0]?.bytes.toString()).toBe('k0');
+    expect(f.store.removed).toEqual(['k0', 'k1', 'k2']);
+    expect(f.uploader.state()).toBe('idle');
+    await f.uploader.stop();
+  });
+
+  test('a permanently rejected entry is removed and the next one is uploaded', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1)]);
+    const ok = f.up.upload;
+    f.up.upload = async (s) => {
+      if (s.seq === 0) {
+        f.up.attempts.push(0);
+        throw Object.assign(new Error('hub 400'), { permanent: true });
+      }
+      await ok(s);
+    };
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0, 1]); // 0 qayta urinilmadi
+    expect(f.up.done.map((s) => s.seq)).toEqual([1]);
+    expect(f.store.removed).toEqual(['k0', 'k1']);
+    await f.uploader.stop();
+  });
+
+  test('a transient error is retried with backoff and the entry is not removed', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1)]);
+    f.up.fail = true;
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0]);
+    expect(f.uploader.state()).toBe('buffering');
+    await vi.advanceTimersByTimeAsync(100); // 1-qayta urinish
+    await vi.advanceTimersByTimeAsync(200); // 2-qayta urinish (backoff ikki baravar)
+    expect(f.up.attempts).toEqual([0, 0, 0]);
+    expect(f.store.removed).toEqual([]);
+    f.up.fail = false;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(f.up.done.map((s) => s.seq)).toEqual([0, 1]); // tartib saqlangan
+    expect(f.store.removed).toEqual(['k0', 'k1']);
+    expect(f.uploader.state()).toBe('idle');
+    await f.uploader.stop();
+  });
+
+  test('evicts the oldest entries on start when the spool is over the cap', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1), entry(2)], 25);
+    f.up.fail = true; // yuklash bo'lmaydi: faqat evict kuzatiladi
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.store.removed).toEqual(['k0']); // 30 > 25: bitta eski bo'lak yetadi
+    await f.uploader.stop();
+  });
+
+  test('picks up entries written while idle (re-list) and stop() halts the loop', async () => {
+    vi.useFakeTimers();
+    const f = spool([]);
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([]);
+    f.store.entries.push(entry(5));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(f.up.done.map((s) => s.seq)).toEqual([5]);
+    await f.uploader.stop();
+    f.store.entries.push(entry(6));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.up.attempts).toEqual([5]);
   });
 });
