@@ -12,6 +12,7 @@ dars fayllari hech qaysi kompyuterda sinalmagan. Imzolangan installer yo'q.
 
 - Companion paketi (§1) administrator yozadigan, o'quvchi yoza olmaydigan papkaga yoyilgan. Dastur taqiqi (`os.blockAppInstall`) amalda bo'lishi mumkin bo'lsa paketni `%ProgramFiles%` ostiga yoying (masalan `C:\Program Files\NetSchool-paket`), aks holda `.cmd` va MeshAgent `.exe` ishlamaydi (§3).
 - Paket yonida `hub-ca.pem` (hub sertifikati ommaviy CA'dan bo'lmasa). `--ca` bo'lsa u Windows ishonch omboriga qo'shiladi: bu teacher ekranini tomosha qilish uchun ham kerak.
+- `--ca` nisbiy yo'li avval joriy papkada qidiriladi, topilmasa `setup.cmd` turgan paket papkasida. Shuning uchun `hub-ca.pem` `setup.cmd` yonida tursa `--ca hub-ca.pem` administrator terminalidan ham, GPO startup skriptidan ham (joriy papka `C:\Windows\System32`) ishlaydi. Fayl ikkala joyda ham yo'q bo'lsa setup 3 kodi bilan tugaydi va tekshirilgan ikkala yo'lni yozadi. Hub sertifikati ommaviy CA'dan bo'lsa `--ca` ni tushirib qoldirish mumkin.
 - **Windows xona tokeni:** panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari → Windows xona tokeni** (bino, xona, muddat kunlarda, kompyuterlar chegarasi). Standart muddat 1 kun (24 soat). Token `nsk_` bilan boshlanadi, ko'p martalik (bir token butun xona uchun). Oynada tayyor `setup.cmd ...` buyrug'i nusxalanadi. Bir martalik `nse_` token ham ishlaydi.
 - Hubda MeshCentral sozlangan bo'lsin (aks holda MeshAgent berilmaydi, kod 5; "Ko'p bino" pastda).
 
@@ -90,7 +91,7 @@ Xavfsiz: bajarilgan qadamlar o'tkazib yuboriladi, yetishmaydigani bajariladi. Ro
 - **4 (token / `already_enrolled`):** token muddati tugagan, bekor qilingan, kompyuterlar chegarasi to'lgan yoki hub boshqa sababda rad etdi (xabarda kod ko'rinadi). Yangi token chiqaring. Windows xona tokenlari **qayta kalitlamaydi**: shu binoda faol qurilma bilan bir xil `MachineGuid` bo'lsa `already_enrolled` (kompyuter qayta o'rnatilgan yoki disk tasviridan klonlangan bo'lishi mumkin). Avval panelda eski yozuvni **chiqaring** (retire), keyin qayta urining. Chiqarilgan qurilma bilan bir xil bo'lsa yangi qurilma yaratiladi. Disk tasviri bilan klonlangan kompyuterlarda `MachineGuid` bir xil bo'lishi mumkin: ularni tasvirdan oldin `sysprep` (`generalize`) bilan tayyorlang.
 - **5 (MeshAgent):** chiqishdagi xabarga qarang. `409`: hub MeshAgent bera olmaydi (bino MeshCentral domeniga bog'lanmagan yoki MeshCentral sozlanmagan, "Ko'p bino"); hub administratoriga. Boshqa `4xx`: xabardagi kodga qarang. O'rnatuvchi yiqilsa: qo'lda `agent.exe` (§2) va panelda **Bog'lash**, yoki `--no-meshagent` bilan o'tkazib yuboring.
 - **6 (helper):** helper o'rnatilmadi: ko'pincha dastur taqiqi (AppLocker) paketni bloklagan (paket `%ProgramFiles%` ostida emas) yoki antivirus. Kompyuter allaqachon ro'yxatdan o'tgan: sababni tuzatib `setup.cmd`ni qayta ishga tushiring (hub sozlamalari qayta yoziladi, xizmat o'rnatiladi), yoki `install.cmd` (§3).
-- **3:** `--hub` manzili, DNS, soat, `--ca` fayli. TLS tekshiruvi hech qachon o'chirilmaydi.
+- **3:** `--hub` manzili, DNS, soat, `--ca` fayli (topilmasa xabarda tekshirilgan ikkala yo'l ko'rsatiladi). TLS tekshiruvi hech qachon o'chirilmaydi.
 
 ### Ko'p bino (MeshCentral domeni)
 
