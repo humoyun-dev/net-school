@@ -1,5 +1,5 @@
 // P0c: Windows uchun installer'siz Companion (P2e'gacha). Electron win32 zip'i + resources/app (oddiy build) +
-// netschool-helper.exe (P2d1 OS helper) + enroll.cmd/install.cmd/uninstall.cmd/start.cmd. Hech narsa Mac'da ishga
+// netschool-helper.exe (P2d1 OS helper) + enroll.cmd/setup.cmd/install.cmd/uninstall.cmd/start.cmd. Hech narsa Mac'da ishga
 // tushirilmaydi — faqat zip yig'iladi.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -32,6 +32,24 @@ const ENROLL_CMD = crlf([
   INSTALL_LINE,
   'if errorlevel 1 exit /b %errorlevel%',
   "echo NetSchool Helper o'rnatildi: Companion'ni endi xizmat ishga tushiradi",
+]);
+// Bitta buyruq: administrator tekshiruvi, keyin setup.mjs (CA, enroll, MeshAgent, bog'lash). Chiqish kodi 0 yoki 1
+// (bog'lash qo'lda kerak) bo'lsa helper o'rnatiladi; qolgani setup kodi bilan tugaydi.
+const SETUP_CMD = crlf([
+  '@echo off',
+  "rem Bitta buyruq bilan o'rnatish (administrator sifatida): setup.cmd --hub https://<hub> --token <token> [--ca <hub-ca.pem>] [--no-meshagent] [--quiet]",
+  'setlocal',
+  'net session >nul 2>&1',
+  "if errorlevel 1 (echo Administrator huquqi kerak: setup.cmd'ni administrator sifatida ishga tushiring & exit /b 2)",
+  'set ELECTRON_RUN_AS_NODE=1',
+  `"%~dp0${EXE}" "%~dp0resources\\app\\dist\\setup.mjs" %*`,
+  'set SETUP_RC=%errorlevel%',
+  'set ELECTRON_RUN_AS_NODE=',
+  'if %SETUP_RC% GTR 1 exit /b %SETUP_RC%',
+  INSTALL_LINE,
+  'if errorlevel 1 exit /b %errorlevel%',
+  "echo NetSchool Helper o'rnatildi: Companion'ni endi xizmat ishga tushiradi",
+  'exit /b %SETUP_RC%',
 ]);
 // Yangi paketni qayta ro'yxatdan o'tkazmasdan o'rnatish (helper kaliti allaqachon helper katalogida).
 const INSTALL_CMD = crlf(['@echo off', "rem Helper va Companion'ni yangilash (administrator sifatida).", INSTALL_LINE]);
@@ -154,6 +172,7 @@ export async function packWin({
   entries.push(
     { name: HELPER, data: helper },
     { name: 'enroll.cmd', data: Buffer.from(ENROLL_CMD) },
+    { name: 'setup.cmd', data: Buffer.from(SETUP_CMD) },
     { name: 'install.cmd', data: Buffer.from(INSTALL_CMD) },
     { name: 'uninstall.cmd', data: Buffer.from(UNINSTALL_CMD) },
     { name: 'start.cmd', data: Buffer.from(START_CMD) },

@@ -7,9 +7,9 @@ import { claimProof, generateDeviceKey } from './identity.ts';
 import { type DeviceConfig, enrollmentExists, ensureWritable, saveEnrollment } from './machine-store.ts';
 
 export class EnrollError extends Error {
-  readonly code: 'already_enrolled' | 'invalid_ca';
+  readonly code: 'already_enrolled' | 'invalid_ca' | 'machine_id_required';
 
-  constructor(code: 'already_enrolled' | 'invalid_ca', message: string) {
+  constructor(code: 'already_enrolled' | 'invalid_ca' | 'machine_id_required', message: string) {
     super(message);
     this.name = 'EnrollError';
     this.code = code;
@@ -30,6 +30,8 @@ export interface EnrollInput {
   facts: PlatformFacts;
   dir: string;
   force?: boolean;
+  // Windows MachineGuid: faqat xona tokeni (`nsk_`) bilan yuboriladi; `nse_` da e'tiborsiz.
+  machineId?: string;
   // Windows'da paket yonidagi netschool-helper.exe (helper.ts `helperCli`); boshqa OS'da yo'q.
   helper?: HelperPort | null;
   // Ogohlantirishlar (CLI stderr'ga chiqaradi).
@@ -56,6 +58,10 @@ export async function enroll(input: EnrollInput): Promise<DeviceConfig> {
       throw new EnrollError('invalid_ca', err instanceof Error ? err.message : 'invalid CA');
     }
   }
+  const roomToken = input.token.startsWith('nsk_');
+  if (roomToken && !input.machineId) {
+    throw new EnrollError('machine_id_required', 'a room token needs the Windows MachineGuid');
+  }
   const key = generateDeviceKey();
   const proof = claimProof(createPrivateKey(key.privateKeyPem), input.token, key.publicKey);
   // Windows OS helper (P2d1) hub'ga o'z kaliti bilan murojaat qiladi. Kalitni helper o'z katalogida yaratadi;
@@ -77,6 +83,7 @@ export async function enroll(input: EnrollInput): Promise<DeviceConfig> {
         hostname: sanitizeHostname(input.hostname),
         capabilities: capabilityReport(input.facts),
         ...helperClaim,
+        ...(roomToken ? { platform: 'windows', machineId: input.machineId } : {}),
       },
       claimResponseSchema,
     );
