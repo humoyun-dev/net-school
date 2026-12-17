@@ -144,7 +144,14 @@ export function realPorts(
       await mustSucceed('certutil', ['-addstore', '-f', 'Root', found.path]);
     },
     isEnrolled: () => enrollmentExists(dir),
-    enrolledHub: () => loadEnrollment(dir)?.config.hubOrigin ?? null,
+    // Buzilgan holat (kalit yo'q, device.json mos emas) bu yerda yiqilmaydi: helper qadami uni kod 6 bilan xabar qiladi.
+    enrolledHub: () => {
+      try {
+        return loadEnrollment(dir)?.config.hubOrigin ?? null;
+      } catch {
+        return null;
+      }
+    },
     enroll: ({ hub, token, ca, force }) => {
       const found = ca ? caFile(ca) : null;
       const caPath = found && 'path' in found ? found.path : ca;

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -138,6 +138,16 @@ test('mesh-agent-installer writes the installer for the site group and links the
   expect(site?.meshDomainId).toBe('');
   const audits = await t.db.select().from(auditEvents).where(eq(auditEvents.organizationId, orgId));
   expect(audits.map((a) => a.action)).toContain('mesh.agent_installer');
+});
+
+test('mesh-agent-installer refuses a site with its own MeshCentral domain (exit 2, no installer)', async () => {
+  await seedOrg(t.db);
+  await t.db.update(sites).set({ meshDomainId: 'bino-a' }).where(eq(sites.name, 'Maktab 1 bino A'));
+  agents.groups.length = 0;
+  const out = join(mkdtempSync(join(tmpdir(), 'mesh-cli-')), 'a.exe');
+  expect(await cli('mesh-agent-installer', '--site', 'Maktab 1 bino A', '--arch', 'x64', '--out', out)).toBe(2);
+  expect(existsSync(out)).toBe(false);
+  expect(agents.groups).toEqual([]);
 });
 
 test('mesh-agent-installer: unknown site or bad arch exits 1', async () => {

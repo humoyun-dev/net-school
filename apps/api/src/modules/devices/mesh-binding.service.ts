@@ -146,7 +146,7 @@ export class MeshBindingService {
     const label = firstLabel(row.hostname);
     if (!label) throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
     // Faqat shu binoning NetSchool guruhi: domenning boshqa guruhidagi mos nom nomzod emas (ADR 0031).
-    const groupId = await this.#siteGroupId(site.id);
+    const groupId = await this.#siteGroupId(site);
     if (!groupId) throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
     const candidates = (await this.#snapshots(site)).filter(
       (n) =>
@@ -180,11 +180,17 @@ export class MeshBindingService {
   }
 
   // Bino guruhining mesh id'si: o'rnatuvchi (hub endpoint yoki CLI) oxirgi marta shu guruhdan berilgan (audit).
-  async #siteGroupId(siteId: string): Promise<string | null> {
+  async #siteGroupId(site: SiteRow): Promise<string | null> {
     const [row] = await this.db
       .select({ details: auditEvents.details })
       .from(auditEvents)
-      .where(and(eq(auditEvents.siteId, siteId), eq(auditEvents.action, 'mesh.agent_installer')))
+      .where(
+        and(
+          eq(auditEvents.organizationId, site.organizationId),
+          eq(auditEvents.siteId, site.id),
+          eq(auditEvents.action, 'mesh.agent_installer'),
+        ),
+      )
       .orderBy(desc(auditEvents.at))
       .limit(1);
     const meshid = (row?.details as { meshid?: unknown } | undefined)?.meshid;

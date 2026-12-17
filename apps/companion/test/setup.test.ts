@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import type { RequestListener } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -479,6 +479,31 @@ describe('real ports against an HTTPS stub hub', () => {
     expect(await down.ports.autoBind()).toBe('unreachable');
     const other = await setupPorts((_req, res) => envelope(res, 409, 'conflict', 'something_else'));
     expect(await other.ports.autoBind()).toBe('error');
+  });
+
+  test('enrolledHub does not throw on a broken enrollment (device.json without device.key)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'setup-broken-'));
+    const key = generateDeviceKey();
+    saveEnrollment(dir, {
+      config: {
+        hubOrigin: 'https://hub.school.lan',
+        deviceId: randomUUID(),
+        siteId: randomUUID(),
+        publicKey: key.publicKey,
+        enrolledAt: new Date().toISOString(),
+      },
+      privateKeyPem: key.privateKeyPem,
+      ca: null,
+    });
+    rmSync(join(dir, 'device.key'));
+    const broken = realPorts(
+      { ...args, force: false },
+      { NETSCHOOL_COMPANION_DIR: dir },
+      () => {},
+      () => {},
+    );
+    expect(broken.isEnrolled()).toBe(true);
+    expect(broken.enrolledHub()).toBeNull();
   });
 
   test('a failing child prints its stderr even with --quiet, and the token never reaches children', async () => {
