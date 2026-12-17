@@ -1,0 +1,36 @@
+# ADR 0031: Bitta buyruq bilan Windows o'rnatish (`setup.cmd`, P2e)
+
+Sana: 2026-12-17 · Holat: qabul qilingan (kod bajarildi, birlik va e2e testlardan o'tgan; haqiqiy Windows kompyuterda sinalmagan; paket imzosiz) · Kontekst: P2e · Dizayn: [one-step-setup-design](../superpowers/specs/2026-12-17-one-step-setup-design.md) · Reja: [one-step-setup](../superpowers/plans/2026-12-17-one-step-setup.md) · Kengaytiradi: [ADR 0005](0005-devices-enrollment.md), [ADR 0014](0014-windows-helper.md), [ADR 0026](0026-chromeos-extension.md) · O'rnatish: [Windows](../install/windows.md) · Runbook: [setup](../poc/results/windows-x64-2026-12-17-setup-manual.md)
+
+## Kontekst
+
+Yangi Windows kompyuterni tayyorlash 6 ta qo'lda qadam edi: har kompyuterga token, `enroll.cmd`, `certutil`, alohida MeshAgent (`agent.exe` faqat hub CLI'dan), paneldagi qo'lda **Bog'lash**, tekshirish. Laboratoriyalar faqat Windows va ko'p kompyuterli; markaziy tarqatish (GPO, masofaviy PowerShell) bir martalik per-kompyuter tokenlar bilan ishlamaydi. Egasi savollarsiz boshlashni so'ragan, qarorlar builder'niki.
+
+## Qarorlar
+
+1. **Windows xona tokeni.** Mavjud ko'p martalik token jadvali (`chromeos_enrollment_tokens`, P3b) qayta ishlatiladi, unga `platform` ustuni (`chromeos` | `windows`, standart `chromeos`) qo'shildi; jadval nomi migratsiya yengil bo'lishi uchun o'zgarmadi. Token (`nsk_`) binoga va ixtiyoriy xonaga bog'liq, muddatli (panelda standart 1 kun), `maxDevices` chegarali, bekor qilinadi, audit qilinadi. Windows claim `MachineGuid`ni `machineId` sifatida yuboradi; token `platform='windows'` bo'lishi shart (ChromeOS tokeni Windows qurilmani qayta kalitlamaydi). **Qayta kalitlash yo'q:** ChromeOS'da bir xil `machineId` kalitni almashtiradi, Windows'da `MachineGuid` soxtalashtirilishi mumkin, shuning uchun bu o'g'irlash yo'li bo'lardi. Shu binoda faol qurilma bilan bir xil `machineId` bo'lsa claim `already_enrolled` bilan rad etiladi (avval panelda chiqarish); chiqarilgan qurilma bilan bir xil bo'lsa yangi qurilma yaratiladi. Bir martalik `nse_` tokenlar o'zgarishsiz.
+2. **MeshAgent'ni hubdan olish.** `GET /api/v1/device/mesh-agent?arch=x64|arm64`: imzolangan qurilma so'rovi (retired emas), qurilma binosi guruhi uchun o'rnatuvchini qaytaradi (CLI'dagi `meshAgentSource` qayta ishlatiladi, `MZ` sarlavhasi va 64 MB chegarasi tekshiriladi). (bino, nom, arch) bo'yicha xotirada 10 daqiqa keshlanadi (yuzlab kompyuter bir vaqtda so'rasa MeshCentral'dan bir marta olinadi; xato keshlanmaydi). Bino MeshCentral domeniga bog'lanmagan bo'lsa birinchi yuklashda default domenga bog'lanadi (audit `site.configure_mesh`, `via: device`); ikkinchi bog'lanmagan bino `409 mesh_domain_required`. MeshCentral sozlanmagan bo'lsa `409 capability_unavailable`. Har yuklash audit (`mesh.agent_installer`, `via: device`).
+3. **Avtomatik bog'lash.** `POST /api/v1/device/mesh-binding/auto`: qurilma o'zini bog'laydi. Nomzod: shu binoning MeshAgent tuguni, **bog'lanmagan, onlayn, kompyuter nomi mos** (OS nomi `rname`, yo'q bo'lsa `name`; ikki tomonda birinchi DNS yorlig'i, katta-kichik harfsiz: `PC-01.lan` = `pc-01`). Aynan bitta nomzod bo'lsa bog'lanadi (`reconcileEnrollment` + `mesh_bindings`, `bound_by` null, audit `device.bind` `via: auto`); nol bo'lsa `409 mesh_node_not_found` (setup qayta urinadi); bir nechta nomzod yoki binoda shu nomli bir nechta faol qurilma bo'lsa `409 mesh_node_ambiguous` (qo'lda). Allaqachon bog'langan bo'lsa idempotent 200. Dizayndagi "hostname aynan teng" o'rniga birinchi yorliq bo'yicha taqqoslash qabul qilindi (MeshCentral `host` ba'zan IP bo'ladi). `mesh_bindings.bound_by` nullable bo'ldi.
+4. **`setup.cmd` va chiqish kodlari.** Paketga `setup.cmd` qo'shildi: `net session` bilan administrator tekshiruvi, mantiq Companion build'idagi `setup.mjs`da (`ELECTRON_RUN_AS_NODE`, `enroll.cmd` kabi). Qadamlar: administrator, `--ca` (`certutil -addstore -f Root`), ro'yxatdan o'tish (allaqachon bo'lsa o'tkaziladi), helper xizmati darhol shundan keyin (`NetSchoolHelper` bor bo'lsa tegilmaydi; ro'yxatdan o'tgan, xizmat yo'q bo'lsa avval hub sozlamalari qayta yoziladi), MeshAgent (`Mesh Agent` xizmati bor bo'lsa o'tkaziladi; aks holda hubdan yuklab, `-fullinstall`, vaqtinchalik fayl o'chiriladi; `--no-meshagent` bilan o'tkaziladi), avto-bog'lash (12 urinish x 10 s), xulosa. `--quiet`da faqat xatolar. Token `--token` yoki `NETSCHOOL_ENROLL_TOKEN`, hech qachon chiqarilmaydi. Chiqish kodlari: **0** tayyor; **1** bog'lash qo'lda kerak (qolgani tayyor); **2** noto'g'ri foydalanish yoki administrator emas; **3** hub/TLS/tarmoq; **4** token rad etildi yoki allaqachon ro'yxatdan o'tgan; **5** MeshAgent o'rnatilmadi; **6** helper o'rnatilmadi. Dizaynda 6 yo'q edi; helper o'rnatish setup ichiga ko'chgani uchun qo'shildi.
+
+## Rad etilgan muqobillar
+
+- **MSI:** yangi WiX asbobi, Mac'ga o'rnatib bo'lmaydi, sertifikatsiz baribir ogohlantiradi.
+- **`.exe` bootstrapper:** imzosiz, yangi build vositasi; `.cmd` mavjud paketga bitta fayl qo'shadi va GPO/masofaviy ikkala yo'lda ishlaydi.
+- **Bir martalik token bilan tarqatish:** markaziy tarqatishga yaramaydi (har kompyuterga alohida token).
+- **MeshAgent'ni paket ichiga qo'shish:** paket binoga bog'liq bo'lib qolardi va katta; hubdan olish guruh va domen bog'lashni hub qiladi.
+
+## Oqibatlar
+
+- IT admin xona uchun bitta token chiqaradi va GPO/PowerShell bilan bitta buyruq ishga tushiradi; qo'lda tartib (`enroll.cmd`, CLI MeshAgent, **Bog'lash**) zaxira sifatida qoladi.
+- Qayta ishga tushirish xavfsiz: bajarilgan qadamlar o'tkaziladi, ishlab turgan helper xizmati qayta ishga tushmaydi.
+- Windows paketlash faqat `setup.cmd` va `setup.mjs` bilan kengaydi; migratsiyalar (token `platform`, `bound_by` nullable) qo'shilgan.
+- Hech narsa haqiqiy Windows kompyuterda ishga tushirilmagan: [capability matrix](../poc/capability-matrix.md) o'zgarmagan.
+
+## Risklar va ochiq qolganlar
+
+- **Xona tokeni skriptda va GPO'da ko'rinadi.** Uni olgan kishi muddat ichida o'sha xonaga kompyuter qo'sha oladi. Yumshatish: qisqa muddat (standart 24 soat), `maxDevices`, bekor qilish, audit, faqat o'quvchi qurilmasi sifatida; qayta kalitlash yo'q.
+- **Avto-bog'lash kompyuter nomi bo'yicha (nomni soxtalashtirish).** Xona tokeniga ega kishi o'z kompyuteri nomini boshqa kompyuter nomiga o'zgartirib, o'sha kompyuterning MeshAgent'i hali bog'lanmagan qisqa oynada o'z qurilmasini unga bog'lashi mumkin. Yumshatish: faqat bog'lanmagan + onlayn + aynan bitta mos tugun, binoda nomi takrorlansa rad etish (`mesh_node_ambiguous`), audit, panelda qo'lda **Bog'lash** va **Ajratish**.
+- **MeshAgent endpointi.** Token egasi bino guruhiga MeshAgent qo'sha oladi; u bog'lanmagan tugun bo'lib ko'rinadi, boshqa kompyuterlarni boshqara olmaydi.
+- **Ma'lum bo'shliqlar:** yuklashlarga qurilma bo'yicha tezlik chegarasi yo'q (har yuklash audit qilinadi); MeshAgent fayli administrator foydalanuvchisining temp papkasida (UAC xavfsizlik chegarasi emas, fayl alohida katalogda va keyin o'chiriladi); paket imzosiz: SmartScreen ogohlantiradi; AppLocker (`os.blockAppInstall`) amalda bo'lsa paket `%ProgramFiles%` ostida bo'lishi kerak.
+- **Sinalmaganlar (runbook'da `pending`):** `Mesh Agent` xizmat nomi va `-fullinstall` jim o'rnatish, `certutil` import, `MachineGuid` bilan xona tokeni, avto-bog'lash, GPO startup skripti, `--quiet` chiqish kodlari.
