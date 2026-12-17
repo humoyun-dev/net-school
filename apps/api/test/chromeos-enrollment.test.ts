@@ -314,6 +314,38 @@ describe('Windows room tokens', () => {
     expect(rows[0]?.helperPublicKey).toBe(before?.helperPublicKey);
   });
 
+  test('refused windows room claims write one failed device.claim audit row with the reason, never the token', async () => {
+    const created = await createWinToken({ maxDevices: 1 });
+    expect((await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-a' })).status).toBe(201);
+    const claimAudits = () =>
+      app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'device.claim')).orderBy(auditEvents.at);
+    expect(await claimAudits()).toHaveLength(1);
+
+    expect((await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-a' })).json.error.reason).toBe(
+      'already_enrolled',
+    );
+    expect((await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-b' })).json.error.reason).toBe(
+      'token_device_limit',
+    );
+    const [, enrolled, full] = await claimAudits();
+    for (const [row, reason] of [
+      [enrolled, 'already_enrolled'],
+      [full, 'token_device_limit'],
+    ] as const) {
+      expect(row).toMatchObject({
+        organizationId: orgId,
+        siteId,
+        actorUserId: null,
+        result: 'failed',
+        targetType: 'enrollment',
+        targetId: created.id,
+        details: { via: 'room_token', reason },
+      });
+    }
+    expect(JSON.stringify(await claimAudits())).not.toContain(created.token);
+    expect(await app.db.db.select().from(devices)).toHaveLength(1);
+  });
+
   test('a retired device with the same machineId lets a new device enroll', async () => {
     const created = await createWinToken();
     const first = await winClaim(created.token);
