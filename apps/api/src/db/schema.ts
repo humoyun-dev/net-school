@@ -234,8 +234,11 @@ export const chromeosEnrollmentTokens = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     // Shu token yaratgan faol (retired emas) qurilmalar chegarasi; null — cheklanmagan. Re-key hisoblanmaydi.
     maxDevices: integer('max_devices'),
+    // Token qaysi OS claim'i uchun: `windows` xona tokeni mavjud qurilmani qayta kalitlamaydi, `chromeos`niki qayta kalitlaydi.
+    platform: text('platform').notNull().default('chromeos'),
   },
   (t) => [
+    check('chromeos_tokens_platform', sql`${t.platform} in ('chromeos', 'windows')`),
     foreignKey({
       name: 'chromeos_tokens_site_fk',
       columns: [t.organizationId, t.siteId],

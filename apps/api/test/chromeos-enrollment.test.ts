@@ -243,3 +243,115 @@ describe('ChromeOS enrollment tokens', () => {
     expect(list.status).toBe(403);
   });
 });
+
+// Windows xona tokeni: shu `nsk_` mexanizmi, lekin `platform: windows` — mavjud qurilmani HECH QACHON qayta kalitlamaydi.
+describe('Windows room tokens', () => {
+  const winReport = { ...report, os: 'windows', desktopSession: 'windows' };
+
+  async function createWinToken(extra: Record<string, unknown> = {}) {
+    const res = await app.request('POST', '/api/v1/enrollments/chromeos', {
+      body: { siteId, roomId, expiresInDays: 30, platform: 'windows', ...extra },
+      cookie: admin,
+    });
+    expect(res.status).toBe(201);
+    return res.json as { id: string; token: string; platform: string };
+  }
+
+  function winClaim(token: string, key: DeviceKey = makeDeviceKey(), extra: Record<string, unknown> = {}) {
+    const helper = makeDeviceKey();
+    return app.request('POST', '/api/v1/enrollments/claim', {
+      origin: null,
+      body: {
+        token,
+        publicKey: key.publicKey,
+        proof: key.sign(`NSCLAIM1\n${token}\n${key.publicKey}`),
+        hostname: 'pc-01.school.lan',
+        capabilities: winReport,
+        platform: 'windows',
+        machineId: 'guid-1',
+        helperPublicKey: helper.publicKey,
+        helperProof: helper.sign(`NSCLAIM1\n${token}\n${helper.publicKey}`),
+        ...extra,
+      },
+    });
+  }
+
+  test('a windows token enrolls PCs into its room, with machineId and helper key, and is not consumed', async () => {
+    const created = await createWinToken();
+    expect(created.platform).toBe('windows');
+    const a = await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-a' });
+    const b = await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-b', hostname: 'pc-02.school.lan' });
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+    expect(a.json.deviceId).not.toBe(b.json.deviceId);
+    const rows = await app.db.db.select().from(devices);
+    expect(rows).toHaveLength(2);
+    for (const d of rows) {
+      expect(d).toMatchObject({ roomId, siteId, chromeosTokenId: created.id });
+      expect(d.helperPublicKey).toEqual(expect.any(String));
+    }
+    expect(rows.map((d) => d.machineId).sort()).toEqual(['guid-a', 'guid-b']);
+    const list = await app.request('GET', `/api/v1/sites/${siteId}/enrollments/chromeos`, { cookie: admin });
+    expect(list.json.tokens[0]).toMatchObject({ platform: 'windows', status: 'active' });
+    const audits = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'device.claim'));
+    expect(audits).toHaveLength(2);
+    expect(audits[0]?.details).toMatchObject({ via: 'room_token' });
+  });
+
+  test('an active device with the same machineId is never re-keyed', async () => {
+    const created = await createWinToken();
+    const oldKey = makeDeviceKey();
+    const first = await winClaim(created.token, oldKey);
+    expect(first.status).toBe(201);
+    const [before] = await app.db.db.select().from(devices);
+    const again = await winClaim(created.token, makeDeviceKey());
+    expect(again.status).toBe(409);
+    expect(again.json.error).toMatchObject({ code: 'conflict', reason: 'already_enrolled' });
+    const rows = await app.db.db.select().from(devices);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.keyFingerprint).toBe(before?.keyFingerprint);
+    expect(Buffer.from(rows[0]?.publicKey ?? []).equals(Buffer.from(before?.publicKey ?? []))).toBe(true);
+    expect(rows[0]?.helperPublicKey).toBe(before?.helperPublicKey);
+  });
+
+  test('a retired device with the same machineId lets a new device enroll', async () => {
+    const created = await createWinToken();
+    const first = await winClaim(created.token);
+    await app.db.db.update(devices).set({ retiredAt: new Date(now) });
+    const second = await winClaim(created.token);
+    expect(second.status).toBe(201);
+    expect(second.json.deviceId).not.toBe(first.json.deviceId);
+    expect(await app.db.db.select().from(devices)).toHaveLength(2);
+  });
+
+  test('maxDevices, expiry and revocation reject windows claims', async () => {
+    const capped = await createWinToken({ maxDevices: 1 });
+    expect((await winClaim(capped.token, makeDeviceKey(), { machineId: 'guid-a' })).status).toBe(201);
+    const full = await winClaim(capped.token, makeDeviceKey(), { machineId: 'guid-b' });
+    expect(full.status).toBe(409);
+    expect(full.json.error).toMatchObject({ code: 'conflict', reason: 'token_device_limit' });
+
+    const revoked = await createWinToken();
+    expect(
+      (await app.request('POST', `/api/v1/enrollments/chromeos/${revoked.id}/revoke`, { cookie: admin })).status,
+    ).toBe(204);
+    expect((await winClaim(revoked.token, makeDeviceKey(), { machineId: 'guid-c' })).status).toBe(401);
+
+    const short = await createWinToken({ expiresInDays: 1 });
+    now += 86_400_000 + 1;
+    expect((await winClaim(short.token, makeDeviceKey(), { machineId: 'guid-d' })).status).toBe(401);
+    expect(await app.db.db.select().from(devices)).toHaveLength(1);
+  });
+
+  test('windows and chromeos tokens do not mix', async () => {
+    const win = await createWinToken();
+    const chromeos = await createToken();
+    // windows token + ChromeOS claim, chromeos token + Windows claim: ikkalasi ham rad.
+    expect((await claim(win.token)).status).toBe(401);
+    expect((await winClaim(chromeos.token)).status).toBe(401);
+    expect(await app.db.db.select().from(devices)).toHaveLength(0);
+    // Ikkalasi o'z platformasida ishlaydi.
+    expect((await winClaim(win.token)).status).toBe(201);
+    expect((await claim(chromeos.token)).status).toBe(201);
+  });
+});

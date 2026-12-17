@@ -46,6 +46,7 @@ export const CONFLICT_REASONS = [
   'campus_revoked',
   // ChromeOS claim: kalitning qurilmasi hisobdan chiqarilgan; qurilma hozir onlayn (re-key rad); token chegarasi to'lgan.
   'device_retired',
+  'already_enrolled',
   'device_active',
   'token_device_limit',
 ] as const;

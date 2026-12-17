@@ -34,6 +34,21 @@ describe('device contracts', () => {
     expect(claimRequestSchema.safeParse({ ...claim, ...helper, helperProof: 'not base64url!' }).success).toBe(false);
   });
 
+  test('claim platform and machineId come together; platform matches capabilities.os', () => {
+    const win = { ...claim, platform: 'windows', machineId: 'guid-1', capabilities: { ...report, os: 'windows' } };
+    expect(claimRequestSchema.safeParse(win).success).toBe(true);
+    const { machineId: _m, ...noMachine } = win;
+    expect(claimRequestSchema.safeParse(noMachine).success).toBe(false);
+    expect(claimRequestSchema.safeParse({ ...claim, machineId: 'guid-1' }).success).toBe(false);
+    expect(claimRequestSchema.safeParse({ ...win, capabilities: report }).success).toBe(false);
+    const chromeos = { ...claim, platform: 'chromeos', machineId: 'd-1', capabilities: { ...report, os: 'chromeos' } };
+    expect(claimRequestSchema.safeParse(chromeos).success).toBe(true);
+    expect(claimRequestSchema.safeParse({ ...chromeos, capabilities: { ...report, os: 'windows' } }).success).toBe(
+      false,
+    );
+    expect(claimRequestSchema.safeParse({ ...chromeos, platform: 'macos' }).success).toBe(false);
+  });
+
   test('capability report with 65 keys is rejected', () => {
     const many = (n: number) =>
       Object.fromEntries(
