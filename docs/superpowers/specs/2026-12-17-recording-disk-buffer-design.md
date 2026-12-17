@@ -22,7 +22,7 @@ v1'da bo'laklar kompyuter **xotirasida** (RAM, ~30 daqiqa) kutadi va `stop()` ul
 ### Companion
 
 - **Spool papka** (`app.getPath('userData')/recordings-spool/`): sink har bo'lakni shu papkaga fayl qilib yozadi. Fayl nomi declare uchun kerakli maydonlarni saqlaydi: `<lessonId>-<seq>-<startedAt>-<durationMs>.webm` (size va sha256 fayldan hisoblanadi). `lessonId` heartbeat'dan (`hb.lesson.id`) sink'ning `start()` opsiyasiga uzatiladi.
-- **SpoolUploader** (Companion umri davomida yashaydi, darsdan mustaqil): spool papkani ro'yxatlaydi, eng eskisidan (startedAt/seq bo'yicha) birma-bir yuklaydi, ack'dan keyin faylni o'chiradi. Ishga tushganda mavjud fayllarni oladi (crash/logoff/o'chirishdan keyin tiklanish). Doimiy 4xx (masalan a'zo bo'lmagan dars) — bo'lakni tashlaydi; vaqtinchalik (5xx/tarmoq) — backoff bilan qayta urinadi (F1 bilan bir xil).
+- **SpoolUploader** (Companion umri davomida yashaydi, darsdan mustaqil): spool papkani ro'yxatlaydi, eng eskisidan (startedAt/seq bo'yicha) birma-bir yuklaydi, ack'dan keyin faylni o'chiradi. Ishga tushganda mavjud fayllarni oladi (crash/logoff/o'chirishdan keyin tiklanish). Doimiy 4xx (masalan a'zo bo'lmagan dars; 401/408/409/429 dan tashqari — 409 `capability_unavailable` hub'da yozuv o'chirilganda keladi, bo'lak saqlanadi) — bo'lakni tashlaydi; faqat ENOENT bo'lsa o'qib bo'lmagan yozuv tashlanadi (EBUSY/EACCES/EIO — qayta uriniladi); vaqtinchalik (5xx/tarmoq) — backoff bilan qayta urinadi (F1 bilan bir xil).
 - **Capture sessiyasi** (`ScreenRecorder`): faqat yozib olishni boshqaradi (start/stop, holat). `stop()` endi spool'ni **tozalamaydi** — faqat capture'ni to'xtatadi. Holat (`recording`) capture + drainer holatidan hisoblanadi.
 - **Disk chegarasi:** spool ~1 GiB dan oshsa eng eski fayllar o'chadi (bu qarorim; disk arzon, ~9 soatlik oflayn; uzoqroq oflayn eng eskisini tashlaydi). RAM buferi olib tashlanadi.
 - **Maxfiylik:** bo'laklar o'quvchining o'z kompyuterida, app papkasida, qisqa muddat (yuklanguncha) turadi va ack'dan keyin o'chadi. Hujjatda aytiladi.
@@ -51,4 +51,5 @@ v1'da bo'laklar kompyuter **xotirasida** (RAM, ~30 daqiqa) kutadi va `stop()` ul
 ## Risklar
 
 - Haqiqiy Windows kompyuterda sinalmagan (asosiy funksiya kabi).
+- Spool foydalanuvchi profili ostida (`userData`): logoff'da profilni tozalaydigan (mandatory/temporary/roaming) lab PC'larda yuborilmagan yozuv yo'qoladi. Davomi: spool'ni kompyuter bo'yicha umumiy / SYSTEM egalik joyga (helper orqali) ko'chirish.
 - A'zolik tekshiruvi: `lesson_devices` qatori o'chirilgan (dars o'chirilgan) bo'lsa yuklash rad etiladi — bu to'g'ri (dars yo'q bo'lsa yozuvning uyi yo'q).

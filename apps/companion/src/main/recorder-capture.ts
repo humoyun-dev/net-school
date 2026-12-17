@@ -10,8 +10,9 @@ const START_TIMEOUT_MS = 15_000;
 const CANCELLED = 'recording cancelled';
 // stop(): renderer oxirgi bo'lakni yuborib 'stopped' deguncha kutish chegarasi (osilgan renderer to'xtatishni to'sib qo'ymasin).
 const FLUSH_TIMEOUT_MS = 8_000;
-const RENAME_RETRIES = 2;
-const RENAME_RETRY_MS = 150;
+// Windows antivirus/indekslovchi faylni soniyalab ushlashi mumkin: 5 urinish, kutish oshib boradi (100+200+300+400+500 = ~1.5 s).
+const RENAME_RETRIES = 5;
+const RENAME_RETRY_MS = 100;
 // Hub'ning maxSegmentBytes chegarasi (32 MiB): kattaroq bo'lak hech qachon qabul qilinmaydi va qayta urinishni to'sib qo'yardi.
 const MAX_SEGMENT_BYTES = 32 * 1024 * 1024;
 
@@ -252,7 +253,7 @@ export class ElectronRecorderSink implements RecordingSink {
         } catch (err) {
           const code = (err as NodeJS.ErrnoException).code;
           if (attempt >= RENAME_RETRIES || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err;
-          await new Promise((r) => setTimeout(r, RENAME_RETRY_MS));
+          await new Promise((r) => setTimeout(r, RENAME_RETRY_MS * (attempt + 1)));
         }
       }
     } catch (err) {

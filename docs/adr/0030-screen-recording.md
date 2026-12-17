@@ -29,7 +29,8 @@ Arxitektura spesifikatsiyasi avval yozuv uchun "ko'rinadigan holat" talab qilgan
 
 ## Cheklovlar / Qoldiq risklar
 
-- Diskka yozadigan bufer bilan hal qilindi (pastdagi qo'shimchaga qarang): dars tugashi, logoff va qayta ishga tushish yozuvni yo'qotmaydi, oxirgi to'liq bo'lmagan segment ham yuboriladi. Qoldiq: PC'dagi 1 GiB spool chegarasidan oshadigan juda uzoq oflayn davrda eng eski segmentlar baribir tashlanadi.
+- Diskka yozadigan bufer bilan hal qilindi (pastdagi qo'shimchaga qarang): dars tugashi, logoff (profil saqlanib qolsa) va qayta ishga tushish yozuvni yo'qotmaydi, oxirgi to'liq bo'lmagan segment ham yuboriladi. Qoldiq: PC'dagi 1 GiB spool chegarasidan oshadigan juda uzoq oflayn davrda eng eski segmentlar baribir tashlanadi.
+- Spool o'quvchining foydalanuvchi profili ostida (`app.getPath('userData')`, har OS-foydalanuvchiga alohida). Logoff'da foydalanuvchi papkasini o'chiradigan profil (mandatory/temporary/roaming profil, ba'zi lab PC'lar) yuborilmagan yozuvni yo'qotadi: bunday PC'larda logoff'dan omon qolish kafolatlanmaydi. Rejalashtirilgan davomi: spool'ni kompyuter bo'yicha umumiy / SYSTEM egalik joyga (helper orqali) ko'chirish.
 - Ekranni olish dars o'rtasida o'lsa (ekran qulfi, secure desktop, ekran o'lchami o'zgarishi, monitor uyqusi), yozuv to'xtaydi va holat `unsupported` bo'ladi; dars ichida avtomatik qayta boshlash yo'q.
 - `seq` — epoch-soniya (int32): 2038 gacha yaroqli.
 - Olish yashirin Electron oynasida ishlaydi; **haqiqiy Windows kompyuterida sinalmagan**: yashirin oynada MediaRecorder'ning sekinlashtirilishi, uchdan-uchga yuklash, haqiqiy track-end, HiDPI/ko'p monitor, ishga tushishda spool'ni tiklash.
@@ -44,7 +45,7 @@ Sana: 2026-12-17 · Dizayn: [recording-disk-buffer-design](../superpowers/specs/
 
 Yuqoridagi "kompyuterdagi bufer RAM'da" va "oxirgi segment tashlanadi" cheklovlari olib tashlandi.
 
-- **Bufer diskda.** Companion har segmentni doimiy spool papkasiga (`userData/recordings-spool/`) yozadi: avval vaqtinchalik fayl, keyin rename, shuning uchun faqat tugallangan fayllar o'qiladi. `SpoolUploader` papkani eng eskisidan boshlab, darsdan mustaqil bo'shatadi va yangi fayllarni kuzatib turadi; dars tugashi, logoff yoki ilovani qayta ishga tushirish uni to'xtatmaydi (ishga tushganda spool tiklanadi).
+- **Bufer diskda.** Companion har segmentni doimiy spool papkasiga (`userData/recordings-spool/`) yozadi: avval vaqtinchalik fayl, keyin rename, shuning uchun faqat tugallangan fayllar o'qiladi. `SpoolUploader` papkani eng eskisidan boshlab, darsdan mustaqil bo'shatadi va yangi fayllarni kuzatib turadi; dars tugashi, logoff yoki ilovani qayta ishga tushirish uni to'xtatmaydi (ishga tushganda spool tiklanadi) — profil logoff'da tozalanmasa. Hub yozuvni o'chirib qo'ysa (`409 capability_unavailable`) bo'laklar o'chirilmaydi, qayta uriniladi; o'qishdagi vaqtinchalik xatolar (EBUSY/EACCES/EIO) ham, faqat ENOENT dan tashqari, bo'lakni tashlamaydi.
 - `ScreenRecorder.stop()` yuborilmagan yozuvni tashlamaydi va oxirgi to'liq bo'lmagan segmentni (~60 s gacha) ham yozib qo'yadi.
 - **Disk chegarasi 1 GiB:** oshsa eng eski segmentlar o'chiriladi. Osilib qolgan yuklash `stop()` da to'xtatiladi, shuning uchun o'chirish/yopish bloklanmaydi.
 - **Hub tomoni.** `declare` endi kompyuter a'zo bo'lgan har qanday dars uchun segment qabul qiladi, dars tugagan bo'lsa ham. Tekshiruv a'zolikka asoslangan (shu kompyuter va dars uchun `lesson_devices` qatori), shuning uchun kompyuter faqat o'zi qatnashgan darslarga yuklay oladi (xavfsizlik). Yozuvni olish baribir faqat faol darsda (direktiva); tugagan darsdan keyin yuklangan to'plam shu darsga bog'lanadi.

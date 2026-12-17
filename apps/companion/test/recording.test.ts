@@ -208,12 +208,12 @@ describe('screen recorder (capture only)', () => {
 });
 
 describe('isPermanentUploadError', () => {
-  test('hub 4xx except 401/408/429 is permanent', () => {
-    for (const status of [400, 403, 404, 409, 413])
+  test('hub 4xx except 401/408/409/429 is permanent', () => {
+    for (const status of [400, 403, 404, 413])
       expect(isPermanentUploadError(new HubError('http', 'x', status))).toBe(true);
   });
-  test('401, 408, 429, 5xx, network errors and non-hub errors are transient', () => {
-    for (const status of [401, 408, 429, 500, 503])
+  test('401, 408, 409, 429, 5xx, network errors and non-hub errors are transient', () => {
+    for (const status of [401, 408, 409, 429, 500, 503])
       expect(isPermanentUploadError(new HubError('http', 'x', status))).toBe(false);
     expect(isPermanentUploadError(new HubError('network', 'x'))).toBe(false);
     expect(isPermanentUploadError(new Error('x'))).toBe(false);
@@ -352,20 +352,60 @@ describe('spool uploader (fake store and uploader)', () => {
     await f.uploader.stop();
   });
 
-  test('an unreadable entry is dropped and the queue advances', async () => {
+  test('a hub 409 (recording disabled on the hub) keeps the spooled segment and retries', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0)]);
+    f.up.upload = async (s) => {
+      f.up.attempts.push(s.seq);
+      throw new HubError('http', 'capability_unavailable', 409);
+    };
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.store.removed).toEqual([]);
+    expect(f.uploader.state()).toBe('buffering');
+    const first = f.up.attempts.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.up.attempts.length).toBeGreaterThan(first); // qayta uriniladi
+    expect(f.store.removed).toEqual([]);
+    await f.uploader.stop();
+  });
+
+  test('a transiently locked entry (EBUSY) is retried and not removed', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = spool([entry(0)]);
+    const read = f.store.read;
+    let locked = true;
+    f.store.read = async (key) => {
+      if (locked) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return read(key);
+    };
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.store.removed).toEqual([]);
+    expect(f.up.attempts).toEqual([]);
+    locked = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.up.attempts).toEqual([0]);
+    expect(f.store.removed).toEqual(['k0']);
+    warn.mockRestore();
+    await f.uploader.stop();
+  });
+
+  test('a vanished entry (ENOENT) is dropped and the queue advances', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const f = spool([entry(0), entry(1)]);
     const read = f.store.read;
     f.store.read = async (key) => {
-      if (key === 'k0') throw Object.assign(new Error('boom'), { code: 'EACCES' });
+      if (key === 'k0') throw Object.assign(new Error('boom'), { code: 'ENOENT' });
       return read(key);
     };
     f.uploader.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(f.up.attempts).toEqual([1]);
     expect(f.store.removed).toEqual(['k0', 'k1']);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ENOENT'));
     warn.mockRestore();
     await f.uploader.stop();
   });

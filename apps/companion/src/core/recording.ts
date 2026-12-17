@@ -59,11 +59,14 @@ export interface RecordingUploader {
   upload(seg: RecordingSegment, signal?: AbortSignal): Promise<void>;
 }
 
-// Hub HTTP 4xx (408/429/401 dan tashqari) — qayta urinish foyda bermaydi. 401 tiklanadigan (qayta imzo, qayta ro'yxatdan
-// o'tish, soat tuzatilishi): uzilish paytidagi zaxira yo'qolmasin. 403 (qurilma darsga a'zo emas) hech qachon o'tmaydi.
+// Hub HTTP 4xx (401/408/409/429 dan tashqari) — qayta urinish foyda bermaydi. 401 tiklanadigan (qayta imzo, qayta ro'yxatdan
+// o'tish, soat tuzatilishi): uzilish paytidagi zaxira yo'qolmasin. 409 (`capability_unavailable`: hubda yozuv vaqtincha
+// o'chirilgan / rolling deploy) — "hozir emas": spool o'chirilmasligi shart, qayta uriniladi. 403 (qurilma darsga a'zo emas) hech qachon o'tmaydi.
 export function isPermanentUploadError(e: unknown): boolean {
   if (!(e instanceof HubError) || e.kind !== 'http' || e.status === null) return false;
-  return e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 408 && e.status !== 429;
+  return (
+    e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 408 && e.status !== 409 && e.status !== 429
+  );
 }
 
 export type RecordingState = 'off' | 'on' | 'unsupported';
@@ -265,8 +268,13 @@ export class SpoolUploader {
       try {
         bytes = await this.#store.read(e.key);
       } catch (err) {
-        // O'qib bo'lmaydigan fayl (buzilgan, ruxsat, yo'q) foydasiz: tashlanadi, navbatni to'sib qo'ymaydi. Baytlar log'ga yozilmaydi.
-        console.warn(`recording: dropping unreadable spool entry (${errReason(err)})`);
+        // Faqat fayl haqiqatan yo'q (ENOENT: evict/remove poygasi) bo'lsa tashlanadi. EBUSY/EACCES/EIO (antivirus/indekslovchi
+        // vaqtincha ushlab turgan Windows fayli) vaqtinchalik: o'chirilmaydi, backoff bilan qayta uriniladi. Baytlar log'ga yozilmaydi.
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn(`recording: spool entry unreadable, will retry (${errReason(err)})`);
+          return 'retry';
+        }
+        console.warn(`recording: dropping vanished spool entry (${errReason(err)})`);
         dropped = true;
         bytes = Buffer.alloc(0);
       }
