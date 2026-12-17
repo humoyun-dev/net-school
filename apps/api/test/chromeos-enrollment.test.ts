@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { auditEvents, chromeosEnrollmentTokens, devices } from '../src/db/schema.ts';
+import { AuditWriter } from '../src/modules/audit/audit.writer.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey } from './support/device.ts';
 import { loginAs } from './support/login.ts';
@@ -295,7 +296,8 @@ describe('Windows room tokens', () => {
     expect(list.json.tokens[0]).toMatchObject({ platform: 'windows', status: 'active' });
     const audits = await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'device.claim'));
     expect(audits).toHaveLength(2);
-    expect(audits[0]?.details).toMatchObject({ via: 'room_token' });
+    // Token id'si `enrollmentRef`da (AuditWriter `token` so'zli kalitlarni tashlaydi).
+    expect(audits[0]?.details).toMatchObject({ via: 'room_token', enrollmentRef: created.id });
   });
 
   test('an active device with the same machineId is never re-keyed', async () => {
@@ -344,6 +346,17 @@ describe('Windows room tokens', () => {
     }
     expect(JSON.stringify(await claimAudits())).not.toContain(created.token);
     expect(await app.db.db.select().from(devices)).toHaveLength(1);
+  });
+
+  test('a failing audit write still answers the original 409 refusal', async () => {
+    const created = await createWinToken();
+    expect((await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-a' })).status).toBe(201);
+    const spy = vi.spyOn(app.get<AuditWriter>(AuditWriter), 'write').mockRejectedValueOnce(new Error('audit down'));
+    const again = await winClaim(created.token, makeDeviceKey(), { machineId: 'guid-a' });
+    spy.mockRestore();
+    expect(again.status).toBe(409);
+    expect(again.json.error).toMatchObject({ code: 'conflict', reason: 'already_enrolled' });
+    expect(await app.db.db.select().from(auditEvents).where(eq(auditEvents.result, 'failed'))).toHaveLength(0);
   });
 
   test('a retired device with the same machineId lets a new device enroll', async () => {

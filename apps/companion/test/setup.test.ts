@@ -470,7 +470,7 @@ describe('real ports against an HTTPS stub hub', () => {
     expect(await ports.autoBind()).toBe(expected);
   });
 
-  test('autoBind: 200 binds, 5xx is unreachable, an unknown 409 is an error', async () => {
+  test('autoBind: 200 binds, 5xx and 429 are unreachable, an unknown 409 is an error', async () => {
     const bound = await setupPorts((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ meshNodeId: 'n1' }));
@@ -478,6 +478,8 @@ describe('real ports against an HTTPS stub hub', () => {
     expect(await bound.ports.autoBind()).toBe('bound');
     const down = await setupPorts((_req, res) => envelope(res, 503, 'upstream_unavailable'));
     expect(await down.ports.autoBind()).toBe('unreachable');
+    const busy = await setupPorts((_req, res) => envelope(res, 429, 'rate_limited'));
+    expect(await busy.ports.autoBind()).toBe('unreachable');
     const other = await setupPorts((_req, res) => envelope(res, 409, 'conflict', 'something_else'));
     expect(await other.ports.autoBind()).toBe('error');
   });

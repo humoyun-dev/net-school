@@ -215,8 +215,9 @@ export function realPorts(
           if (e.reason === 'device_bound_elsewhere') err("bu MeshAgent tuguni boshqa qurilmaga bog'langan");
           return bindOutcome[e.reason] as BindResult;
         }
-        // Tarmoq, TLS, timeout va 5xx — vaqtinchalik: core qayta uradi (xabar oxirida).
-        if (e instanceof HubError && (e.kind !== 'http' || (e.status ?? 0) >= 500)) return 'unreachable';
+        // Tarmoq, TLS, timeout, 5xx va 429 (hub band) — vaqtinchalik: core qayta uradi (xabar oxirida).
+        if (e instanceof HubError && (e.kind !== 'http' || (e.status ?? 0) >= 500 || e.status === 429))
+          return 'unreachable';
         err(
           `avtomatik bog'lash so'rovi xato berdi (${e instanceof HubError ? [e.code ?? e.kind, e.reason].filter(Boolean).join(' ') : "noma'lum"})`,
         );
