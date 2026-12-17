@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   eventsResponseSchema,
+  openDeviceRemoteSessionRequestSchema,
   openRemoteSessionRequestSchema,
   remoteSessionSchema,
   remoteTicketSchema,
@@ -31,6 +32,13 @@ describe('remote session contracts', () => {
     expect(openRemoteSessionRequestSchema.safeParse({ deviceId: id(3), mode: 'shell' }).success).toBe(false);
     expect(openRemoteSessionRequestSchema.safeParse({ deviceId: id(3) }).success).toBe(false);
     expect(openRemoteSessionRequestSchema.safeParse({ deviceId: 'not-a-uuid', mode: 'view' }).success).toBe(false);
+  });
+
+  test('a session without a lesson is valid; the device route takes only a mode', () => {
+    expect(remoteSessionSchema.safeParse({ ...session, lessonId: null }).success).toBe(true);
+    expect(openDeviceRemoteSessionRequestSchema.safeParse({ mode: 'control' }).success).toBe(true);
+    expect(openDeviceRemoteSessionRequestSchema.safeParse({ mode: 'shell' }).success).toBe(false);
+    expect(openDeviceRemoteSessionRequestSchema.safeParse({ mode: 'view', deviceId: id(3) }).success).toBe(false);
   });
 
   test('unknown fields are rejected', () => {

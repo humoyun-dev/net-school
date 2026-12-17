@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { type AgentStatus, CompanionAgent } from '../core/agent.ts';
@@ -14,6 +15,7 @@ import { LockPolicy } from '../core/lock-policy.ts';
 import { loadEnrollment, machineDir } from '../core/machine-store.ts';
 import { OverlayController } from '../core/overlay.ts';
 import { hubPolicyDeps, PolicySync, type WebPolicyPush } from '../core/policy-sync.ts';
+import { ScreenRecorder, SpoolUploader } from '../core/recording.ts';
 import { watchAppReplaced } from '../core/relaunch-watch.ts';
 import { ShowController } from '../core/show.ts';
 import { ThumbnailUploader } from '../core/thumbnails.ts';
@@ -22,6 +24,9 @@ import { WallpaperImages } from '../core/wallpaper-image.ts';
 import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
 import { currentSessionId, platformFacts } from './platform.ts';
+import { ElectronRecorderSink } from './recorder-capture.ts';
+import { FileSpoolStore } from './recording-spool.ts';
+import { HubRecordingUploader } from './recording-upload.ts';
 import { hardenSession } from './security.ts';
 import { createTray } from './tray.ts';
 import { startWebPipe, webPipeName, webSocketPath } from './web-pipe.ts';
@@ -34,6 +39,17 @@ import { WindowsRegistry } from './windows-registry.ts';
 const here = __dirname;
 // esbuild `define` (scripts/build.mjs): faqat e2e test build'ida true.
 declare const __NETSCHOOL_TEST_BUILD__: boolean;
+
+// Ishga tushganda: RAM davridagi eski `recordings-tmp`, yarim yozilgan `.part` va qolib ketgan yuklash temp'lari o'chiriladi
+// (tugallangan `*.webm` spool'da qoladi). Best-effort: xato ishga tushishni to'smaydi.
+async function cleanRecordingLeftovers(userData: string, spoolDir: string, uploadTmp: string): Promise<void> {
+  await rm(join(userData, 'recordings-tmp'), { recursive: true, force: true }).catch(() => undefined);
+  await rm(uploadTmp, { recursive: true, force: true }).catch(() => undefined);
+  await mkdir(spoolDir, { recursive: true }).catch(() => undefined);
+  for (const name of await readdir(spoolDir).catch(() => [] as string[])) {
+    if (name.endsWith('.part')) await rm(join(spoolDir, name), { force: true }).catch(() => undefined);
+  }
+}
 
 async function main(): Promise<void> {
   // Bitta OS user ichida bitta nusxa; per-user holat katalogi testlar uchun almashtiriladi.
@@ -180,6 +196,28 @@ async function main(): Promise<void> {
     ipcMain.on('show:failed', (event) => {
       if (windows.isShowSender(event.sender)) show.windowFailed();
     });
+    // Ekran yozuvi (faqat o'rnatilgan Windows ilovasi): sink bo'laklarni diskdagi spool'ga yozadi, SpoolUploader
+    // uni darsdan mustaqil (qayta ishga tushirish/logoff'dan keyin ham) hub'ga bo'shatadi.
+    let recording: ScreenRecorder | null = null;
+    let recordingUploader: SpoolUploader | null = null;
+    if (app.isPackaged && process.platform === 'win32') {
+      const userData = app.getPath('userData');
+      const spoolDir = join(userData, 'recordings-spool');
+      const uploadTmp = join(userData, 'recordings-upload-tmp');
+      await cleanRecordingLeftovers(userData, spoolDir, uploadTmp);
+      recordingUploader = new SpoolUploader({
+        store: new FileSpoolStore(spoolDir),
+        uploader: new HubRecordingUploader({ hub, dir: uploadTmp }),
+        maxSpoolBytes: 1024 * 1024 * 1024,
+      });
+      recording = new ScreenRecorder({
+        sink: new ElectronRecorderSink({
+          preload: join(here, 'recorder-preload.cjs'),
+          rendererDir: join(here, 'renderer'),
+          spoolDir,
+        }),
+      });
+    }
     const agent = new CompanionAgent({
       hub,
       show,
@@ -187,6 +225,8 @@ async function main(): Promise<void> {
       overlay,
       commands,
       thumbnails,
+      recording,
+      recordingUploader,
       policy,
       facts: async () => ({
         ...(await platformFacts(hardLockFacts)),

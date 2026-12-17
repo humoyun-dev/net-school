@@ -1,6 +1,10 @@
 import { createPrivateKey } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makeCert } from '@netschool/test-support';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ThumbnailWatch } from '../../api/src/modules/thumbnails/thumbnail-watch.ts';
 import { startTestApp, type TestApp } from '../../api/test/support/app.ts';
 import { seedDevice } from '../../api/test/support/device.ts';
 import { issueCommand, startLesson } from '../../api/test/support/lesson.ts';
@@ -15,6 +19,7 @@ import { HubClient } from '../src/core/hub-client.ts';
 import { type DeviceIdentity, generateDeviceKey, RequestSigner } from '../src/core/identity.ts';
 import { OverlayController } from '../src/core/overlay.ts';
 import { hubPolicyDeps, PolicySync } from '../src/core/policy-sync.ts';
+import type { ScreenRecorder } from '../src/core/recording.ts';
 import type { ThumbnailUploader } from '../src/core/thumbnails.ts';
 
 // Har test to'liq hub (ilova, DB, TLS) ishga tushiradi: to'liq suite yukida 5 s yetmaydi.
@@ -54,8 +59,11 @@ interface World {
   close(): Promise<void>;
 }
 
-async function world(): Promise<World> {
-  const app = await startTestApp();
+async function world(opts: { recordings?: boolean } = {}): Promise<World> {
+  const recDir = opts.recordings ? mkdtempSync(join(tmpdir(), 'ns-agent-rec-')) : null;
+  const app = await startTestApp(
+    recDir ? { recordings: { dir: recDir, maxSegmentBytes: 5000, quotaBytes: 12_000, retentionDays: 7 } } : {},
+  );
   const { orgId, siteId } = await seedOrg(app.db.db);
   await seedUser(app.db.db, orgId, 'admin1', [{ role: 'school_admin', siteId }]);
   const admin = await loginAs(app, 'admin1');
@@ -74,6 +82,7 @@ async function world(): Promise<World> {
     close: async () => {
       for (const r of running.splice(0)) await r.stop();
       await closeHub();
+      if (recDir) rmSync(recDir, { recursive: true, force: true });
     },
   };
 }
@@ -116,6 +125,9 @@ function makeAgent(
     sources?: ClockSources;
     facts?: () => Promise<PlatformFacts>;
     thumbnails?: ThumbnailUploader | null;
+    recording?: ScreenRecorder | null;
+    recordingUploader?: { start(): void; stop(): Promise<void>; state(): 'idle' | 'uploading' | 'buffering' } | null;
+    show?: { onHeartbeat(showId: string | null): Promise<void> };
     policy?: (hub: HubClient, cache: StateCache) => PolicySync;
   } = {},
 ): Run {
@@ -140,6 +152,9 @@ function makeAgent(
       overlay,
       commands,
       thumbnails: over.thumbnails ?? null,
+      recording: over.recording ?? null,
+      recordingUploader: over.recordingUploader ?? null,
+      ...(over.show ? { show: over.show } : {}),
       facts: over.facts ?? (async () => WINDOWS),
       onStatus: (s) => statuses.push(s),
       ...(over.policy ? { policy: over.policy(hub, cache) } : {}),
@@ -377,6 +392,155 @@ describe('companion agent', () => {
       expect(end.status).toBe(200);
       await eventually(() => run.last().thumbnails === 'off' && run.last().lessonId === null);
       expect(uploader.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('the recording directive starts the recorder with the lesson and stops it when the lesson ends', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity, lessonId } = await lessonWithDevice(w);
+      let state = 'on';
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => state };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { recording: recorder as unknown as ScreenRecorder });
+      await run.agent.start();
+      await eventually(() => recorder.start.mock.calls.length > 0);
+      expect(recorder.start).toHaveBeenCalledWith({
+        lessonId,
+        segmentSeconds: 60,
+        fps: 2,
+        maxWidth: 1280,
+        bitrateKbps: 250,
+      });
+      await eventually(() => run.last().recording === 'on');
+      state = 'unsupported';
+      await eventually(() => run.last().recording === 'unsupported');
+
+      const end = await w.app.request('POST', `/api/v1/lessons/${lessonId}/end`, {
+        cookie: w.admin,
+        headers: { 'idempotency-key': `end-${lessonId}` },
+      });
+      expect(end.status).toBe(200);
+      state = 'off';
+      await eventually(() => run.last().recording === 'off' && run.last().lessonId === null);
+      expect(recorder.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('the spool uploader outlives the lesson: capture off + uploader buffering reports buffering', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity } = await lessonWithDevice(w);
+      let upState: 'idle' | 'uploading' | 'buffering' = 'buffering';
+      const uploader = { start: vi.fn(), stop: vi.fn(async () => {}), state: () => upState };
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => 'off' };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, {
+        recording: recorder as unknown as ScreenRecorder,
+        recordingUploader: uploader,
+      });
+      await run.agent.start();
+      expect(uploader.start).toHaveBeenCalledTimes(1);
+      await eventually(() => run.last().recording === 'buffering');
+      upState = 'uploading';
+      await eventually(() => run.last().recording === 'uploading');
+      upState = 'idle';
+      await eventually(() => run.last().recording === 'off');
+      expect(uploader.stop).not.toHaveBeenCalled(); // dars bilan emas, agent bilan to'xtaydi
+      await run.agent.stop();
+      expect(uploader.stop).toHaveBeenCalledTimes(1);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('an in-flight heartbeat does not start the recorder after the agent was stopped', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity } = await lessonWithDevice(w);
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => 'on' };
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const onHeartbeat = vi.fn(() => gate);
+      const run = makeAgent(w.app.origin, w.app.ca, identity, {
+        recording: recorder as unknown as ScreenRecorder,
+        show: { onHeartbeat },
+      });
+      await run.agent.start();
+      await eventually(() => onHeartbeat.mock.calls.length > 0);
+      const stopping = run.agent.stop(); // heartbeat hali show'da kutmoqda
+      release();
+      await stopping;
+      expect(recorder.start).not.toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('starts thumbnails on a top-level directive without a lesson', async () => {
+    const w = await world();
+    try {
+      const roomId = await seedRoom(w.app.db.db, w.orgId, w.siteId, `room-${++roomCounter}`);
+      const key = generateDeviceKey();
+      const deviceId = await seedDevice(w.app.db.db, w.orgId, w.siteId, key.publicKey, { roomId });
+      const identity: DeviceIdentity = {
+        deviceId,
+        publicKey: key.publicKey,
+        privateKey: createPrivateKey(key.privateKeyPem),
+      };
+      const uploader = { start: vi.fn(), stop: vi.fn() };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { thumbnails: uploader as unknown as ThumbnailUploader });
+      await run.agent.start();
+      await eventually(() => run.last().hub === 'online');
+      expect(uploader.start).not.toHaveBeenCalled();
+
+      const release = w.app.get<ThumbnailWatch>(ThumbnailWatch).watch([deviceId]);
+      await eventually(() => uploader.start.mock.calls.length > 0);
+      expect(uploader.start).toHaveBeenCalledWith({ intervalMs: 1_000, maxWidth: 480 });
+      expect(run.last().lessonId).toBeNull();
+      expect(run.last().thumbnails).toBe('on');
+
+      release();
+      await eventually(() => run.last().thumbnails === 'off');
+      expect(uploader.stop).toHaveBeenCalled();
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('restarts the thumbnail stream when the lesson changes', async () => {
+    const w = await world();
+    try {
+      const roomId = await seedRoom(w.app.db.db, w.orgId, w.siteId, `room-${++roomCounter}`);
+      const key = generateDeviceKey();
+      const deviceId = await seedDevice(w.app.db.db, w.orgId, w.siteId, key.publicKey, { roomId });
+      const identity: DeviceIdentity = {
+        deviceId,
+        publicKey: key.publicKey,
+        privateKey: createPrivateKey(key.privateKeyPem),
+      };
+      const uploader = { start: vi.fn(), stop: vi.fn() };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { thumbnails: uploader as unknown as ThumbnailUploader });
+      await run.agent.start();
+      const release = w.app.get<ThumbnailWatch>(ThumbnailWatch).watch([deviceId]);
+      await eventually(() => uploader.start.mock.calls.length > 0);
+      // Dars id'si o'zgarmagan heartbeat'lar (va birinchisi) oqimni qayta ulamaydi.
+      const seen = run.statuses.length;
+      await eventually(() => run.statuses.length > seen + 3);
+      expect(uploader.stop).not.toHaveBeenCalled();
+
+      await startLesson(w.app, w.admin, roomId);
+      await eventually(() => run.last().lessonId !== null);
+      await eventually(() => uploader.stop.mock.calls.length > 0);
+      expect(uploader.stop).toHaveBeenCalledTimes(1);
+      // stop() dan keyin start(): oqim yangi dars doirasiga darhol bog'lanadi.
+      const stopAt = uploader.stop.mock.invocationCallOrder[0] ?? 0;
+      expect(uploader.start.mock.invocationCallOrder.some((n) => n > stopAt)).toBe(true);
+      release();
     } finally {
       await w.close();
     }

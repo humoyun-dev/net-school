@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiProvider } from '../src/api/api-context.tsx';
 import { type Api, ApiFailure } from '../src/api/client.ts';
-import { RemotePanel } from '../src/classroom/remote-panel.tsx';
+import { RemotePanel, viewerApi } from '../src/classroom/remote-panel.tsx';
 import { LocaleProvider } from '../src/i18n/i18n.tsx';
 
 afterEach(cleanup);
@@ -184,5 +184,20 @@ describe('remote panel', () => {
       document.dispatchEvent(new Event('fullscreenchange'));
     });
     expect(unlock).toHaveBeenCalled();
+  });
+});
+
+describe('viewerApi', () => {
+  test('viewerApi opens a device session when there is no lesson', async () => {
+    const send = vi.fn(async () => session);
+    const api = { get: vi.fn(), send } as unknown as Api;
+    await viewerApi(api).openSession(null, id(3), 'control', 'key-1');
+    expect(send).toHaveBeenCalledWith(
+      'POST',
+      `/api/v1/devices/${id(3)}/remote-sessions`,
+      { mode: 'control' },
+      expect.anything(),
+      { idempotencyKey: 'key-1' },
+    );
   });
 });

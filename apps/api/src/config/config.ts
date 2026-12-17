@@ -24,6 +24,8 @@ export interface ApiConfig {
   software?: { dir: string; maxBytes: number; publishers: string[]; updateKey?: string | null } | null;
   // P2b: dars fayllari (FILES_DIR); null — o'chiq.
   files?: { dir: string; maxBytes: number; quotaBytes: number; retentionDays: number } | null;
+  // Ekran yozuvi (RECORDINGS_DIR); null — o'chiq.
+  recordings?: { dir: string; quotaBytes: number; retentionDays: number; maxSegmentBytes: number } | null;
   // P2a: media server (LiveKit) — ichki HTTP manzili va API kaliti; null — o'qituvchi ekranini uzatish o'chiq.
   media?: { url: string; apiKey: string; apiSecret: string } | null;
   // P3c: kampus hub'i — markaz manzili, markaz CA'si (pin) va maxfiy kalit fayli; null — standalone.
@@ -139,6 +141,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     retentionDays: number('FILES_RETENTION_DAYS', 30, 3650),
   };
 
+  const recordingsDir = read(env, 'RECORDINGS_DIR') || null;
+  const recordingLimits = {
+    retentionDays: number('RECORDINGS_RETENTION_DAYS', 14, 3650),
+    quotaBytes: number('RECORDINGS_QUOTA_BYTES', 2 ** 40, Number.MAX_SAFE_INTEGER),
+    maxSegmentBytes: number('RECORDINGS_MAX_SEGMENT_BYTES', 32 * 1024 ** 2, 2 ** 31 - 1),
+  };
+
   const mediaUrl = read(env, 'LIVEKIT_URL') || null;
   let media: { url: string; apiKey: string; apiSecret: string } | null = null;
   if (mediaUrl) {
@@ -181,6 +190,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
       ? { dir: packagesDir, maxBytes: Math.min(maxBytes, 2 ** 31 - 1), publishers, updateKey }
       : null,
     files: filesDir ? { dir: filesDir, ...fileLimits } : null,
+    recordings: recordingsDir ? { dir: recordingsDir, ...recordingLimits } : null,
     media,
     campus,
   };

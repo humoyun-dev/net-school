@@ -1,6 +1,7 @@
 import {
   deviceCommandSchema,
   type HeartbeatLesson,
+  type HeartbeatResponse,
   heartbeatResponseSchema,
   helpRequestSchema,
   type PolicyHint,
@@ -77,9 +78,12 @@ async function beat(): Promise<boolean> {
   const device = await deviceHub();
   if (!device) return false;
   let lesson: HeartbeatLesson | null;
+  let thumbnails: HeartbeatResponse['thumbnails'];
   let policy: PolicyHint | undefined;
   try {
-    ({ lesson, policy } = heartbeatResponseSchema.parse(await device.hub.json('POST', '/api/v1/device/heartbeat', {})));
+    ({ lesson, policy, thumbnails } = heartbeatResponseSchema.parse(
+      await device.hub.json('POST', '/api/v1/device/heartbeat', {}),
+    ));
   } catch (err) {
     // Hub bir marta soatni moslab qayta imzolagan; yana 401 — kalitimiz endi qurilmaniki emas.
     if (err instanceof HubError && err.status === 401) {
@@ -92,7 +96,8 @@ async function beat(): Promise<boolean> {
     return true;
   }
   await applyHeartbeat(lesson);
-  syncThumbnails(device.hub, lesson?.thumbnails ?? null);
+  // Dars yo'riqnomasi birinchi; darssiz admin kuzatuvi yuqori darajada keladi.
+  syncThumbnails(device.hub, lesson?.thumbnails ?? thumbnails ?? null);
   await syncPolicy(device.hub, policy);
   // Blok matni va natijasi buyruq orqali: tarmoq xatosida buyruq keyingi heartbeat'da qayta yetkaziladi.
   // Faqat dars paytida tortiladi: aks holda hub'ning dars tugagani haqidagi "kompyuter N daqiqadan keyin qayta

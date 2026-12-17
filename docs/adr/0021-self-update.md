@@ -44,4 +44,4 @@ Qoldiq risklar:
 - Haqiqiy Mac/Linux kompyuterda sinalmagan (Go testlari soxta `systemctl`/`launchctl` bilan; runbook qatorlari `pending`). Ayniqsa: macOS'da `Setsid` bilan ishga tushgan o'rnatuvchi helper job'i `bootout` qilinganda omon qolishi (launchd job process group'ini o'ldiradi deb hisoblangan) va `systemd-run` `StandardOutput=append:` logi.
 - Paket menejeri bazasi (`dpkg -l`, `rpm -q`, `pkgutil`) dastlab o'rnatilgan versiyani ko'rsatadi; paketni olib tashlash ishlaydi, lekin faqat yangilash qo'shgan fayllar `/opt/netschool/companion`da qolishi mumkin.
 - Ad-hoc imzo har relizda o'zgaradi: macOS yangilashdan keyin Screen Recording ruxsatini qayta so'rashi mumkin ([ADR 0029](0029-unix-packages.md)).
-- Migratsiya `0037_stormy_enchantress` boshqa ochiq PR'dagi `0037` bilan to'qnashadi: ikkinchi merge qilingan PR migratsiyani qayta yaratadi.
+- Migratsiya: `0040_fancy_marrow` (`software_packages.arch`; merge paytida boshqa PR'lar bilan to'qnashmasligi uchun qayta yaratilgan).

@@ -5,6 +5,7 @@ import { LessonFilesModule } from '../lesson-files/lesson-files.module.ts';
 import { LessonsModule } from '../lessons/lessons.module.ts';
 import { MediaModule } from '../media/media.module.ts';
 import { PolicyModule } from '../policy/policy.module.ts';
+import { RecordingsModule } from '../recordings/recordings.module.ts';
 import { RemoteSessionsModule } from '../remote-sessions/remote-sessions.module.ts';
 import { SoftwareModule } from '../software/software.module.ts';
 import { MaintenanceWorker } from './maintenance.worker.ts';
@@ -14,6 +15,7 @@ import { OutboxWorker } from './outbox.worker.ts';
   imports: [
     MediaModule,
     LessonFilesModule,
+    RecordingsModule,
     SoftwareModule,
     AccountsModule,
     LessonsModule,

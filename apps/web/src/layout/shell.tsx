@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   UserCog,
   Users,
+  Video,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
@@ -180,6 +181,9 @@ export function Shell() {
                       </SidebarLink>
                       <SidebarLink to="/admin/audit" icon={<History />}>
                         {t('nav.audit')}
+                      </SidebarLink>
+                      <SidebarLink to="/admin/recordings" icon={<Video />}>
+                        {t('nav.recordings')}
                       </SidebarLink>
                     </>
                   )}

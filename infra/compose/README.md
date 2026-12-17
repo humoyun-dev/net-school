@@ -72,6 +72,17 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 
 `lesson-files` volume'i (`FILES_DIR`) tarqatilgan va topshirilgan fayllarni saqlaydi: fayl 100 MiB (`FILES_MAX_BYTES`), tashkilot jami 20 GiB (`FILES_QUOTA_BYTES`), 30 kundan keyin o'chiriladi (`FILES_RETENTION_DAYS`).
 
+## Dars ekran yozuvi (monitoring)
+
+`recordings` volume'i (`RECORDINGS_DIR`) dars paytida o'quvchi kompyuterlari yuboradigan ekran yozuvi segmentlarini (~60 s WebM, faqat video: ovoz va kamera yo'q) saqlaydi. Maktab admini ularni panelning **Yozuvlar** sahifasida ko'radi (`recording.view`, har ko'rish auditlanadi). Kompyuterda hech narsa sozlanmaydi: hub yoqsa, Companion avtomatik yozadi ([Windows](../../docs/install/windows.md)).
+
+- **Standart holat:** `compose.yaml`da `RECORDINGS_DIR` o'rnatilgan, ya'ni yozuv yoqiq. Yozuv kerak bo'lmasa shu qatorni olib tashlang: direktiva, endpoint va panel sahifasi ishlamaydi. Yozuv o'chirilgach katalog noma'lum bo'lgani uchun saqlash muddati va kvota ishlamaydi: eski fayllarni `recordings` volume'idan qo'lda o'chiring.
+- **Standart qiymatlar** (o'zgartirish uchun `api` `environment`ga qo'shing): `RECORDINGS_RETENTION_DAYS` — 14 kun, `RECORDINGS_QUOTA_BYTES` — 1 TiB (hub bo'yicha jami), `RECORDINGS_MAX_SEGMENT_BYTES` — 32 MiB. Muddati o'tgan va kvotadan oshgan eng eski segmentlarni maintenance worker o'chiradi.
+- **Tugagan darslar.** Yuklash endi allaqachon tugagan dars uchun ham keladi (kompyuter o'zining disk buferini keyin bo'shatadi), shuning uchun dars tugagach ham yozuvlar qisqa vaqt paydo bo'lib turishi mumkin; buning uchun hub tomonda sozlama o'zgartirish kerak emas.
+- **Alohida disk.** `recordings` volume'ini alohida diskka yoki NAS'ga ulang, aks holda yozuv ma'lumotlar bazasi diskini to'ldirib qo'yishi mumkin. Diskda OS shifrlashini (BitLocker/LUKS) yoqing.
+- **Zaxira.** Yozuvlar faqat shu volume zaxiralansagina zaxiraga kiradi; zaxira kerak bo'lmasa, uni zaxiradan chiqarib qo'yish ham mumkin (retention baribir 14 kun).
+- **Huquqiy asos.** Monitoring maktab mulki bo'lgan kompyuterlarda yuritiladi; asosi o'quvchi va o'qituvchilar bir marta yozma qabul qiladigan foydalanish qoidasi yoki kirish xabari. Ekranda har sessiya uchun belgi ko'rsatilmaydi ([ADR 0030](../../docs/adr/0030-screen-recording.md)). Yozuvni yoqishdan oldin shu qoidani e'lon qiling.
+
 ## Dastur paketlari (P2g)
 
 `packages` volume'i (`PACKAGES_DIR`) markaziy katalogdagi MSI fayllarni saqlaydi. Bitta paket chegarasi `SOFTWARE_MAX_BYTES` (default 2 GiB). Zaxiraga shu volume ham kiradi.

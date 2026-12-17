@@ -1,5 +1,5 @@
 {
-  "id": "26900cbb-f91b-455a-a2da-039b642e339e",
+  "id": "f976520b-24c5-441f-b85c-4cf7e89f1751",
   "prevId": "8d95a3b5-3ed9-4447-849c-5ec46b233d61",
   "version": "7",
   "dialect": "postgresql",
@@ -4572,7 +4572,7 @@
           "name": "lesson_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "device_id": {
           "name": "device_id",
@@ -5496,12 +5496,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'windows'"
-        },
-        "arch": {
-          "name": "arch",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "format": {
           "name": "format",
