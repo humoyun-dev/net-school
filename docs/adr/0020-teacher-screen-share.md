@@ -16,7 +16,7 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 ## Cheklovlar
 
 - UDP media, TURN va "cheklangan UDP" qabul bandi sinalmagan; 30 qabul qiluvchida yuk o'lchanmagan.
-- Desktop qobig'idan ekran ulashib bo'lmaydi — brauzer panelidan.
+- Desktop qobig'idan ulashish dastlab ishlamas edi; 2026-12-17 dan ishlaydi (pastdagi qo'shimcha). Haqiqiy PC'da sinalmagan.
 - Ovoz uzatilmaydi.
 - Haqiqiy Windows kompyuterida sinalmagan; tomosha oynasining bloklash overlay'iga nisbatan tartibi ham.
 - LiveKit kaliti `.env`da va `docker inspect`da ko'rinadi (`secrets/` + `key_file`ga o'tkazish mumkin).
@@ -31,3 +31,12 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 - Haqiqiy ekranni olish (Windows) hali sinalmagan: uchdan-uchga sinovda ekran o'rniga rasm uzatiladi.
 - Yangilash tartibi: avval hub, keyin kompyuterlar. Eski Companion taqdim eta olmaydi.
 
+## Desktop qobig'idan ekran ulashish (2026-12-17)
+
+- O'qituvchi ekranini endi desktop qobig'idan (`apps/desktop`) ham ulashishi mumkin, faqat brauzer panelidan emas. Qobiq `session.setDisplayMediaRequestHandler` orqali panelning mavjud `getDisplayMedia` chaqiruvini bajaradi; panel kodi o'zgarmagan.
+- Bitta ekran bo'lsa avtomatik tanlanadi; bir nechta bo'lsa (proyektor + monitor) kichik tanlash oynasi chiqadi. Bekor qilish, ekran yo'qligi yoki xato bo'lsa ulashish rad etiladi.
+- Butun ekran, faqat video; ovoz uzatilmaydi (yuqoridagi cheklov o'zgarmaydi).
+- **Ulashish belgisi (egasi tanladi):** oyna trayga yashirilganda ulashish ko'rinmay davom etmasligi uchun, ulashish paytida tray belgisi qizil nuqtali "ulashilmoqda" belgisiga almashadi (tooltip "NetSchool — ekran ulashilmoqda"), menyuda "Ulashishni to'xtatish" paydo bo'ladi va oyna yashirilsa bir marta OS bildirishnomasi chiqadi. To'xtatish panelning o'z funksiyasini ishga tushiradi (trek, LiveKit, hub ko'rsatuvi yopiladi). Tray yaratilmasa, oynani yopish ilovani yopadi (aks holda qaytarib bo'lmas edi). Belgi sahifa navigatsiyasi yoki renderer qulashida tiklanadi.
+- **Ko'prik va chegarasi:** asosiy oynada minimal preload `window.netschoolDesktop = { sharing(on), onStop(cb) }`; boshqa hech narsa ochilmaydi, main jo'natuvchini va asosiy freymni tekshiradi. Panel uni mavjud bo'lsa chaqiradi, oddiy brauzerda no-op. Bu asl "panel kodi o'zgarmaydi" qoidasidan ongli chetlanish: aniq holat va haqiqiy to'xtatish uchun kerak. Belgi ishonchli hub sahifasi holatni to'g'ri xabar qilishiga tayanadi; buzilgan hub sahifasi belgisiz ham ekranni olishi mumkin edi, shuning uchun bu **xavfsizlik chegarasi emas, halollik belgisi**.
+- Windows bildirishnomasi ("Ekran hali ham sinfga ulashilmoqda. To'xtatish uchun tray belgisini o'ng tugma bilan bosing yoki oynani oching.") ilova `uz.netschool.desktop` AppUserModelID bilan o'rnatilganini talab qiladi: kelajakdagi P2e installer shu appId'ni ishlatishi shart, o'rnatilmagan `electron .` ishga tushirishda u chiqmasligi mumkin. Focus Assist (displey proyektorga dublikat qilinganda odatda yoqiq) va Windows 11 tray overflow bildirishnomani/nuqtani yashirishi mumkin: haqiqiy kompyuterda sinash kerak.
+- Qolgan xavf: tray, oynani trayga yopish, ko'p monitorli tanlash oynasi va Windows o'chirilishi/chiqishida ilovaning yopilishi haqiqiy Windows kompyuterida sinalmagan. Belgining o'qilishi, `uz.netschool.desktop` AppUserModelID bilan bildirishnoma, tray orqali to'xtatishning uchdan-uchga ishlashi va Focus Assist/taqdimot rejimi ham sinalmagan. Dizayn: [tray va ulashish](../superpowers/specs/2026-12-17-teacher-desktop-tray-share-design.md).

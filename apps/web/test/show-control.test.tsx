@@ -4,7 +4,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ShowControl } from '../src/classroom/show-control.tsx';
 import { id, orgAdmin, renderPage } from './support/admin.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete window.netschoolDesktop;
+});
 
 const LESSON = id(21);
 const access = { url: 'wss://hub', token: 't', role: 'publish' };
@@ -150,5 +153,58 @@ describe('show my screen', () => {
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(track.stop).toHaveBeenCalled();
     expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']);
+  });
+
+  describe('teacher desktop bridge', () => {
+    function bridge() {
+      const unsubscribe = vi.fn();
+      const b = { sharing: vi.fn(), onStop: vi.fn((_cb: () => void) => unsubscribe) };
+      window.netschoolDesktop = b;
+      return { b, unsubscribe };
+    }
+    const render = () => {
+      const { track, capture } = screenStream();
+      const close = vi.fn(async () => {});
+      const page = renderPage(
+        <ShowControl lessonId={LESSON} capture={capture} publish={async () => ({ close })} />,
+        orgAdmin,
+        { get: () => ({ enabled: true }), send: () => access },
+      );
+      return { track, close, ...page };
+    };
+    const startShow = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: "Ekranni ko'rsatish" }));
+      await screen.findByRole('button', { name: "Ko'rsatishni to'xtatish" });
+    };
+
+    test('reports sharing on and off', async () => {
+      const { b } = bridge();
+      render();
+      await startShow();
+      expect(b.sharing).toHaveBeenLastCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: "Ko'rsatishni to'xtatish" }));
+      await screen.findByRole('button', { name: "Ekranni ko'rsatish" });
+      expect(b.sharing).toHaveBeenLastCalledWith(false);
+    });
+
+    test('the tray stop callback stops the show', async () => {
+      const { b } = bridge();
+      const { track, close, sent } = render();
+      await startShow();
+      b.onStop.mock.calls[0]?.[0]();
+      await screen.findByRole('button', { name: "Ekranni ko'rsatish" });
+      await waitFor(() => expect(sent.map((s) => s.method)).toEqual(['POST', 'DELETE']));
+      expect(track.stop).toHaveBeenCalled();
+      expect(close).toHaveBeenCalled();
+    });
+
+    test('unmounting while showing reports sharing off and unsubscribes', async () => {
+      const { b, unsubscribe } = bridge();
+      const { unmount } = render();
+      await startShow();
+      unmount();
+      expect(b.sharing).toHaveBeenLastCalledWith(false);
+      expect(unsubscribe).toHaveBeenCalled();
+    });
   });
 });
