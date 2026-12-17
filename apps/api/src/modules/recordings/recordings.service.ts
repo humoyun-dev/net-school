@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import type { DeclareRecordingRequest, LessonRecordings } from '@netschool/contracts';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, or } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -26,6 +26,21 @@ const PENDING_TTL_MS = 60 * 60_000;
 // Saqlash muddati ichidagi darslar ko'rsatiladi; bu — xonaga bitta so'rovda qaytadigan darslarning yuqori chegarasi.
 const MAX_LESSONS = 200;
 
+// A'zolik: qurilma shu darsda bo'lgan (lesson_devices qatori bor). Dars holati (faol/tugagan) va releasedAt hisobga olinmaydi:
+// disk buferidagi yozuv dars tugagach yoki o'quvchi chiqqach ham yuklanadi. Org/sayt dars qatoridan olinadi.
+export async function lessonMembershipOf(
+  db: Db,
+  deviceId: string,
+  lessonId: string,
+): Promise<{ organizationId: string; siteId: string; lessonId: string } | null> {
+  const [row] = await db
+    .select({ organizationId: lessons.organizationId, siteId: lessons.siteId, lessonId: lessons.id })
+    .from(lessonDevices)
+    .innerJoin(lessons, eq(lessons.id, lessonDevices.lessonId))
+    .where(and(eq(lessonDevices.deviceId, deviceId), eq(lessonDevices.lessonId, lessonId)));
+  return row ?? null;
+}
+
 @Injectable()
 export class RecordingsService {
   constructor(
@@ -40,22 +55,15 @@ export class RecordingsService {
   async declare(device: AuthenticatedDevice, input: DeclareRecordingRequest): Promise<{ id: string }> {
     const { maxSegmentBytes } = this.#store();
     if (input.size > maxSegmentBytes) throw new ApiError('validation_failed', 'Segment is too large');
-    const [active] = await this.db
-      .select({ lesson: lessons })
-      .from(lessonDevices)
-      .innerJoin(lessons, eq(lessons.id, lessonDevices.lessonId))
-      .where(
-        and(eq(lessonDevices.deviceId, device.id), isNull(lessonDevices.releasedAt), eq(lessons.status, 'active')),
-      );
-    if (!active) throw new ApiError('scope_denied');
-    const { lesson } = active;
+    const lesson = await lessonMembershipOf(this.db, device.id, input.lessonId);
+    if (!lesson) throw new ApiError('scope_denied');
     await this.db
       .insert(lessonRecordings)
       .values({
         id: randomUUID(),
         organizationId: lesson.organizationId,
         siteId: lesson.siteId,
-        lessonId: lesson.id,
+        lessonId: lesson.lessonId,
         deviceId: device.id,
         seq: input.seq,
         startedAt: new Date(input.startedAt),
@@ -71,7 +79,7 @@ export class RecordingsService {
       .from(lessonRecordings)
       .where(
         and(
-          eq(lessonRecordings.lessonId, lesson.id),
+          eq(lessonRecordings.lessonId, lesson.lessonId),
           eq(lessonRecordings.deviceId, device.id),
           eq(lessonRecordings.seq, input.seq),
         ),

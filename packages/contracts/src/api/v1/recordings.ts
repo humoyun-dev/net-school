@@ -12,9 +12,11 @@ export const recordingDirectiveSchema = z.object({
 export type RecordingDirective = z.infer<typeof recordingDirectiveSchema>;
 
 // Qurilma segmentni e'lon qiladi (seq bo'yicha idempotent); baytlar keyin yuklanadi.
+// `lessonId` — segment tegishli dars: disk buferidan dars tugagach ham yuklanadi, shuning uchun faol darsdan olinmaydi.
 // Chegara — Postgres `integer` (int32): noto'g'ri qiymat 500 emas, aniq 400 bo'lsin.
 const INT32_MAX = 2_147_483_647;
 export const declareRecordingRequestSchema = z.strictObject({
+  lessonId: z.uuid(),
   seq: z.int().nonnegative().max(INT32_MAX),
   startedAt: timestamp,
   durationMs: z.int().positive().max(INT32_MAX),

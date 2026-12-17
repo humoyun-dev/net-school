@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, lessonRecordings } from '../src/db/schema.ts';
+import { auditEvents, lessonDevices, lessonRecordings } from '../src/db/schema.ts';
 import { RecordingsService } from '../src/modules/recordings/recordings.service.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { setCapabilities, setHeartbeat } from './support/caps.ts';
@@ -59,6 +59,7 @@ const asDevice = (method: string, path: string, body?: unknown) => {
 };
 const declare = (body: Buffer, over: Record<string, unknown> = {}) =>
   asDevice('POST', '/api/v1/device/recordings', {
+    lessonId,
     seq: 0,
     startedAt: new Date(now).toISOString(),
     durationMs: 60_000,
@@ -170,9 +171,48 @@ describe('device uploads recording segments', () => {
     expect(existsSync(join(dir, json.id))).toBe(false);
   });
 
-  test('no active lesson means scope_denied', async () => {
+  test('a device that was in a lesson may upload after it ended', async () => {
     await endLesson(app, teacher, lessonId);
+    const body = randomBytes(200);
+    const declared = await declare(body);
+    expect(declared.status).toBe(201);
+    expect(await put(declared.json.id, body)).toBe(204);
+    const [row] = await app.db.db.select().from(lessonRecordings);
+    expect(row).toMatchObject({ id: declared.json.id, status: 'ready', lessonId });
+  });
+
+  test('a released membership still counts (student logged off)', async () => {
+    await app.db.db
+      .update(lessonDevices)
+      .set({ releasedAt: new Date(now) })
+      .where(eq(lessonDevices.deviceId, pc.id));
+    const body = randomBytes(200);
+    const declared = await declare(body);
+    expect(declared.status).toBe(201);
+    expect(await put(declared.json.id, body)).toBe(204);
+  });
+
+  test('a lesson the device was never in is scope_denied', async () => {
+    const room2 = await seedRoom(app.db.db, orgId, siteId, '102');
+    await seedUser(app.db.db, orgId, 'teacher2', [{ role: 'teacher', siteId }], { roomIds: [room2] });
+    const teacher2 = await loginAs(app, 'teacher2');
+    const pc2 = await seedDevice(app.db.db, orgId, siteId, makeDeviceKey().publicKey, {
+      roomId: room2,
+      hostname: 'pc-02',
+    });
+    await setCapabilities(app.db.db, orgId, pc2, {});
+    await setHeartbeat(app.db.db, pc2, now);
+    const otherLesson = (await startLesson(app, teacher2, room2)).json.id;
+    expect((await declare(randomBytes(10), { lessonId: otherLesson })).status).toBe(403);
+  });
+
+  test('a lesson whose membership row is gone is scope_denied', async () => {
+    await app.db.db.delete(lessonDevices).where(eq(lessonDevices.deviceId, pc.id));
     expect((await declare(randomBytes(10))).status).toBe(403);
+  });
+
+  test('a lesson id that does not exist is scope_denied', async () => {
+    expect((await declare(randomBytes(10), { lessonId: '00000000-0000-4000-8000-0000000000ff' })).status).toBe(403);
   });
 
   test('a segment over the limit is rejected', async () => {
