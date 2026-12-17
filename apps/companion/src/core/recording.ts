@@ -58,10 +58,11 @@ export interface RecordingUploader {
   upload(seg: RecordingSegment): Promise<void>;
 }
 
-// Hub HTTP 4xx (408/429 dan tashqari) — qayta urinish foyda bermaydi.
+// Hub HTTP 4xx (408/429/401 dan tashqari) — qayta urinish foyda bermaydi. 401 tiklanadigan (qayta imzo, qayta ro'yxatdan
+// o'tish, soat tuzatilishi): uzilish paytidagi zaxira yo'qolmasin. 403 (qurilma darsga a'zo emas) hech qachon o'tmaydi.
 export function isPermanentUploadError(e: unknown): boolean {
   if (!(e instanceof HubError) || e.kind !== 'http' || e.status === null) return false;
-  return e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+  return e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 408 && e.status !== 429;
 }
 
 export type RecordingState = 'off' | 'on' | 'unsupported';
@@ -89,7 +90,12 @@ export class ScreenRecorder {
   // Har heartbeat'da chaqirilishi mumkin: ishlab turgan (yoki 'unsupported') yozuvda hech narsa qilmaydi.
   // shortcut: yo'riqnoma o'zgarsa qayta ishga tushirilmaydi, keyingi darsda (stop) yangilanadi.
   async start(opts: RecordingStartOptions): Promise<void> {
-    if (this.#running && opts.lessonId !== this.#lessonId) await this.stop();
+    if (this.#running && opts.lessonId !== this.#lessonId) {
+      const stopping = this.stop();
+      const g = this.#gen; // stop()ning sinxron qismi gen'ni oshirgan; keyingi har qanday stop() uni yana oshiradi
+      await stopping;
+      if (this.#gen !== g) return; // kutish paytida tashqi stop() keldi: yozuv boshlanmaydi
+    }
     // Yangi darsda avvalgi darsning 'unsupported'i qolmaydi: bir marta qayta urinib ko'riladi.
     else if (this.#unsupported && opts.lessonId !== this.#lessonId) this.#unsupported = false;
     if (this.#running || this.#unsupported) return;
@@ -119,9 +125,10 @@ export class ScreenRecorder {
 
   async stop(): Promise<void> {
     this.#unsupported = false;
+    // Allaqachon to'xtagan bo'lsa ham gen oshadi: qayta ishga tushirish kutayotgan start() buni sezib to'xtaydi.
+    this.#gen++;
     if (!this.#running) return;
     this.#running = false;
-    this.#gen++;
     await this.#sink.stop().catch(() => undefined);
   }
 

@@ -127,6 +127,28 @@ describe('screen recorder (capture only)', () => {
     expect(f.recorder.state()).toBe('on');
   });
 
+  test('an external stop() landing during the lesson-change restart keeps capture off', async () => {
+    let releaseStop: () => void = () => {};
+    const f = sinkFake();
+    const stop = f.sink.stop;
+    f.sink.stop = async () => {
+      await stop();
+      if (f.sink.stops === 1)
+        await new Promise<void>((r) => {
+          releaseStop = r;
+        });
+    };
+    await f.recorder.start(DIRECTIVE);
+    const restarting = f.recorder.start({ ...DIRECTIVE, lessonId: 'L2' }); // ichki stop() kutmoqda
+    await Promise.resolve();
+    const external = f.recorder.stop();
+    releaseStop();
+    await restarting;
+    await external;
+    expect(f.sink.started).toEqual([DIRECTIVE]); // L2 uchun sink ishga tushmadi
+    expect(f.recorder.state()).toBe('off');
+  });
+
   test('a new lesson retries capture after the previous lesson was unsupported', async () => {
     let fail = true;
     const f = sinkFake({
@@ -186,12 +208,12 @@ describe('screen recorder (capture only)', () => {
 });
 
 describe('isPermanentUploadError', () => {
-  test('hub 4xx except 408/429 is permanent', () => {
+  test('hub 4xx except 401/408/429 is permanent', () => {
     for (const status of [400, 403, 404, 409, 413])
       expect(isPermanentUploadError(new HubError('http', 'x', status))).toBe(true);
   });
-  test('408, 429, 5xx, network errors and non-hub errors are transient', () => {
-    for (const status of [408, 429, 500, 503])
+  test('401, 408, 429, 5xx, network errors and non-hub errors are transient', () => {
+    for (const status of [401, 408, 429, 500, 503])
       expect(isPermanentUploadError(new HubError('http', 'x', status))).toBe(false);
     expect(isPermanentUploadError(new HubError('network', 'x'))).toBe(false);
     expect(isPermanentUploadError(new Error('x'))).toBe(false);
