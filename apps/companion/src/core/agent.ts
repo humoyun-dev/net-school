@@ -6,6 +6,7 @@ import type { CommandProcessor } from './commands.ts';
 import { type HubClient, HubError } from './hub-client.ts';
 import type { OverlayController, OverlayView } from './overlay.ts';
 import type { PolicySync } from './policy-sync.ts';
+import type { ScreenRecorder, SpoolUploaderState } from './recording.ts';
 import type { ThumbnailUploader } from './thumbnails.ts';
 
 export type HubState = 'connecting' | 'online' | 'offline' | 'tls_error' | 'rejected';
@@ -20,6 +21,7 @@ export interface AgentStatus {
   overlayEnforcement: 'soft' | 'hard';
   help: { id: string; raisedAt: string } | null;
   thumbnails: 'off' | 'on' | 'requires_permission' | 'unsupported';
+  recording: RecordingStatus;
 }
 
 export interface AgentOptions {
@@ -42,12 +44,17 @@ const DEFAULTS: Required<AgentOptions> = {
   rejectedProbeMs: 60_000,
 };
 
+export type RecordingStatus = 'off' | 'on' | 'uploading' | 'buffering' | 'unsupported';
+
 export interface AgentDeps {
   hub: HubClient;
   cache: StateCache;
   overlay: OverlayController;
   commands: CommandProcessor;
   thumbnails: ThumbnailUploader | null;
+  recording: ScreenRecorder | null;
+  // Diskdagi spool'ni bo'shatadi: umri agent bilan bir (darsga bog'liq emas), shuning uchun dars tugagach ham yuklaydi.
+  recordingUploader?: { start(): void; stop(): Promise<void>; state(): SpoolUploaderState } | null;
   facts: () => Promise<PlatformFacts>;
   // Berilmasa overlay yumshoq.
   enforcement?: () => 'soft' | 'hard';
@@ -102,6 +109,7 @@ export class CompanionAgent {
       overlayEnforcement: deps.enforcement?.() ?? 'soft',
       help: null,
       thumbnails: 'off',
+      recording: 'off',
     };
   }
 
@@ -110,6 +118,7 @@ export class CompanionAgent {
     this.#running = true;
     this.#abort = new AbortController();
     this.#deps.overlay.restore();
+    this.#deps.recordingUploader?.start();
     this.#emit();
     this.#loops = [this.#heartbeatLoop(), this.#pollLoop(), this.#capabilityLoop(), this.#overlayLoop()];
   }
@@ -120,8 +129,19 @@ export class CompanionAgent {
     this.#abort.abort();
     for (const wake of [...this.#sleepers]) wake();
     this.#deps.thumbnails?.stop();
+    await this.#deps.recording?.stop();
+    await this.#deps.recordingUploader?.stop();
     await Promise.allSettled(this.#loops);
     this.#loops = [];
+  }
+
+  // Ekran olish 'unsupported' bo'lsa shuni ko'rsatamiz; aks holda spool bo'shatilayotgan/yig'ilayotgan bo'lsa shu
+  // (dars tugagan bo'lsa ham), bo'sh bo'lsa olish holati.
+  #recordingStatus(): RecordingStatus {
+    const capture = this.#deps.recording?.state() ?? 'off';
+    if (capture === 'unsupported') return capture;
+    const up = this.#deps.recordingUploader?.state() ?? 'idle';
+    return up === 'idle' ? capture : up;
   }
 
   async raiseHelp(): Promise<void> {
@@ -156,6 +176,9 @@ export class CompanionAgent {
         // Hub soketni eski doiraga bog'lagan: start() ishlab turgan oqimda no-op, shuning uchun avval stop().
         if (this.#directive && this.#lessonId !== undefined && lessonId !== this.#lessonId)
           this.#deps.thumbnails?.stop();
+        const recordingDirective = hb.lesson?.recording ?? null;
+        // Yangi dars — yangi yozuv sessiyasi (seq noldan): avval to'xtatamiz.
+        if (this.#lessonId !== undefined && lessonId !== this.#lessonId) await this.#deps.recording?.stop();
         this.#lessonId = lessonId;
         this.#status = {
           ...this.#status,
@@ -165,6 +188,15 @@ export class CompanionAgent {
           help: hb.lesson?.helpRequest ?? null,
         };
         this.#syncThumbnails();
+        // Yuqoridagi kutishlar paytida agent to'xtatilgan bo'lishi mumkin: to'xtatilgan agent yozuvni boshlamasin.
+        if (!this.#running) return;
+        const recorder = this.#deps.recording;
+        if (recorder) {
+          // start() kutilmaydi: ekranni ochish sekin bo'lsa heartbeat sikli to'xtamasin (xatoni o'zi 'unsupported'ga aylantiradi).
+          if (recordingDirective && lessonId) void recorder.start({ ...recordingDirective, lessonId });
+          else await recorder.stop();
+        }
+        this.#status = { ...this.#status, recording: this.#recordingStatus() };
         this.#emit();
         await this.#sleep(this.#opts.heartbeatMs);
       } catch (err) {

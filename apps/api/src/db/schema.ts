@@ -1171,6 +1171,38 @@ export const lessonFiles = pgTable(
   ],
 );
 
+// Ekran yozuvi segmentlari. Mazmun diskda (`RECORDINGS_DIR`), bu yerda faqat metadata.
+export const lessonRecordings = pgTable(
+  'lesson_recordings',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    lessonId: uuid('lesson_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    seq: integer('seq').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    // pending — qurilma e'lon qilgan, baytlar hali kelmagan.
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'lesson_recordings_lesson_fk',
+      columns: [t.organizationId, t.lessonId],
+      foreignColumns: [lessons.organizationId, lessons.id],
+    }),
+    check('lesson_recordings_status', sql`${t.status} in ('pending', 'ready')`),
+    // Takroriy e'lon bir xil qatorni qaytaradi (idempotent).
+    uniqueIndex('lesson_recordings_segment').on(t.lessonId, t.deviceId, t.seq),
+    index('lesson_recordings_org').on(t.organizationId),
+    index('lesson_recordings_created').on(t.createdAt),
+  ],
+);
+
 // P3c: markaz kampus hub'ini juftlash tokeni orqali qabul qiladi (token faqat hash ko'rinishida).
 export const campusPairings = pgTable(
   'campus_pairings',

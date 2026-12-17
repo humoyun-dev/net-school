@@ -13,6 +13,7 @@ import { LessonFilesService } from '../lesson-files/lesson-files.service.ts';
 import { LessonsService } from '../lessons/lessons.service.ts';
 import { MediaService } from '../media/media.service.ts';
 import { SuspensionService } from '../policy/suspension.service.ts';
+import { RecordingsService } from '../recordings/recordings.service.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
 import { RolloutService } from '../software/rollout.service.ts';
 import { WORKERS_ENABLED } from './outbox.worker.ts';
@@ -42,6 +43,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(RolloutService) private readonly rollout: RolloutService,
     @Inject(LessonFilesService) private readonly files: LessonFilesService,
+    @Inject(RecordingsService) private readonly recordings: RecordingsService,
     @Inject(MediaService) private readonly media: MediaService,
     @Inject(SuspensionService) private readonly suspensions: SuspensionService,
     @Inject(CampusActionsService) private readonly campusActions: CampusActionsService,
@@ -88,7 +90,7 @@ export class MaintenanceWorker implements OnApplicationBootstrap, OnModuleDestro
     // Soat orqaga ketsa (now < oxirgi) ham tozalash to'xtab qolmaydi.
     const last = this.#lastPurge;
     if (last === undefined || now < last || now - last >= PURGE_EVERY_MS) {
-      purged = (await this.#purge(now)) + (await this.files.purge(now));
+      purged = (await this.#purge(now)) + (await this.files.purge(now)) + (await this.recordings.purge(now));
       this.#lastPurge = now;
     }
     if (failures.length === 1) throw failures[0];

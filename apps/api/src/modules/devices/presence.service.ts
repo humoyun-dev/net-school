@@ -4,6 +4,7 @@ import { HEARTBEAT_INTERVAL_MS, THUMBNAIL_INTERVAL_MS, THUMBNAIL_MAX_WIDTH } fro
 import { and, eq, isNull } from 'drizzle-orm';
 import { canonical } from '../../common/canonical-json.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
+import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { deviceCapabilities, devices, lessonDevices, lessons } from '../../db/schema.ts';
 import { pendingAccountActionOf } from '../accounts/accounts.service.ts';
@@ -41,6 +42,7 @@ export class PresenceService {
     @Inject(PolicyDeliveryService) private readonly policy: PolicyDeliveryService,
     @Inject(AgentStatus) private readonly agents: AgentStatus,
     @Inject(ThumbnailWatch) private readonly watch: ThumbnailWatch,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
@@ -121,6 +123,8 @@ export class PresenceService {
               leaseSeconds: joined.leaseSeconds,
             },
             thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH },
+            // Yozuv faqat darsda; config.recordings yo'q bo'lsa funksiya o'chiq.
+            recording: this.config.recordings ? { segmentSeconds: 60, fps: 2, maxWidth: 1280, bitrateKbps: 250 } : null,
             helpRequest: await this.help.openOfDevice(this.db, joined.lessonId, device.id),
             show: joined.show,
           }

@@ -99,6 +99,8 @@ services:
       PACKAGES_DIR: /var/lib/netschool/packages
       # P2b: dars fayllari (30 kundan keyin o'chiriladi).
       FILES_DIR: /var/lib/netschool/files
+      # Dars ekran yozuvi (monitoring). Bu qatorni olib tashlash yozuvni o'chiradi.
+      RECORDINGS_DIR: /var/lib/netschool/recordings
       # O'rnatishga ruxsat berilgan noshir sertifikatlari (vergul bilan); bo'sh — hech narsa tarqatilmaydi.
       SOFTWARE_PUBLISHERS: ${SOFTWARE_PUBLISHERS:-}
       # NetSchool'ning o'zini yangilash: reliz ochiq kaliti (pnpm release:keygen); bo'sh — o'chiq.
@@ -112,6 +114,7 @@ services:
       - meshcentral-ca:/run/meshcentral-ca:ro
       - packages:/var/lib/netschool/packages
       - lesson-files:/var/lib/netschool/files
+      - recordings:/var/lib/netschool/recordings
     ports:
       - "443:8443"
       - "8444:8444"
@@ -157,3 +160,4 @@ volumes:
   meshcentral-ca:
   packages:
   lesson-files:
+  recordings:

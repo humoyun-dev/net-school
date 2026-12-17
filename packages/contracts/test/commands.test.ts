@@ -13,6 +13,7 @@ const lesson = () => ({
   id: id(1),
   overlay: { locked: true, sequence: '42', leaseExpiresAt: '2026-10-28T10:00:00.000Z', leaseSeconds: 120 },
   thumbnails: { intervalMs: 1000, maxWidth: 480 },
+  recording: null,
   helpRequest: null as { id: string; raisedAt: string } | null,
 });
 
