@@ -5,7 +5,7 @@
 // uchun qanday o'rnatilgan bo'lsa, qobiq ham shuni ishlatadi.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, desktopCapturer, session, type Tray } from 'electron';
+import { app, BrowserWindow, desktopCapturer, ipcMain, Notification, session } from 'electron';
 import { openScreenPicker } from './picker-window.ts';
 import { allowedPermission, hubOrigin, sameHost, sameOrigin } from './policy.ts';
 import { chooseScreenSource } from './screen-source.ts';
@@ -31,7 +31,30 @@ const page = (title: string, detail: string) =>
 // Oyna yopilganda ilova trayga tushadi; faqat tray'dagi "Chiqish" haqiqatan yopadi.
 let quitting = false;
 let mainWindow: BrowserWindow | null = null;
-let _tray: Tray | null = null; // havola GC tray belgisini yo'qotmasligi uchun
+let tray: ReturnType<typeof createTray> | null = null; // havola GC tray belgisini yo'qotmasligi uchun; null — tray yo'q (fallback)
+// Panel ulashayotganini asosiy oynadan ko'prik orqali xabar qiladi; tray belgisi/menyusi shunga qarab.
+let sharing = false;
+let hiddenNotified = false; // bitta ulashish sessiyasida bildirishnoma bir marta
+
+function refreshTray(): void {
+  tray?.update({ sharing, visible: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() });
+}
+
+function setSharing(on: boolean): void {
+  sharing = on;
+  if (!on) hiddenNotified = false;
+  refreshTray();
+}
+
+// Oyna trayga yashirilganda ulashish davom etayotgan bo'lsa, bir marta eslatadi (tray belgisi Windows overflow'ida yashirin bo'lishi mumkin).
+function notifyIfHiddenWhileSharing(): void {
+  if (!sharing || hiddenNotified) return;
+  hiddenNotified = true;
+  new Notification({
+    title: 'NetSchool',
+    body: "Ekran hali ham sinfga ulashilmoqda. To'xtatish uchun tray belgisini bosing.",
+  }).show();
+}
 
 async function open(): Promise<void> {
   const window = new BrowserWindow({
@@ -45,18 +68,28 @@ async function open(): Promise<void> {
       nodeIntegration: false,
       webviewTag: false,
       backgroundThrottling: false,
+      preload: join(__dirname, 'main-preload.cjs'),
     },
   });
   window.setMenuBarVisibility(false);
   mainWindow = window;
   window.on('close', (event) => {
-    if (quitting) return;
+    // Tray yo'q bo'lsa yashirilgan oynani qaytarib bo'lmaydi: oyna yopilib, ilova chiqadi.
+    if (quitting || !tray) return;
     event.preventDefault();
     window.hide();
+    notifyIfHiddenWhileSharing();
   });
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
+  window.on('show', refreshTray);
+  window.on('hide', refreshTray);
+  // Sahifa qayta yuklansa/navigatsiya qilsa yoki renderer o'lsa ulashish tugagan hisoblanadi (sahifa `pagehide`da o'zi to'xtatadi).
+  window.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) setSharing(false);
+  });
+  window.webContents.on('render-process-gone', () => setSharing(false));
   // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
   // `query-session-end` bekor qilinishi mumkin, shuning uchun faqat tasdiqlangan `session-end`da.
   window.on('session-end', () => {
@@ -136,11 +169,20 @@ void app.whenReady().then(async () => {
       mainWindow.focus();
     }
   };
+  ipcMain.on('desktop:sharing', (event, on: unknown) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+    if (typeof on !== 'boolean') return;
+    setSharing(on);
+    if (on && !mainWindow.isVisible()) notifyIfHiddenWhileSharing();
+  });
   // Tray oynadan oldin: hub javob bermasa `loadURL` uzoq kutadi va shu payt oyna yopilsa ham ko'rsatish/chiqish yo'li bo'lsin.
   try {
-    _tray = createTray({
+    tray = createTray({
       hub,
       onToggle: toggle,
+      onStop: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:stop');
+      },
       onQuit: () => {
         quitting = true;
         app.quit();

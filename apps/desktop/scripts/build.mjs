@@ -17,6 +17,19 @@ await build({
   logLevel: 'warning',
 });
 
+// Asosiy oyna preload'i ham sandbox'da: CJS, faqat `electron`.
+await build({
+  entryPoints: { 'main-preload': join(root, 'src/main-preload.ts') },
+  outdir: join(root, 'dist'),
+  outExtension: { '.js': '.cjs' },
+  bundle: true,
+  platform: 'node',
+  target: 'node24',
+  format: 'cjs',
+  external: ['electron'],
+  logLevel: 'warning',
+});
+
 // Ekran tanlash oynasi: preload sandbox'da (CJS, faqat `electron`), renderer — brauzer ES moduli, html nusxalanadi.
 await build({
   entryPoints: { 'picker-preload': join(root, 'src/picker-preload.ts') },
