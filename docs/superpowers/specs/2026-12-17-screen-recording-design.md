@@ -65,7 +65,7 @@ O'quvchi PC (Companion)                 Hub (API)                      Admin pan
 
 - `src/core/recording.ts` (platformadan mustaqil, unit test): bo'lak hayotiy sikli, yuklash navbati, backoff, lokal bufer chegarasi. Shartnoma: `RecordingSink` (bo'lakni boshla/tugat/bayt oladi) va `RecordingUploader`.
 - `src/main` (Electron): ekranni olish `present.ts`dagi `getUserMedia({chromeMediaSource:'desktop'})` bilan, ustiga `MediaRecorder` (VP8/WebM) 60s `timeslice`siz, har bo'lak uchun yangi recorder. Kadr tezligi `maxFrameRate: fps`, bitrate `videoBitsPerSecond`.
-- Lokal bufer: bo'laklar PC'dagi vaqtinchalik papkaga yoziladi, yuborilgach o'chadi. Jami bufer chegarasi (≈2 soat): oshsa eng eski o'chadi (tarmoq uzoq uzilsa PC to'lmasin).
+- Lokal bufer (yangilandi: [disk bufer dizayni](2026-12-17-recording-disk-buffer-design.md)): bo'laklar PC'dagi doimiy spool papkasiga yoziladi, yuborilgach o'chadi; dars tugashi/logoff/qayta ishga tushish ularni yo'qotmaydi. Chegara 1 GiB: oshsa eng eski o'chadi (tarmoq uzoq uzilsa PC to'lmasin).
 - Yozuv faqat yo'riqnoma bor + dars faol + ekran capture ruxsati bor bo'lsa. Overlay/bloklash yozuvni to'xtatmaydi.
 - Holat (`status.recording`): `off | on | uploading | buffering | unsupported`.
 
@@ -112,7 +112,7 @@ Arxitektura spec'i (`NETSCHOOL_ARCHITECTURE_v1.md`, ~354-qator) hozir "yoqilsa k
 ## Builder'ga qoldirilgan
 
 - `MediaRecorder` codec tanlovi (VP8 vs VP9) va aniq `videoBitsPerSecond`/`maxFrameRate` moslashuvi (sifat/hajm o'lchangach).
-- Lokal bufer papkasi joyi va aniq chegara qiymati.
+- ~~Lokal bufer papkasi joyi va aniq chegara qiymati.~~ Hal qilindi: `userData/recordings-spool/`, 1 GiB.
 - "Yozuvlar" sahifasining aniq joylashuvi (alohida sahifami yoki `devices`/`room` ichidami).
 
 ## Qoldiq risklar / tekshirilmaganlar
@@ -120,6 +120,8 @@ Arxitektura spec'i (`NETSCHOOL_ARCHITECTURE_v1.md`, ~354-qator) hozir "yoqilsa k
 - Windows kompyuterda ekranni `MediaRecorder` bilan olish sinalmagan (sinfga ko'rsatish ham hali sinalmagan).
 - Disk/CPU/tarmoq sonlari taxminiy, haqiqiy kompyuterda o'lchanmagan.
 - Bo'laklar o'quvchi hisobidan yoziladi: o'quvchi yuborilmagan bo'lakni o'chirsa, o'sha daqiqa yo'qoladi (panelda "uzilgan"). Keyingi ish: helper (SYSTEM) papkasiga o'tkazish.
+- ~~Yozuv dars tugashi/logoff/o'chirishda yo'qoladi; bufer RAM'da (~30 daqiqa); oxirgi bo'lak tashlanadi.~~ Hal qilindi: yozuv diskka spool qilinadi va keyin yuklanadi, oxirgi bo'lak ham yoziladi. Hub endi a'zo kompyuterdan tugagan dars uchun ham yuklashni qabul qiladi.
+- Qoldiq: PC'dagi 1 GiB spool chegarasidan oshadigan juda uzoq oflayn davrda eng eski footage baribir tashlanadi; haqiqiy Windows kompyuterda hali sinalmagan.
 - Juda eski kompyuterlarda 2 fps yozuv CPU'ni qancha yuklashi o'lchanmagan.
 
 ## Migratsiya eslatmasi

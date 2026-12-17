@@ -29,12 +29,23 @@ Arxitektura spesifikatsiyasi avval yozuv uchun "ko'rinadigan holat" talab qilgan
 
 ## Cheklovlar / Qoldiq risklar
 
-- Kompyuterdagi bufer RAM'da, 64 MiB bilan cheklangan (250 kbps'da ~30 daqiqa) — uzoq (>~30 daqiqa) tarmoq uzilishida eng eski segmentlar tashlanadi. Dizaynda "~2 soat" deyilgan edi; diskka asoslangan 2 soatlik bufer kelajakdagi yaxshilanish.
-- Dars tugaganda oxirgi to'liq bo'lmagan segment (~60 s gacha) yuborilmaydi (ataylab tashlanadi).
+- Diskka yozadigan bufer bilan hal qilindi (pastdagi qo'shimchaga qarang): dars tugashi, logoff va qayta ishga tushish yozuvni yo'qotmaydi, oxirgi to'liq bo'lmagan segment ham yuboriladi. Qoldiq: PC'dagi 1 GiB spool chegarasidan oshadigan juda uzoq oflayn davrda eng eski segmentlar baribir tashlanadi.
 - Ekranni olish dars o'rtasida o'lsa (ekran qulfi, secure desktop, ekran o'lchami o'zgarishi, monitor uyqusi), yozuv to'xtaydi va holat `unsupported` bo'ladi; dars ichida avtomatik qayta boshlash yo'q.
 - `seq` — epoch-soniya (int32): 2038 gacha yaroqli.
-- Olish yashirin Electron oynasida ishlaydi; **haqiqiy Windows kompyuterida sinalmagan**: yashirin oynada MediaRecorder'ning sekinlashtirilishi, uchdan-uchga yuklash, haqiqiy track-end, HiDPI/ko'p monitor, ishga tushishda temp tozalash.
+- Olish yashirin Electron oynasida ishlaydi; **haqiqiy Windows kompyuterida sinalmagan**: yashirin oynada MediaRecorder'ning sekinlashtirilishi, uchdan-uchga yuklash, haqiqiy track-end, HiDPI/ko'p monitor, ishga tushishda spool'ni tiklash.
 - Kvota organizatsiyalar bo'yicha emas, global; ko'chirish faqat `ready` qatorlarni hisoblaydi (yuklanayotganlar oshishi ≤ `maxSegmentBytes` × kompyuterlar); ko'chirish faol darsning eng eski segmentini kesib tashlashi mumkin.
 - WebM segmentlarida davomiylik/cue yo'q (har biri alohida qidirilmaydi); admin pleyeri ularni ketma-ket ulaydi.
 - Shifrlash va alohida disk — deployment vazifasi ([compose README](../../infra/compose/README.md#dars-ekran-yozuvi-monitoring)); yozuv zaxiraga faqat shu volume zaxiralansa kiradi.
 - Yangilash tartibi: avval hub, keyin kompyuterlar. Eski Companion yozmaydi.
+
+## Qo'shimcha: diskka yozadigan bufer
+
+Sana: 2026-12-17 · Dizayn: [recording-disk-buffer-design](../superpowers/specs/2026-12-17-recording-disk-buffer-design.md)
+
+Yuqoridagi "kompyuterdagi bufer RAM'da" va "oxirgi segment tashlanadi" cheklovlari olib tashlandi.
+
+- **Bufer diskda.** Companion har segmentni doimiy spool papkasiga (`userData/recordings-spool/`) yozadi: avval vaqtinchalik fayl, keyin rename, shuning uchun faqat tugallangan fayllar o'qiladi. `SpoolUploader` papkani eng eskisidan boshlab, darsdan mustaqil bo'shatadi va yangi fayllarni kuzatib turadi; dars tugashi, logoff yoki ilovani qayta ishga tushirish uni to'xtatmaydi (ishga tushganda spool tiklanadi).
+- `ScreenRecorder.stop()` yuborilmagan yozuvni tashlamaydi va oxirgi to'liq bo'lmagan segmentni (~60 s gacha) ham yozib qo'yadi.
+- **Disk chegarasi 1 GiB:** oshsa eng eski segmentlar o'chiriladi. Osilib qolgan yuklash `stop()` da to'xtatiladi, shuning uchun o'chirish/yopish bloklanmaydi.
+- **Hub tomoni.** `declare` endi kompyuter a'zo bo'lgan har qanday dars uchun segment qabul qiladi, dars tugagan bo'lsa ham. Tekshiruv a'zolikka asoslangan (shu kompyuter va dars uchun `lesson_devices` qatori), shuning uchun kompyuter faqat o'zi qatnashgan darslarga yuklay oladi (xavfsizlik). Yozuvni olish baribir faqat faol darsda (direktiva); tugagan darsdan keyin yuklangan to'plam shu darsga bog'lanadi.
+- Yangi hub env o'zgaruvchisi va migratsiya yo'q (`lesson_recordings`da `lessonId` allaqachon bor).
