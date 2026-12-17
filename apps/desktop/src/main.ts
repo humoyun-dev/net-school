@@ -75,7 +75,12 @@ async function open(): Promise<void> {
   mainWindow = window;
   window.on('close', (event) => {
     // Tray yo'q bo'lsa yashirilgan oynani qaytarib bo'lmaydi: oyna yopilib, ilova chiqadi.
-    if (quitting || !tray) return;
+    if (quitting) return;
+    if (!tray) {
+      quitting = true;
+      app.quit();
+      return;
+    }
     event.preventDefault();
     window.hide();
     notifyIfHiddenWhileSharing();
