@@ -41,6 +41,7 @@ function refreshTray(): void {
 }
 
 function setSharing(on: boolean): void {
+  if (on === sharing) return;
   sharing = on;
   if (!on) hiddenNotified = false;
   refreshTray();
@@ -83,17 +84,19 @@ async function open(): Promise<void> {
     }
     event.preventDefault();
     window.hide();
-    notifyIfHiddenWhileSharing();
   });
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
   window.on('show', refreshTray);
-  window.on('hide', refreshTray);
-  // Sahifa qayta yuklansa/navigatsiya qilsa yoki renderer o'lsa ulashish tugagan hisoblanadi (sahifa `pagehide`da o'zi to'xtatadi).
-  window.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) setSharing(false);
+  // Yashirish qaysi yo'l bilan bo'lmasin (yopish, tray bosilishi, "Yashirish") eslatma; chiqish yo'lida emas.
+  window.on('hide', () => {
+    refreshTray();
+    if (!quitting) notifyIfHiddenWhileSharing();
   });
+  // Faqat qabul qilingan (commit) asosiy freym navigatsiyasi: `did-start-navigation` bloklangan o'tishda ham chiqadi,
+  // shunda ulashish davom etayotganda indikator o'chib qolardi. Same-document (pushState) `did-navigate-in-page` — tegilmaydi.
+  window.webContents.on('did-navigate', () => setSharing(false));
   window.webContents.on('render-process-gone', () => setSharing(false));
   // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
   // `query-session-end` bekor qilinishi mumkin, shuning uchun faqat tasdiqlangan `session-end`da.
@@ -135,6 +138,8 @@ app.on('second-instance', () => {
 
 void app.whenReady().then(async () => {
   if (!primary) return;
+  // Windows toast bildirishnomalari uchun ilova identifikatori kerak (aks holda ko'rinmasligi/nomsiz bo'lishi mumkin).
+  app.setAppUserModelId('uz.netschool.desktop');
   const hub = configuredHub();
   const allowed = (permission: string, from: string) =>
     hub !== null && allowedPermission(permission) && sameHost(from, hub);
