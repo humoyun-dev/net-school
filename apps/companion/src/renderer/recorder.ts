@@ -2,6 +2,15 @@
 // tarmoqqa chiqmaydi (baytlarni main hub'ga yuboradi). Ovoz va kamera yo'q.
 const MIME = 'video/webm;codecs=vp8';
 
+// To'xtatish so'ralganda joriy bo'lak yakunlanib yuboriladi (oxirgi ≤segmentSeconds yo'qolmasin), so'ng stopped().
+let stopping = false;
+let finish: (() => void) | null = null;
+window.netschoolRecorder.onStop(() => {
+  stopping = true;
+  if (finish) finish();
+  else window.netschoolRecorder.stopped();
+});
+
 window.netschoolRecorder.onStart(async (o) => {
   const bridge = window.netschoolRecorder;
   if (!MediaRecorder.isTypeSupported(MIME)) return bridge.failed();
@@ -29,6 +38,7 @@ window.netschoolRecorder.onStart(async (o) => {
 
   // Har bo'lak o'z MediaRecorder'i bilan: sarlavha va kalit kadr bo'lakning boshida, shuning uchun har biri alohida o'ynaydi.
   const record = () => {
+    if (stopping) return;
     const recorder = new MediaRecorder(stream, { mimeType: MIME, videoBitsPerSecond: o.bitrateKbps * 1000 });
     const chunks: Blob[] = [];
     const startedAt = Date.now();
@@ -37,18 +47,30 @@ window.netschoolRecorder.onStart(async (o) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
     recorder.onerror = () => bridge.failed();
+    const end = () => {
+      if (recorder.state === 'recording') recorder.stop();
+    };
     recorder.onstop = () => {
+      clearTimeout(timer);
+      finish = null;
       const durationMs = Math.max(1, Math.round(performance.now() - t0));
       // Keyingi bo'lak darhol boshlanadi: bo'laklar orasidagi uzilish eng kam bo'lsin.
-      if (track.readyState === 'live') record();
-      void new Blob(chunks).arrayBuffer().then((bytes) => {
-        if (bytes.byteLength > 0) bridge.segment({ startedAt, durationMs, bytes });
-      });
+      if (!stopping && track.readyState === 'live') record();
+      void new Blob(chunks)
+        .arrayBuffer()
+        .then((bytes) => {
+          if (bytes.byteLength > 0) bridge.segment({ startedAt, durationMs, bytes });
+        })
+        .finally(() => {
+          if (stopping) {
+            for (const t of stream.getTracks()) t.stop();
+            bridge.stopped();
+          }
+        });
     };
     recorder.start();
-    setTimeout(() => {
-      if (recorder.state === 'recording') recorder.stop();
-    }, o.segmentSeconds * 1000);
+    finish = end;
+    const timer = setTimeout(end, o.segmentSeconds * 1000);
   };
   record();
 });

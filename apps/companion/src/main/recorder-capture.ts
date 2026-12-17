@@ -1,22 +1,35 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron';
-import type { RecordingOptions, RecordingSegment, RecordingSink } from '../core/recording.ts';
+import type { RecordingSink, RecordingStartOptions } from '../core/recording.ts';
 import type { RecorderStart } from '../preload/recorder-bridge.ts';
 import { hardenContents, windowPreferences } from './security.ts';
 
 const START_TIMEOUT_MS = 15_000;
 const CANCELLED = 'recording cancelled';
+// stop(): renderer oxirgi bo'lakni yuborib 'stopped' deguncha kutish chegarasi (osilgan renderer to'xtatishni to'sib qo'ymasin).
+const FLUSH_TIMEOUT_MS = 8_000;
 // Hub'ning maxSegmentBytes chegarasi (32 MiB): kattaroq bo'lak hech qachon qabul qilinmaydi va qayta urinishni to'sib qo'yardi.
 const MAX_SEGMENT_BYTES = 32 * 1024 * 1024;
 
 // Ekran yozuvi: yashirin sandbox oyna (MediaRecorder DOM API, shuning uchun renderer'da) ekranni oladi va tayyor
-// WebM bo'laklarini IPC orqali beradi. seq = bo'lak boshlangan vaqtning epoch soniyalari: qayta ishga tushirishdan keyin
+// WebM bo'laklarini IPC orqali beradi; sink ularni diskdagi spool'ga yozadi (yadroga bayt bermaydi).
+// Fayl nomi: `<startedAt>_<seq>_<durationMs>_<lessonId>.webm` (FileSpoolStore shuni parse qiladi); avval `.part` temp'ga
+// yoziladi, tugagach rename qilinadi — ro'yxat yarim yozilgan faylni ko'rmaydi. seq = bo'lak boshlangan vaqtning epoch soniyalari: qayta ishga tushirishdan keyin
 // ham hub'dagi (dars, qurilma, seq) bilan to'qnashmaydi, tartibi saqlanadi, qayta yuborish bir xil seq (idempotent).
 // shortcut: int32 chegarasi (2038-yil), hub ustuni kengaytirilganda olib tashlanadi. start()/stop() ketma-ket bajariladi.
 export class ElectronRecorderSink implements RecordingSink {
   readonly #preload: string;
   readonly #page: string;
-  #cb: ((seg: Omit<RecordingSegment, 'lessonId'>) => void) | null = null;
+  readonly #spoolDir: string;
+  #lessonId = '';
+  // Hali diskka yozilayotgan bo'laklar: stop() ularni kutadi.
+  readonly #writes = new Set<Promise<void>>();
+  // stop() oxirgi bo'lakni kutayotganda renderer 'stopped' deganda resolve bo'ladi.
+  #stopped: (() => void) | null = null;
+  // stop() chaqirilgandan keyingi (keyingi start()gacha) oyna o'limi core'ga onFailed sifatida yetmaydi.
+  #stopping = false;
   #onFailed: (() => void) | null = null;
   #win: BrowserWindow | null = null;
   #lastSeq = -1;
@@ -26,7 +39,8 @@ export class ElectronRecorderSink implements RecordingSink {
   // Kutilayotgan start() uchun: renderer xabari yoki bekor qilish.
   #settle: { ok(): void; fail(err: Error): void } | null = null;
 
-  constructor(opts: { preload: string; rendererDir: string }) {
+  constructor(opts: { preload: string; rendererDir: string; spoolDir: string }) {
+    this.#spoolDir = opts.spoolDir;
     this.#preload = opts.preload;
     this.#page = join(opts.rendererDir, 'recorder.html');
     // Faqat shu sink'ning oynasidan kelgan xabarlar qabul qilinadi.
@@ -34,6 +48,9 @@ export class ElectronRecorderSink implements RecordingSink {
       this.#win !== null && !this.#win.isDestroyed() && e.sender === this.#win.webContents;
     ipcMain.on('recorder:started', (e) => {
       if (mine(e)) this.#settle?.ok();
+    });
+    ipcMain.on('recorder:stopped', (e) => {
+      if (mine(e)) this.#stopped?.();
     });
     ipcMain.on('recorder:failed', (e) => {
       if (!mine(e)) return;
@@ -45,24 +62,42 @@ export class ElectronRecorderSink implements RecordingSink {
     });
   }
 
-  onSegment(cb: (seg: Omit<RecordingSegment, 'lessonId'>) => void): void {
-    this.#cb = cb;
-  }
-
   onFailed(cb: () => void): void {
     this.#onFailed = cb;
   }
 
-  start(opts: RecordingOptions): Promise<void> {
+  start(opts: RecordingStartOptions): Promise<void> {
     const gen = this.#gen;
     return this.#serial(() => this.#start(opts, gen));
   }
 
-  // Kutilayotgan start()ni darhol bekor qiladi, so'ng oynani yopadi; ikki marta chaqirish zararsiz.
+  // Kutilayotgan start()ni darhol bekor qiladi; ishlayotgan yozuvda oxirgi bo'lakni yozdirib (chegaralangan kutish),
+  // so'ng oynani yopadi. Ikki marta chaqirish zararsiz.
   stop(): Promise<void> {
     this.#gen++;
+    this.#stopping = true;
     this.#settle?.fail(new Error(CANCELLED));
-    return this.#serial(async () => this.#destroy());
+    return this.#serial(() => this.#stop());
+  }
+
+  async #stop(): Promise<void> {
+    const win = this.#win;
+    if (win && !win.isDestroyed()) {
+      const flushed = new Promise<void>((resolve) => {
+        this.#stopped = resolve;
+      });
+      const timer = setTimeout(() => this.#stopped?.(), FLUSH_TIMEOUT_MS);
+      try {
+        win.webContents.send('recorder:stop');
+        await flushed;
+      } finally {
+        clearTimeout(timer);
+        this.#stopped = null;
+      }
+    }
+    // Yozilayotgan fayllar yakunlansin (oxirgi bo'lak yo'qolmasin), keyin oyna yopiladi.
+    await Promise.allSettled([...this.#writes]);
+    this.#destroy();
   }
 
   #serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -71,7 +106,10 @@ export class ElectronRecorderSink implements RecordingSink {
     return next;
   }
 
-  async #start(opts: RecordingOptions, gen: number): Promise<void> {
+  async #start(opts: RecordingStartOptions, gen: number): Promise<void> {
+    // lessonId fayl nomiga kiradi: yo'l ajratgichlariga yo'l qo'yilmaydi.
+    if (!/^[A-Za-z0-9_-]+$/.test(opts.lessonId)) throw new Error('invalid lessonId');
+    this.#stopping = false;
     this.#destroy();
     if (gen !== this.#gen) throw new Error(CANCELLED);
     const display = screen.getPrimaryDisplay();
@@ -108,6 +146,7 @@ export class ElectronRecorderSink implements RecordingSink {
     hardenContents(win.webContents);
     win.setMenu(null);
     this.#win = win;
+    this.#lessonId = opts.lessonId;
     this.#lastSeq = -1;
     win.on('closed', () => this.#died(win));
 
@@ -146,7 +185,8 @@ export class ElectronRecorderSink implements RecordingSink {
   #died(win: BrowserWindow | null): void {
     if (!win || this.#win !== win) return;
     this.#destroy();
-    this.#onFailed?.();
+    this.#stopped?.(); // stop() oxirgi bo'lakni kutayotgan bo'lsa, oyna ketdi: kutish tugaydi
+    if (!this.#stopping) this.#onFailed?.();
   }
 
   // Rad etishda faqat sabab yoziladi (ekran baytlari hech qachon logga tushmaydi).
@@ -171,7 +211,7 @@ export class ElectronRecorderSink implements RecordingSink {
       return;
     }
     const { startedAt, durationMs } = seg;
-    if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || startedAt <= 0) {
+    if (typeof startedAt !== 'number' || !Number.isInteger(startedAt) || startedAt <= 0) {
       reject('startedAt');
       return;
     }
@@ -182,6 +222,25 @@ export class ElectronRecorderSink implements RecordingSink {
     // Bir soniyada ikkita bo'lak chiqsa ham seq qat'iy o'sadi.
     const seq = Math.max(Math.floor(startedAt / 1000), this.#lastSeq + 1);
     this.#lastSeq = seq;
-    this.#cb?.({ seq, startedAt, durationMs, bytes });
+    const write = this.#write(`${startedAt}_${seq}_${durationMs}_${this.#lessonId}.webm`, bytes).catch(
+      (err: unknown) => {
+        console.error(`recorder: spool write failed (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})`);
+      },
+    );
+    this.#writes.add(write);
+    void write.finally(() => this.#writes.delete(write));
+  }
+
+  // Temp nomga yozib, so'ng rename: spool ro'yxati faqat tugallangan fayllarni ko'radi.
+  async #write(name: string, bytes: Buffer): Promise<void> {
+    await mkdir(this.#spoolDir, { recursive: true });
+    const temp = join(this.#spoolDir, `.${randomUUID()}.part`);
+    try {
+      await writeFile(temp, bytes, { mode: 0o600 });
+      await rename(temp, join(this.#spoolDir, name));
+    } catch (err) {
+      await rm(temp, { force: true }).catch(() => undefined);
+      throw err;
+    }
   }
 }

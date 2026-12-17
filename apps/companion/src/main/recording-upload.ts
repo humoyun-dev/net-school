@@ -7,6 +7,8 @@ import type { RecordingSegment, RecordingUploader } from '../core/recording.ts';
 
 // Bo'lakni hub'ga yuklaydi: avval imzolangan e'lon (seq bo'yicha idempotent), so'ng baytlar PUT. Hub tayyor bo'lakning
 // takroriy PUT'ini e'tiborsiz qoldiradi, shuning uchun yo'qolgan javobdan keyingi qayta urinish xavfsiz.
+// Muddatlar HubClient'niki: e'lon 10 s, PUT'da 60 s ma'lumot kelmasa uziladi (HubError 'timeout' — vaqtinchalik, qayta uriniladi).
+// Doimiy rad (4xx) HubError(http, status) sifatida tashlanadi: SpoolUploader uni isPermanentUploadError bilan ajratadi.
 export class HubRecordingUploader implements RecordingUploader {
   readonly #hub: Pick<HubClient, 'json' | 'upload'>;
   readonly #dir: string;
@@ -24,6 +26,7 @@ export class HubRecordingUploader implements RecordingUploader {
       'POST',
       '/api/v1/device/recordings',
       {
+        lessonId: seg.lessonId,
         seq: seg.seq,
         startedAt: started.toISOString(),
         durationMs: seg.durationMs,
@@ -32,7 +35,7 @@ export class HubRecordingUploader implements RecordingUploader {
       },
       declareRecordingResponseSchema,
     );
-    // HubClient.upload fayldan oqim qiladi; baytlar faqat shu qisqa muddatli faylda (0600) turadi.
+    // HubClient.upload fayldan oqim qiladi; baytlar faqat shu qisqa muddatli faylda (0600) turadi (spool fayli tegilmaydi).
     await mkdir(this.#dir, { recursive: true });
     const temp = join(this.#dir, `netschool-rec-${randomUUID()}.webm`);
     try {
