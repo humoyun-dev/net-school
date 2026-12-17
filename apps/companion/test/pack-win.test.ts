@@ -124,20 +124,20 @@ describe('Windows portable package', () => {
     expect(names.get('start.cmd')).toContain('"%~dp0NetSchool Companion.exe"');
   });
 
-  test('setup.cmd checks administrator, runs setup.mjs through Electron as Node, then installs the helper', async () => {
+  test('setup.cmd checks administrator, then runs setup.mjs through Electron as Node and returns its exit code', async () => {
     const out = await pack('x64');
     const names = new Map(readZip(readFileSync(out)).map((e) => [e.name, e.data.toString()]));
-    const lines = (names.get('setup.cmd') ?? '').split('\r\n');
+    const text = names.get('setup.cmd') ?? '';
+    const lines = text.split('\r\n');
     const admin = lines.findIndex((l) => l.includes('net session >nul 2>&1'));
     const run = lines.findIndex((l) => l.includes('setup.mjs'));
-    const install = lines.findIndex((l) => l.includes('netschool-helper.exe" install'));
     expect(lines[admin + 1]).toContain('exit /b 2');
     expect(lines).toContain('set ELECTRON_RUN_AS_NODE=1');
     expect(lines[run]).toBe('"%~dp0NetSchool Companion.exe" "%~dp0resources\\app\\dist\\setup.mjs" %*');
     expect(admin).toBeLessThan(run);
-    expect(run).toBeLessThan(install);
-    // Faqat chiqish kodi 0 yoki 1 bo'lsa helper o'rnatiladi.
-    expect(lines.some((l) => l.includes('GTR 1 exit /b'))).toBe(true);
+    expect(lines[run + 1]).toBe('exit /b %errorlevel%');
+    // Helper o'rnatish setup.mjs ichida: .cmd'da yo'q.
+    expect(text).not.toContain('netschool-helper');
   });
 
   // Companion'ni endi SYSTEM xizmati (NetSchool Helper) ishga tushiradi va kuzatadi: enroll muvaffaqiyatli bo'lsa

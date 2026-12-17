@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import type { PlatformFacts } from '../core/capabilities.ts';
 import { EnrollError, enroll } from '../core/enroll.ts';
 import { HelperError, type HelperPort, helperCli } from '../core/helper.ts';
@@ -187,12 +187,4 @@ export async function runEnrollCli(
     io.err(`enrollment failed: ${err instanceof Error ? err.message : 'unknown error'}`);
     return 3;
   }
-}
-
-// `node dist/enroll.mjs ...` sifatida to'g'ridan-to'g'ri ishga tushganda.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await runEnrollCli(process.argv.slice(2), process.env, {
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-  });
 }

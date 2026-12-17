@@ -33,8 +33,8 @@ const ENROLL_CMD = crlf([
   'if errorlevel 1 exit /b %errorlevel%',
   "echo NetSchool Helper o'rnatildi: Companion'ni endi xizmat ishga tushiradi",
 ]);
-// Bitta buyruq: administrator tekshiruvi, keyin setup.mjs (CA, enroll, MeshAgent, bog'lash). Chiqish kodi 0 yoki 1
-// (bog'lash qo'lda kerak) bo'lsa helper o'rnatiladi; qolgani setup kodi bilan tugaydi.
+// Bitta buyruq: administrator tekshiruvi, keyin setup.mjs (CA, enroll, helper xizmati, MeshAgent, bog'lash). Hamma mantiq
+// va chiqish kodlari setup.mjs'da; .cmd faqat kodni qaytaradi.
 const SETUP_CMD = crlf([
   '@echo off',
   "rem Bitta buyruq bilan o'rnatish (administrator sifatida): setup.cmd --hub https://<hub> --token <token> [--ca <hub-ca.pem>] [--no-meshagent] [--quiet]",
@@ -43,13 +43,7 @@ const SETUP_CMD = crlf([
   "if errorlevel 1 (echo Administrator huquqi kerak: setup.cmd'ni administrator sifatida ishga tushiring & exit /b 2)",
   'set ELECTRON_RUN_AS_NODE=1',
   `"%~dp0${EXE}" "%~dp0resources\\app\\dist\\setup.mjs" %*`,
-  'set SETUP_RC=%errorlevel%',
-  'set ELECTRON_RUN_AS_NODE=',
-  'if %SETUP_RC% GTR 1 exit /b %SETUP_RC%',
-  INSTALL_LINE,
-  'if errorlevel 1 exit /b %errorlevel%',
-  "echo NetSchool Helper o'rnatildi: Companion'ni endi xizmat ishga tushiradi",
-  'exit /b %SETUP_RC%',
+  'exit /b %errorlevel%',
 ]);
 // Yangi paketni qayta ro'yxatdan o'tkazmasdan o'rnatish (helper kaliti allaqachon helper katalogida).
 const INSTALL_CMD = crlf(['@echo off', "rem Helper va Companion'ni yangilash (administrator sifatida).", INSTALL_LINE]);

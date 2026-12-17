@@ -17,7 +17,7 @@ const external = ['electron', 'bufferutil', 'utf-8-validate', 'koffi'];
 // enroll va setup CLI: Node 24, ESM.
 await build({
   ...common,
-  entryPoints: { enroll: join(root, 'src/cli/enroll.ts'), setup: join(root, 'src/cli/setup.ts') },
+  entryPoints: { enroll: join(root, 'src/cli/enroll-main.ts'), setup: join(root, 'src/cli/setup-main.ts') },
   outdir: dist,
   outExtension: { '.js': '.mjs' },
   platform: 'node',

@@ -1,7 +1,8 @@
 import { HubError } from './hub-client.ts';
 
 // Chiqish kodlari: 0 hammasi tayyor; 1 bog'lash qo'lda kerak (qolgani tayyor); 2 noto'g'ri foydalanish yoki administrator
-// emas; 3 hub/TLS/tarmoq; 4 token rad etildi yoki allaqachon ro'yxatdan o'tgan; 5 MeshAgent o'rnatilmadi.
+// emas; 3 hub/TLS/tarmoq; 4 token rad etildi yoki allaqachon ro'yxatdan o'tgan; 5 MeshAgent o'rnatilmadi;
+// 6 NetSchool xizmati (helper) o'rnatilmadi.
 export interface SetupArgs {
   hub: string;
   token?: string;
@@ -10,7 +11,8 @@ export interface SetupArgs {
   quiet: boolean;
 }
 
-export type BindResult = 'bound' | 'not_found' | 'ambiguous' | 'error';
+// unreachable: hubga yetib bo'lmadi (tarmoq, TLS, 5xx) — qayta uriniladi.
+export type BindResult = 'bound' | 'not_found' | 'ambiguous' | 'error' | 'unreachable';
 
 export interface SetupPorts {
   arch: 'x64' | 'arm64';
@@ -19,6 +21,11 @@ export interface SetupPorts {
   isEnrolled(): boolean;
   // Mavjud enroll oqimi: enroll CLI chiqish kodi (0 muvaffaqiyat) qaytadi, xabarni o'zi chiqaradi.
   enroll(input: { hub: string; token: string; ca?: string }): Promise<number>;
+  // Helper (SYSTEM xizmati): o'rnatilgan bo'lsa qayta o'rnatilmaydi (qayta o'rnatish xizmatni dars o'rtasida to'xtatadi).
+  helperInstalled(): Promise<boolean>;
+  // Saqlangan enrollment'dan helper hub sozlamalarini (origin, deviceId, CA) qayta yozadi.
+  configureHelper(): Promise<void>;
+  installHelper(): Promise<void>;
   meshAgentInstalled(): Promise<boolean>;
   // Imzolangan qurilma so'rovi bilan vaqtinchalik faylga yuklaydi; HubError tashlashi mumkin.
   downloadMeshAgent(arch: 'x64' | 'arm64'): Promise<string>;
@@ -66,6 +73,9 @@ export async function runSetup(args: SetupArgs, ports: SetupPorts): Promise<numb
     log("[ok] kompyuter ro'yxatdan o'tdi");
   }
 
+  const helperFailed = await ensureHelper(ports, enrolled);
+  if (helperFailed !== null) return helperFailed;
+
   if (args.noMeshAgent) {
     log("[o'tkazildi] MeshAgent va bog'lash (--no-meshagent)");
     return 0;
@@ -78,13 +88,14 @@ export async function runSetup(args: SetupArgs, ports: SetupPorts): Promise<numb
     log("[ok] MeshAgent o'rnatildi");
   }
 
+  let result: BindResult = 'not_found';
   for (let attempt = 1; attempt <= BIND_ATTEMPTS; attempt++) {
-    const result = await ports.autoBind();
+    result = await ports.autoBind();
     if (result === 'bound') {
       log("[ok] MeshAgent qurilmaga bog'landi");
       return 0;
     }
-    if (result !== 'not_found') {
+    if (result !== 'not_found' && result !== 'unreachable') {
       err(
         result === 'ambiguous'
           ? "MeshAgent tugunini aniq topib bo'lmadi (bir nechta mos tugun): panelda qo'lda bog'lang"
@@ -94,8 +105,34 @@ export async function runSetup(args: SetupArgs, ports: SetupPorts): Promise<numb
     }
     if (attempt < BIND_ATTEMPTS) await ports.sleep(BIND_INTERVAL_MS);
   }
+  if (result === 'unreachable') {
+    err(
+      "hubga ulanib bo'lmadi: avtomatik bog'lash bajarilmadi (tarmoq/TLS), qayta urinib ko'ring yoki panelda qo'lda bog'lang",
+    );
+    return 3;
+  }
   err("MeshAgent hubda ko'rinmadi (taxminan 2 daqiqa): panelda qo'lda bog'lang");
   return 1;
+}
+
+// null — helper tayyor; aks holda chiqish kodi 6. Yangi enroll: o'rnatish; oldin ro'yxatdan o'tgan: o'rnatilgan bo'lsa
+// tegilmaydi, yo'q bo'lsa avval sozlamalar qayta yoziladi.
+async function ensureHelper(ports: SetupPorts, enrolled: boolean): Promise<number | null> {
+  try {
+    if (enrolled) {
+      if (await ports.helperInstalled()) {
+        ports.log("[o'tkazildi] NetSchool xizmati (helper) allaqachon o'rnatilgan");
+        return null;
+      }
+      await ports.configureHelper();
+    }
+    await ports.installHelper();
+    ports.log("[ok] NetSchool xizmati (helper) o'rnatildi");
+    return null;
+  } catch {
+    ports.err("NetSchool xizmati (helper) o'rnatilmadi");
+    return 6;
+  }
 }
 
 // null — o'rnatildi; aks holda chiqish kodi. Vaqtinchalik fayl har doim o'chiriladi.
@@ -104,7 +141,8 @@ async function installAgent(ports: SetupPorts): Promise<number | null> {
   try {
     path = await ports.downloadMeshAgent(ports.arch);
   } catch (e) {
-    if (e instanceof HubError && e.kind === 'http') {
+    // 5xx, tarmoq, TLS va timeout — hub xatosi (3); 409 va boshqa 4xx — hub MeshAgent bermaydi (5).
+    if (e instanceof HubError && e.kind === 'http' && (e.status ?? 0) < 500) {
       ports.err(
         e.status === 409
           ? "hub MeshAgent bera olmaydi (MeshCentral domeni sozlanmagan yoki imkoniyat yo'q): hub administratoriga murojaat qiling"

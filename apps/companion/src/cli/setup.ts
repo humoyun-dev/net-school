@@ -3,18 +3,22 @@ import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { helperCli } from '../core/helper.ts';
 import { HubClient, HubError } from '../core/hub-client.ts';
 import { RequestSigner } from '../core/identity.ts';
 import { enrollmentExists, loadEnrollment, machineDir } from '../core/machine-store.ts';
-import { runSetup, type SetupArgs, type SetupPorts } from '../core/setup.ts';
-import { runEnrollCli } from './enroll.ts';
+import { type BindResult, runSetup, type SetupArgs, type SetupPorts } from '../core/setup.ts';
+import { packagedHelperExe, runEnrollCli } from './enroll.ts';
 
 const USAGE =
   'usage: setup --hub <https-origin> [--token <token>] [--ca <pem-file>] [--no-meshagent] [--quiet]\n  token may also come from NETSCHOOL_ENROLL_TOKEN';
 const MAX_AGENT_BYTES = 64 * 1024 * 1024;
 const MESH_AGENT_SERVICE = 'Mesh Agent';
+// native/helper/internal/service: Windows xizmat nomi.
+const HELPER_SERVICE = 'NetSchoolHelper';
+// O'rnatuvchilar (MeshAgent, helper) osilib qolsa setup abadiy kutmasin.
+const INSTALL_TIMEOUT_MS = 5 * 60_000;
 
 function parseArgs(argv: string[], env: NodeJS.ProcessEnv): SetupArgs | string {
   const args: SetupArgs = { hub: '', noMeshAgent: false, quiet: false };
@@ -39,12 +43,14 @@ function parseArgs(argv: string[], env: NodeJS.ProcessEnv): SetupArgs | string {
 
 // Argumentlar massivi bilan (shell yo'q): foydalanuvchi qiymati buyruq qatoriga qo'shilmaydi.
 const exitsZero = (file: string, args: string[]) =>
-  new Promise<boolean>((resolve) => execFile(file, args, { windowsHide: true }, (err) => resolve(!err)));
+  new Promise<boolean>((resolve) =>
+    execFile(file, args, { windowsHide: true, timeout: INSTALL_TIMEOUT_MS }, (err) => resolve(!err)),
+  );
 const mustSucceed = async (file: string, args: string[]) => {
   if (!(await exitsZero(file, args))) throw new Error(`${file} failed`);
 };
 
-const bindOutcome: Record<string, 'not_found' | 'ambiguous' | 'error'> = {
+const bindOutcome: Record<string, BindResult> = {
   mesh_node_not_found: 'not_found',
   mesh_node_ambiguous: 'ambiguous',
   device_bound_elsewhere: 'error',
@@ -67,6 +73,7 @@ function realPorts(args: SetupArgs, env: NodeJS.ProcessEnv, out: (l: string) => 
       signer: new RequestSigner(enrollment.identity),
     });
   };
+  const helperExe = packagedHelperExe(import.meta.url);
   const ports: SetupPorts = {
     arch: process.arch === 'arm64' ? 'arm64' : 'x64',
     // `net session` faqat administratorda 0 qaytaradi.
@@ -75,6 +82,17 @@ function realPorts(args: SetupArgs, env: NodeJS.ProcessEnv, out: (l: string) => 
     isEnrolled: () => enrollmentExists(dir),
     enroll: ({ hub, token, ca }) =>
       runEnrollCli(['--hub', hub, '--token', token, ...(ca ? ['--ca', ca] : [])], env, { out: log, err }),
+    helperInstalled: () => exitsZero('sc', ['query', HELPER_SERVICE]),
+    configureHelper: async () => {
+      const enrollment = loadEnrollment(dir);
+      if (!enrollment) throw new Error('this computer is not enrolled');
+      await helperCli({ exe: helperExe, ca: enrollment.ca, rotate: false }).setHub(
+        enrollment.config.hubOrigin,
+        enrollment.config.deviceId,
+      );
+    },
+    // enroll.cmd bilan bir xil: `netschool-helper install --companion-dir <paket katalogi>`.
+    installHelper: () => mustSucceed(helperExe, ['install', '--companion-dir', dirname(helperExe)]),
     // TODO(real PC): xizmat nomi ("Mesh Agent") haqiqiy Windows kompyuterda tasdiqlanishi kerak (runbook).
     meshAgentInstalled: () => exitsZero('sc', ['query', MESH_AGENT_SERVICE]),
     downloadMeshAgent: async (arch) => {
@@ -86,7 +104,7 @@ function realPorts(args: SetupArgs, env: NodeJS.ProcessEnv, out: (l: string) => 
         await hub.download(`/api/v1/device/mesh-agent?arch=${arch}`, to, MAX_AGENT_BYTES);
         return to;
       } catch (e) {
-        await rm(folder, { recursive: true, force: true });
+        await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
         throw e;
       } finally {
         hub.close();
@@ -94,18 +112,19 @@ function realPorts(args: SetupArgs, env: NodeJS.ProcessEnv, out: (l: string) => 
     },
     // TODO(real PC): `-fullinstall` bayrog'i haqiqiy Windows'da tasdiqlanishi kerak (runbook).
     installMeshAgent: (path) => mustSucceed(path, ['-fullinstall']),
-    deleteFile: (path) => rm(dirname(path), { recursive: true, force: true }),
+    deleteFile: (path) => rm(dirname(path), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }),
     autoBind: async () => {
       const hub = signedHub();
       try {
         await hub.json('POST', '/api/v1/device/mesh-binding/auto', undefined, z.object({ meshNodeId: z.string() }));
         return 'bound';
       } catch (e) {
-        if (e instanceof HubError && e.status === 409 && e.code && e.code in bindOutcome) {
-          const result = bindOutcome[e.code] as 'not_found' | 'ambiguous' | 'error';
+        if (e instanceof HubError && e.status === 409 && e.code && Object.hasOwn(bindOutcome, e.code)) {
           if (e.code === 'device_bound_elsewhere') err("bu MeshAgent tuguni boshqa qurilmaga bog'langan");
-          return result;
+          return bindOutcome[e.code] as BindResult;
         }
+        // Tarmoq, TLS, timeout va 5xx — vaqtinchalik: core qayta uradi (xabar oxirida).
+        if (e instanceof HubError && (e.kind !== 'http' || (e.status ?? 0) >= 500)) return 'unreachable';
         err(`avtomatik bog'lash so'rovi xato berdi (${e instanceof HubError ? (e.code ?? e.kind) : "noma'lum"})`);
         return 'error';
       } finally {
@@ -132,12 +151,4 @@ export async function runSetupCli(
     return 2;
   }
   return runSetup(parsed, ports ?? realPorts(parsed, env, io.out, io.err));
-}
-
-// `node dist/setup.mjs ...` sifatida to'g'ridan-to'g'ri ishga tushganda.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await runSetupCli(process.argv.slice(2), process.env, {
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-  });
 }

@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { runSetupCli } from '../src/cli/setup.ts';
 import { HubError } from '../src/core/hub-client.ts';
@@ -26,6 +31,12 @@ function fake(over: Partial<SetupPorts> = {}, binds: BindResult[] = ['bound']) {
       calls.push('enroll');
       return 0;
     },
+    helperInstalled: async () => {
+      calls.push('helperInstalled');
+      return false;
+    },
+    configureHelper: async () => void calls.push('configureHelper'),
+    installHelper: async () => void calls.push('installHelper'),
     meshAgentInstalled: async () => {
       calls.push('meshAgentInstalled');
       return false;
@@ -56,6 +67,7 @@ describe('runSetup', () => {
       'isAdmin',
       'trustCa',
       'enroll',
+      'installHelper',
       'download',
       'install',
       'delete',
@@ -82,6 +94,71 @@ describe('runSetup', () => {
     expect(f.calls).not.toContain('enroll');
     expect(f.calls).toContain('install');
     expect(f.calls).toContain('autoBind');
+  });
+
+  test('enrolled and the helper is installed: no helper install call', async () => {
+    const f = fake({
+      isEnrolled: () => true,
+      helperInstalled: async () => true,
+    });
+    expect(await runSetup({ ...args, token: undefined }, f.ports)).toBe(0);
+    expect(f.calls).not.toContain('installHelper');
+    expect(f.calls).not.toContain('configureHelper');
+    expect(f.calls).toContain('autoBind');
+  });
+
+  test('enrolled and the helper is missing: configure, then install, before MeshAgent', async () => {
+    const f = fake({ isEnrolled: () => true });
+    expect(await runSetup({ ...args, token: undefined }, f.ports)).toBe(0);
+    const order = f.calls.filter((c) => ['configureHelper', 'installHelper', 'download'].includes(c));
+    expect(order).toEqual(['configureHelper', 'installHelper', 'download']);
+  });
+
+  test('a helper failure exits 6 and MeshAgent and binding are not attempted', async () => {
+    for (const over of [
+      {
+        installHelper: async () => {
+          throw new Error('boom');
+        },
+      },
+      {
+        isEnrolled: () => true,
+        configureHelper: async () => {
+          throw new Error('boom');
+        },
+      },
+    ]) {
+      const f = fake(over);
+      expect(await runSetup(args, f.ports)).toBe(6);
+      expect(f.calls).not.toContain('download');
+      expect(f.calls).not.toContain('meshAgentInstalled');
+      expect(f.calls).not.toContain('autoBind');
+      expect(f.errs.join('\n')).toContain("NetSchool xizmati (helper) o'rnatilmadi");
+    }
+  });
+
+  test('--no-meshagent still installs the helper', async () => {
+    const f = fake();
+    expect(await runSetup({ ...args, noMeshAgent: true }, f.ports)).toBe(0);
+    expect(f.calls).toContain('installHelper');
+  });
+
+  test('transient unreachable results are retried; still unreachable at the end exits 3', async () => {
+    const retried = fake({}, ['unreachable', 'unreachable', 'bound']);
+    expect(await runSetup(args, retried.ports)).toBe(0);
+    expect(retried.sleeps).toHaveLength(2);
+    const down = fake({}, ['unreachable']);
+    expect(await runSetup(args, down.ports)).toBe(3);
+    expect(down.calls.filter((c) => c === 'autoBind')).toHaveLength(BIND_ATTEMPTS);
+  });
+
+  test('a 5xx on the MeshAgent download is a hub error (3)', async () => {
+    const f = fake({
+      downloadMeshAgent: async () => {
+        throw new HubError('http', 'x', 503);
+      },
+    });
+    expect(await runSetup(args, f.ports)).toBe(3);
   });
 
   test('not enrolled and no token: exit 2', async () => {
@@ -206,5 +283,39 @@ describe('runSetupCli', () => {
     expect(code).toBe(0);
     expect(seen).toEqual([{ hub: 'https://hub.school.lan', token: 'nsk_secret' }]);
     expect(o.lines.join('\n')).not.toContain('nsk_secret');
+  });
+});
+
+// Haqiqiy bundle: enroll CLI setup.mjs ichida yuklanganda ishga tushib ketmasligi kerak (bundle'da import.meta.url
+// setup.mjs; enroll'ning "to'g'ridan-to'g'ri ishga tushdi" tekshiruvi to'g'ri chiqardi).
+describe('built setup.mjs', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const run = (out: string, argv: string[]) =>
+    new Promise<{ code: number; text: string }>((resolve) => {
+      execFile(
+        process.execPath,
+        [join(out, 'setup.mjs'), ...argv],
+        { env: { ...process.env, NETSCHOOL_ENROLL_TOKEN: '' } },
+        (err, stdout, stderr) =>
+          resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, text: `${stdout}\n${stderr}` }),
+      );
+    });
+
+  test('runs only its own CLI: no enroll usage text', { timeout: 120_000 }, async () => {
+    const out = mkdtempSync(join(tmpdir(), 'setup-bundle-'));
+    await new Promise<void>((resolve, reject) => {
+      execFile(
+        process.execPath,
+        [join(root, 'scripts/build.mjs')],
+        { env: { ...process.env, NETSCHOOL_COMPANION_OUT: out } },
+        (err) => (err ? reject(err) : resolve()),
+      );
+    });
+    const bad = await run(out, ['--hub', 'https://hub.invalid', '--no-meshagent', '--quiet', '--bogus']);
+    expect(bad.code).toBe(2);
+    expect(bad.text).toContain('usage: setup');
+    expect(bad.text).not.toContain('usage: enroll');
+    const quiet = await run(out, ['--hub', 'https://hub.invalid', '--no-meshagent', '--quiet']);
+    expect(quiet.text).not.toMatch(/usage: enroll|unknown argument/);
   });
 });
