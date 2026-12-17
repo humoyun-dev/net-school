@@ -5,8 +5,11 @@
 // uchun qanday o'rnatilgan bo'lsa, qobiq ham shuni ishlatadi.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, desktopCapturer, session, type Tray } from 'electron';
+import { openScreenPicker } from './picker-window.ts';
 import { allowedPermission, hubOrigin, sameHost, sameOrigin } from './policy.ts';
+import { chooseScreenSource } from './screen-source.ts';
+import { createTray } from './tray.ts';
 
 // Manzil: `--hub=https://...`, NETSCHOOL_HUB yoki userData/config.json `{"hub": "https://..."}`.
 function configuredHub(): string | null {
@@ -25,6 +28,11 @@ const page = (title: string, detail: string) =>
     `<!doctype html><meta charset="utf-8"><title>NetSchool</title><body style="font:15px system-ui;margin:48px"><h1>${title}</h1><p>${detail.replace(/[<&]/g, '')}</p>`,
   )}`;
 
+// Oyna yopilganda ilova trayga tushadi; faqat tray'dagi "Chiqish" haqiqatan yopadi.
+let quitting = false;
+let mainWindow: BrowserWindow | null = null;
+let _tray: Tray | null = null; // havola GC tray belgisini yo'qotmasligi uchun
+
 async function open(): Promise<void> {
   const window = new BrowserWindow({
     width: 1280,
@@ -33,6 +41,12 @@ async function open(): Promise<void> {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
   });
   window.setMenuBarVisibility(false);
+  mainWindow = window;
+  window.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    window.hide();
+  });
   const hub = configuredHub();
   if (!hub) {
     const file = join(app.getPath('userData'), 'config.json');
@@ -64,6 +78,48 @@ void app.whenReady().then(async () => {
     callback(allowed(permission, details.requestingUrl)),
   );
   session.defaultSession.setPermissionCheckHandler((_c, permission, origin) => allowed(permission, origin));
+  // Panelning getDisplayMedia'si: butun ekran, audiosiz; tanlovni o'qituvchi picker oynasida qiladi.
+  session.defaultSession.setDisplayMediaRequestHandler(
+    async (request, callback) => {
+      try {
+        if (hub === null || !sameOrigin(request.securityOrigin, hub)) return callback({});
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width: 320, height: 180 },
+        });
+        const chosen = await chooseScreenSource(
+          sources.map((s) => ({ id: s.id, name: s.name })),
+          () => openScreenPicker(sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() }))),
+        );
+        const source = chosen && sources.find((s) => s.id === chosen.id);
+        callback(source ? { video: source } : {});
+      } catch {
+        callback({}); // har qanday xato (picker yopilishi ham) rad etadi, handler'dan tashqariga chiqmaydi
+      }
+    },
+    { useSystemPicker: false },
+  );
   await open();
+  const toggle = () => {
+    if (!mainWindow) return;
+    if (mainWindow.isVisible()) mainWindow.hide();
+    else {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  };
+  _tray = createTray({
+    hub,
+    onToggle: toggle,
+    onQuit: () => {
+      quitting = true;
+      app.quit();
+    },
+  });
 });
-app.on('window-all-closed', () => app.quit());
+// Tray ilovani tirik tutadi: oxirgi oyna yopilsa ham chiqilmaydi.
+app.on('window-all-closed', () => {});
+// Har qanday quit yo'li (tray, OS o'chirilishi, Cmd+Q, avtotest) oyna `close`ini bloklamasligi uchun.
+app.on('before-quit', () => {
+  quitting = true;
+});
