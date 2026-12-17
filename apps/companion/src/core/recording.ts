@@ -55,7 +55,8 @@ export interface SpoolStore {
 // SpoolUploader uni spool'dan o'chirib keyingisiga o'tadi. Boshqa xato (5xx, tarmoq, timeout) — vaqtinchalik, qayta uriniladi.
 // `permanent` belgisi: Task 3 HTTP uploader'i hub 4xx (408/429 dan tashqari) uchun qo'yadi.
 export interface RecordingUploader {
-  upload(seg: RecordingSegment): Promise<void>;
+  // `signal` — SpoolUploader.stop() yuklashni darhol uzadi (AbortError, vaqtinchalik: bo'lak spool'da qoladi).
+  upload(seg: RecordingSegment, signal?: AbortSignal): Promise<void>;
 }
 
 // Hub HTTP 4xx (408/429/401 dan tashqari) — qayta urinish foyda bermaydi. 401 tiklanadigan (qayta imzo, qayta ro'yxatdan
@@ -168,6 +169,8 @@ export class SpoolUploader {
   // start()/stop() har safar oshadi: to'xtatilayotgan eski sikl yangisi bilan aralashmasin.
   #gen = 0;
   #loop: Promise<void> | null = null;
+  // stop() ishlayotgan yuklashni uzadi; har start()da yangisi (oldingi to'xtatish yangi ishga tegmasin).
+  #abort = new AbortController();
   #uploading = false;
   #buffering = false;
   #wake: (() => void) | null = null;
@@ -197,12 +200,14 @@ export class SpoolUploader {
   start(): void {
     if (this.#running) return;
     this.#running = true;
+    this.#abort = new AbortController();
     this.#loop = this.#run(++this.#gen);
   }
 
   async stop(): Promise<void> {
     this.#running = false;
     this.#gen++;
+    this.#abort.abort();
     this.#wake?.();
     const loop = this.#loop;
     await loop;
@@ -233,7 +238,7 @@ export class SpoolUploader {
       }
       let failed = entries === null;
       for (const e of entries ?? []) {
-        const r = await this.#send(e, alive);
+        const r = await this.#send(e, alive, this.#abort.signal);
         if (r === 'halt') return;
         if (r === 'retry') {
           failed = true;
@@ -252,7 +257,7 @@ export class SpoolUploader {
 
   // 'ok' — bo'lak hal bo'ldi (ack yoki tashlandi); 'retry' — vaqtinchalik xato; 'halt' — to'xtatilgan.
   // Butun bo'lak davomida state 'uploading' (heartbeat bo'laklar orasida 'idle' ko'rmasin).
-  async #send(e: SpoolEntry, alive: () => boolean): Promise<'ok' | 'retry' | 'halt'> {
+  async #send(e: SpoolEntry, alive: () => boolean, signal: AbortSignal): Promise<'ok' | 'retry' | 'halt'> {
     this.#uploading = true;
     try {
       let bytes: Buffer;
@@ -268,14 +273,13 @@ export class SpoolUploader {
       if (!dropped) {
         if (!alive()) return 'halt';
         try {
-          await this.#uploader.upload({
-            lessonId: e.lessonId,
-            seq: e.seq,
-            startedAt: e.startedAt,
-            durationMs: e.durationMs,
-            bytes,
-          });
+          await this.#uploader.upload(
+            { lessonId: e.lessonId, seq: e.seq, startedAt: e.startedAt, durationMs: e.durationMs, bytes },
+            signal,
+          );
         } catch (err) {
+          // stop() uzdi: bo'lak spool'da qoladi (keyingi ishga tushishda qayta yuboriladi), hech narsa o'chirilmaydi.
+          if (signal.aborted) return 'halt';
           // Doimiy rad etilgan bo'lak abadiy qayta urinilib navbatni to'sib qo'ymasin: tashlanadi.
           if (!isPermanent(err)) return 'retry';
         }

@@ -7,6 +7,7 @@ let stopping = false;
 let finish: (() => void) | null = null;
 window.netschoolRecorder.onStop(() => {
   stopping = true;
+  // Faol MediaRecorder yo'q (oqim o'zi tugagan): main'ni 8 s kuttirmay darhol javob beramiz.
   if (finish) finish();
   else window.netschoolRecorder.stopped();
 });
@@ -49,6 +50,7 @@ window.netschoolRecorder.onStart(async (o) => {
     recorder.onerror = () => bridge.failed();
     const end = () => {
       if (recorder.state === 'recording') recorder.stop();
+      else if (stopping) bridge.stopped(); // allaqachon inactive: onstop kelmasligi mumkin, main kutib qolmasin
     };
     recorder.onstop = () => {
       clearTimeout(timer);

@@ -10,6 +10,8 @@ const START_TIMEOUT_MS = 15_000;
 const CANCELLED = 'recording cancelled';
 // stop(): renderer oxirgi bo'lakni yuborib 'stopped' deguncha kutish chegarasi (osilgan renderer to'xtatishni to'sib qo'ymasin).
 const FLUSH_TIMEOUT_MS = 8_000;
+const RENAME_RETRIES = 2;
+const RENAME_RETRY_MS = 150;
 // Hub'ning maxSegmentBytes chegarasi (32 MiB): kattaroq bo'lak hech qachon qabul qilinmaydi va qayta urinishni to'sib qo'yardi.
 const MAX_SEGMENT_BYTES = 32 * 1024 * 1024;
 
@@ -82,22 +84,26 @@ export class ElectronRecorderSink implements RecordingSink {
 
   async #stop(): Promise<void> {
     const win = this.#win;
-    if (win && !win.isDestroyed()) {
-      const flushed = new Promise<void>((resolve) => {
-        this.#stopped = resolve;
-      });
-      const timer = setTimeout(() => this.#stopped?.(), FLUSH_TIMEOUT_MS);
-      try {
-        win.webContents.send('recorder:stop');
-        await flushed;
-      } finally {
-        clearTimeout(timer);
-        this.#stopped = null;
+    // Har qanday xatoda ham oyna yopiladi (yashirin oyna ekranni olishda davom etmasin).
+    try {
+      if (win && !win.isDestroyed()) {
+        const flushed = new Promise<void>((resolve) => {
+          this.#stopped = resolve;
+        });
+        const timer = setTimeout(() => this.#stopped?.(), FLUSH_TIMEOUT_MS);
+        try {
+          win.webContents.send('recorder:stop');
+          await flushed;
+        } finally {
+          clearTimeout(timer);
+          this.#stopped = null;
+        }
       }
+      // Yozilayotgan fayllar yakunlansin (oxirgi bo'lak yo'qolmasin), keyin oyna yopiladi.
+      await Promise.allSettled([...this.#writes]);
+    } finally {
+      this.#destroy();
     }
-    // Yozilayotgan fayllar yakunlansin (oxirgi bo'lak yo'qolmasin), keyin oyna yopiladi.
-    await Promise.allSettled([...this.#writes]);
-    this.#destroy();
   }
 
   #serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -237,7 +243,18 @@ export class ElectronRecorderSink implements RecordingSink {
     const temp = join(this.#spoolDir, `.${randomUUID()}.part`);
     try {
       await writeFile(temp, bytes, { mode: 0o600 });
-      await rename(temp, join(this.#spoolDir, name));
+      // Windows: antivirus/indekslovchi faylni ushlab tursa rename EPERM/EBUSY beradi; qisqa kutib qayta uriniladi.
+      const dest = join(this.#spoolDir, name);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await rename(temp, dest);
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (attempt >= RENAME_RETRIES || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err;
+          await new Promise((r) => setTimeout(r, RENAME_RETRY_MS));
+        }
+      }
     } catch (err) {
       await rm(temp, { force: true }).catch(() => undefined);
       throw err;

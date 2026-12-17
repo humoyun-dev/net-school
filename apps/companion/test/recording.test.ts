@@ -60,7 +60,7 @@ function uploaderFake() {
     fail: false,
     failWith: null as Error | null,
     gate: null as null | Promise<void>,
-    upload: async (s: RecordingSegment) => {
+    upload: async (s: RecordingSegment, _signal?: AbortSignal) => {
       up.attempts.push(s.seq);
       if (up.gate) await up.gate;
       if (up.fail) throw up.failWith ?? new Error('network');
@@ -245,6 +245,28 @@ describe('spool uploader (fake store and uploader)', () => {
     expect(f.up.done[0]?.bytes.toString()).toBe('k0');
     expect(f.store.removed).toEqual(['k0', 'k1', 'k2']);
     expect(f.uploader.state()).toBe('idle');
+    await f.uploader.stop();
+  });
+
+  test('stop() aborts an in-flight upload promptly and keeps the entry spooled', async () => {
+    const f = spool([entry(0)]);
+    let seen: AbortSignal | undefined;
+    f.up.upload = (s, signal) => {
+      f.up.attempts.push(s.seq);
+      seen = signal;
+      return new Promise<void>((_ok, fail) => {
+        signal?.addEventListener('abort', () => fail(new Error('aborted')));
+      });
+    };
+    f.uploader.start();
+    await vi.waitFor(() => expect(f.up.attempts).toEqual([0]));
+    await f.uploader.stop(); // osilgan yuklashni kutmaydi
+    expect(seen?.aborted).toBe(true);
+    expect(f.store.removed).toEqual([]);
+    expect(f.store.entries).toHaveLength(1);
+    f.uploader.start(); // yangi ishga tushish oldindan bekor qilinmagan
+    await vi.waitFor(() => expect(f.up.attempts).toEqual([0, 0]));
+    expect(seen?.aborted).toBe(false);
     await f.uploader.stop();
   });
 

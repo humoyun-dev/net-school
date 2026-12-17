@@ -19,7 +19,7 @@ export class HubRecordingUploader implements RecordingUploader {
     this.#dir = deps.dir;
   }
 
-  async upload(seg: RecordingSegment): Promise<void> {
+  async upload(seg: RecordingSegment, signal?: AbortSignal): Promise<void> {
     const started = new Date(seg.startedAt);
     if (Number.isNaN(started.getTime())) throw new Error('invalid recording startedAt');
     const { id } = await this.#hub.json(
@@ -34,13 +34,19 @@ export class HubRecordingUploader implements RecordingUploader {
         sha256: createHash('sha256').update(seg.bytes).digest('hex'),
       },
       declareRecordingResponseSchema,
+      signal ? { signal } : {},
     );
     // HubClient.upload fayldan oqim qiladi; baytlar faqat shu qisqa muddatli faylda (0600) turadi (spool fayli tegilmaydi).
     await mkdir(this.#dir, { recursive: true });
     const temp = join(this.#dir, `netschool-rec-${randomUUID()}.webm`);
     try {
       await writeFile(temp, seg.bytes, { mode: 0o600 });
-      await this.#hub.upload(`/api/v1/device/recordings/${id}/content`, temp, seg.bytes.length);
+      await this.#hub.upload(
+        `/api/v1/device/recordings/${id}/content`,
+        temp,
+        seg.bytes.length,
+        signal ? { signal } : {},
+      );
     } finally {
       await rm(temp, { force: true }).catch(() => undefined);
     }
