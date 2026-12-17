@@ -98,8 +98,9 @@ async function open(): Promise<void> {
   // shunda ulashish davom etayotganda indikator o'chib qolardi. Same-document (pushState) `did-navigate-in-page` — tegilmaydi.
   window.webContents.on('did-navigate', () => setSharing(false));
   // Muvaffaqiyatsiz reload (masalan hub o'chiq): sahifa tushiriladi (pagehide ulashishni to'xtatadi), lekin `did-navigate` chiqmaydi.
-  window.webContents.on('did-fail-load', (_e, _code, _desc, _url, isMainFrame) => {
-    if (isMainFrame) setSharing(false);
+  // Bekor qilingan (ERR_ABORTED, -3) navigatsiya (bloklangan yoki almashtirilgan) e'tiborsiz: sahifa tushirilmagan, ulashish davom etadi.
+  window.webContents.on('did-fail-load', (_e, code, _desc, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3) setSharing(false);
   });
   window.webContents.on('render-process-gone', () => setSharing(false));
   // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
