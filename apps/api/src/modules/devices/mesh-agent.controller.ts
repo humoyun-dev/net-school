@@ -1,9 +1,10 @@
-import { Controller, Get, Inject, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
-import type { Request } from 'express';
+import { Controller, Get, Inject, Query, Req, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { correlationIdOf } from '../../common/correlation.ts';
+import { isUniqueViolation, violatedConstraint } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import { DeviceRoute } from '../../common/route-flags.ts';
 import { parseBody } from '../../common/validation.ts';
@@ -34,19 +35,45 @@ export class MeshAgentController {
     @Inject(AuditWriter) private readonly audit: AuditWriter,
   ) {}
 
+  get cacheSize(): number {
+    return this.#cache.size;
+  }
+
   @Get()
-  async download(@Req() req: Request, @Query() raw: unknown): Promise<StreamableFile> {
+  async download(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Query() raw: unknown,
+  ): Promise<StreamableFile> {
     const device = authenticatedDevice(req);
     const { arch } = parseBody(query, raw);
     if (!this.source) throw new ApiError('capability_unavailable');
     const [site] = await this.db.select().from(sites).where(eq(sites.id, device.siteId));
     if (!site) throw new ApiError('not_found');
 
-    const key = `${site.id}:${arch}`;
+    // Agent default domain'dagi guruhga o'rnatiladi: site hali bog'lanmagan bo'lsa shu domain'ga bog'lanadi.
+    // Yuklashdan oldin: domen band bo'lsa (boshqa bino '' ni olgan) 409 — yuklash ham, audit ham yo'q.
+    if (site.meshDomainId === null) {
+      try {
+        await this.db
+          .update(sites)
+          .set({ meshDomainId: '' })
+          .where(and(eq(sites.id, site.id), isNull(sites.meshDomainId)));
+      } catch (err) {
+        if (isUniqueViolation(err) && violatedConstraint(err) === 'sites_mesh_domain')
+          throw new ApiError('conflict', 'Building has no MeshCentral domain', 'mesh_domain_required');
+        throw err;
+      }
+    }
+
+    // Kalitda site nomi bor: bino nomi o'zgarsa guruh ham o'zgaradi, eski o'rnatuvchi berilmaydi.
+    const key = `${site.id}:${site.name}:${arch}`;
+    const t = this.now();
     let entry = this.#cache.get(key);
-    if (!entry || this.now() - entry.at >= CACHE_TTL_MS) {
+    if (!entry || t - entry.at >= CACHE_TTL_MS) {
       const value = this.source.installer(`NetSchool — ${site.name}`, arch);
-      entry = { at: this.now(), value };
+      entry = { at: t, value };
+      for (const [k, e] of this.#cache) if (t - e.at >= CACHE_TTL_MS) this.#cache.delete(k);
       this.#cache.set(key, entry);
       value.catch(() => this.#cache.get(key)?.value === value && this.#cache.delete(key));
     }
@@ -57,24 +84,21 @@ export class MeshAgentController {
       throw new ApiError('upstream_unavailable');
     }
 
-    await this.db.transaction(async (tx) => {
-      // Agent default domain'dagi guruhga o'rnatiladi: site hali bog'lanmagan bo'lsa shu domain'ga bog'lanadi.
-      if (site.meshDomainId === null) await tx.update(sites).set({ meshDomainId: '' }).where(eq(sites.id, site.id));
-      await this.audit.write(
-        tx,
-        {
-          organizationId: site.organizationId,
-          siteId: site.id,
-          actorUserId: null,
-          action: 'mesh.agent_installer',
-          targetType: 'site',
-          targetId: site.id,
-          result: 'succeeded',
-          details: { via: 'device', arch, meshid: installer.meshid, deviceId: device.id },
-        },
-        correlationIdOf(req),
-      );
-    });
+    await this.audit.write(
+      this.db,
+      {
+        organizationId: site.organizationId,
+        siteId: site.id,
+        actorUserId: null,
+        action: 'mesh.agent_installer',
+        targetType: 'site',
+        targetId: site.id,
+        result: 'succeeded',
+        details: { via: 'device', arch, meshid: installer.meshid, deviceId: device.id },
+      },
+      correlationIdOf(req),
+    );
+    res.setHeader('cache-control', 'no-store');
     return new StreamableFile(installer.bytes, {
       type: 'application/octet-stream',
       disposition: 'attachment; filename="meshagent.exe"',

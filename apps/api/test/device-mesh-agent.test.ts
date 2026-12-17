@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, devices, sites } from '../src/db/schema.ts';
+import { MeshAgentController } from '../src/modules/devices/mesh-agent.controller.ts';
 import type { MeshAgentSource } from '../src/modules/devices/mesh-agent-source.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
@@ -14,6 +15,7 @@ let calls: { group: string; arch: string }[];
 let failing = false;
 let orgId: string;
 let siteId: string;
+let otherSiteId: string;
 let device: { id: string; key: DeviceKey };
 
 const source: MeshAgentSource = {
@@ -39,7 +41,7 @@ beforeEach(async () => {
   failing = false;
   await boot(source);
   await app.db.reset();
-  ({ orgId, siteId } = await seedOrg(app.db.db));
+  ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
   const key = makeDeviceKey();
   device = { id: await seedDevice(app.db.db, orgId, siteId, key.publicKey), key };
 });
@@ -52,6 +54,7 @@ describe('GET /api/v1/device/mesh-agent', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/octet-stream');
+    expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="meshagent.exe"');
     expect(res.bytes.equals(BYTES)).toBe(true);
     expect(calls).toEqual([{ group: 'NetSchool — Maktab 1 bino A', arch: 'x64' }]);
@@ -90,7 +93,7 @@ describe('GET /api/v1/device/mesh-agent', () => {
   test('unconfigured source answers 409 capability_unavailable', async () => {
     await boot(null);
     await app.db.reset();
-    ({ orgId, siteId } = await seedOrg(app.db.db));
+    ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
     const key = makeDeviceKey();
     device = { id: await seedDevice(app.db.db, orgId, siteId, key.publicKey), key };
     const res = await get();
@@ -124,5 +127,45 @@ describe('GET /api/v1/device/mesh-agent', () => {
     failing = false;
     expect((await get()).status).toBe(200);
     expect(calls).toHaveLength(2);
+  });
+
+  test('site rename within the TTL gets the new group, and expired entries are swept', async () => {
+    await get();
+    await app.db.db.update(sites).set({ name: 'Yangi bino' }).where(eq(sites.id, siteId));
+    await get();
+    expect(calls.map((c) => c.group)).toEqual(['NetSchool — Maktab 1 bino A', 'NetSchool — Yangi bino']);
+    const controller = app.get<MeshAgentController>(MeshAgentController);
+    expect(controller.cacheSize).toBe(2);
+    now += 11 * 60_000;
+    await get();
+    expect(controller.cacheSize).toBe(1);
+  });
+
+  test('domain link never overwrites a domain set meanwhile', async () => {
+    await app.db.db.update(sites).set({ meshDomainId: 'bino-a' }).where(eq(sites.id, siteId));
+    await get();
+    const [site] = await app.db.db.select().from(sites).where(eq(sites.id, siteId));
+    expect(site?.meshDomainId).toBe('bino-a');
+  });
+
+  test('second unbound site while the default domain is taken answers 409 mesh_domain_required', async () => {
+    await app.db.db.update(sites).set({ meshDomainId: '' }).where(eq(sites.id, siteId));
+    const key = makeDeviceKey();
+    const second = { id: await seedDevice(app.db.db, orgId, otherSiteId, key.publicKey), key };
+    const res = await deviceRequest(
+      app,
+      second.key,
+      second.id,
+      'GET',
+      '/api/v1/device/mesh-agent?arch=x64',
+      undefined,
+      ++now,
+    );
+    expect(res.status).toBe(409);
+    expect(res.json.error).toMatchObject({ code: 'conflict', reason: 'mesh_domain_required' });
+    expect(calls).toHaveLength(0);
+    expect(
+      await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'mesh.agent_installer')),
+    ).toHaveLength(0);
   });
 });
