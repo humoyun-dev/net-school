@@ -119,3 +119,7 @@ MeshCentral viewer sahifasi iframe ichida eski interfeysi bilan ochilardi va "Co
 ## Qo'shimcha: admin xona sahifasi (2026-12-11)
 
 `school_admin` (butun tashkilot yoki xonaning site'i) uchun xona sahifasi: setka dars bo'lmasa ham xira emas, feed doim xona oqimi (`/api/v1/rooms/{roomId}/thumbnails/stream`, xonadagi hamma qurilma), har kartada "Ko'rish"/"Boshqarish" doim — sessiya qurilma yo'li orqali (`lessonId = null`, dars bo'lsa ham). Dars paytida ham admin setkasi xonadagi hamma qurilmani ko'rsatadi (2026-12-12); darsga oid tugmalar (tanlash, buyruqlar, o'quvchi ekrani, fayllar) faqat dars a'zosida (`lesson && canCommand`), darsdan tashqaridagi kartada faqat "Ko'rish"/"Boshqarish". Teacher yo'li o'zgarmagan. `FeedFactory` birinchi argumenti — oqim yo'li.
+
+## Qo'shimcha (2026-12-13): "Kompyuterlar" sahifasidan masofaviy boshqaruv
+
+Maktab admini (tashkilot yoki shu site; `canManageSite`) "Kompyuterlar" ro'yxatida har kompyuterga "Ko'rish"/"Boshqarish" oladi, xonasiz kompyuterga ham; sahifa xona sahifasi bilan bir xil `useRemoteViewer()` va bitta viewer paneli. `it_support` tugmalarni ko'rmaydi.

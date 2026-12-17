@@ -49,11 +49,12 @@ type LeaseRow = typeof controlLeases.$inferSelect;
 
 // Egasi yo'q (darssiz sessiya) — ownerUserId berilmaydi: authorize faqat admin'ga ruxsat beradi.
 const lessonTarget = (
-  l: Pick<LessonRow, 'organizationId' | 'siteId' | 'roomId'> & { teacherUserId: string | null },
+  l: Pick<LessonRow, 'organizationId' | 'siteId'> & { roomId: string | null; teacherUserId: string | null },
 ) => ({
   organizationId: l.organizationId,
   siteId: l.siteId,
-  roomId: l.roomId,
+  // Xonasiz qurilma sessiyasida roomId yo'q: faqat school_admin o'tadi.
+  ...(l.roomId ? { roomId: l.roomId } : {}),
   ...(l.teacherUserId ? { ownerUserId: l.teacherUserId } : {}),
 });
 
@@ -166,7 +167,7 @@ export class RemoteSessionsService {
     });
   }
 
-  // Darssiz sessiya (admin): xonaga biriktirilgan qurilma; darvozalar `open` bilan bir xil (#launch).
+  // Darssiz sessiya (admin): qurilma xonaga biriktirilgan bo'lishi shart emas; darvozalar `open` bilan bir xil (#launch).
   async openForDevice(ctx: RequestContext, deviceId: string, input: OpenDeviceRemoteSessionRequest, key: string) {
     const actor = this.access.actor(ctx);
     const action = remoteAction(input.mode);
@@ -183,7 +184,6 @@ export class RemoteSessionsService {
     // ownerUserId yo'q: teacher o'z darsi xonasida ham rad etiladi.
     const target = { organizationId: device.organizationId, siteId: device.siteId };
     await this.access.require(ctx, action, device.roomId ? { ...target, roomId: device.roomId } : target, on);
-    if (!device.roomId) throw new ApiError('conflict', 'Device is not in a room');
     return this.#launch(ctx, {
       scope: `POST /devices/${device.id}/remote-sessions`,
       key,
@@ -213,7 +213,7 @@ export class RemoteSessionsService {
       scope: string;
       key: string;
       input: { mode: RemoteMode };
-      target: { organizationId: string; siteId: string; roomId: string };
+      target: { organizationId: string; siteId: string; roomId: string | null };
       lessonId: string | null;
       deviceId: string;
       precheck?: () => Promise<void>;
@@ -524,15 +524,18 @@ export class RemoteSessionsService {
           .where(and(eq(remoteSessions.id, session.id), eq(remoteSessions.status, 'opening')))
           .returning();
         if (!row) return false;
-        await this.events.append(tx, {
-          organizationId: row.organizationId,
-          siteId: row.siteId,
-          roomId: row.roomId,
-          lessonId: row.lessonId,
-          type: 'remote_session.opened',
-          data: { sessionId: row.id, deviceId: row.deviceId, mode: row.mode },
-        });
-        await this.outbox.enqueue(tx, row.organizationId, 'notify.rooms', { roomIds: [row.roomId] });
+        // Xonasiz sessiya xona voqeasini yozmaydi (events.room_id NOT NULL).
+        if (row.roomId) {
+          await this.events.append(tx, {
+            organizationId: row.organizationId,
+            siteId: row.siteId,
+            roomId: row.roomId,
+            lessonId: row.lessonId,
+            type: 'remote_session.opened',
+            data: { sessionId: row.id, deviceId: row.deviceId, mode: row.mode },
+          });
+          await this.outbox.enqueue(tx, row.organizationId, 'notify.rooms', { roomIds: [row.roomId] });
+        }
         await this.audit.write(
           tx,
           {

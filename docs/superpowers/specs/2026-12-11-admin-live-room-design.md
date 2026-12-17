@@ -19,7 +19,7 @@ ochiq bo'lishi kerak admin uchun". IT/maktab admini darssiz ham xonadagi kompyut
 ## Maqsad emas
 
 - Teacher huquqlari o'zgarmaydi: u faqat o'z darsida ko'radi/boshqaradi. it_support va student — remote'siz.
-- Xonaga biriktirilmagan qurilma uchun darssiz sessiya (Computers sahifasi) — keyinroq.
+- ~~Xonaga biriktirilmagan qurilma uchun darssiz sessiya (Computers sahifasi) — keyinroq.~~ 2026-12-13 bajarildi: [devices-page-remote](2026-12-13-devices-page-remote-design.md).
 - O'quvchidan rozilik so'rash — egasi rad etgan (2026-12-08).
 
 ## Anti-maqsadlar
