@@ -76,6 +76,7 @@ const ownSite: [Action, Target, Who[]][] = [
   ['lesson.policy', site(SITE, { ...room, ownerUserId: 'someone-else' }), ['orgAdmin', 'siteAdmin']],
   ['lesson.restart', site(SITE, { ...room, ownerUserId: 'u' }), ['orgAdmin', 'siteAdmin', 'teacher']],
   ['lesson.restart', site(SITE, { ...room, ownerUserId: 'someone-else' }), ['orgAdmin', 'siteAdmin']],
+  ['recording.view', site(SITE), ['orgAdmin', 'siteAdmin']],
 ];
 
 const cases = ownSite.flatMap(([action, target, allowed]) =>

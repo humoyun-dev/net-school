@@ -1,0 +1,1 @@
+ALTER TABLE "remote_sessions" ALTER COLUMN "room_id" DROP NOT NULL;

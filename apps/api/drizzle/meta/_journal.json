@@ -260,6 +260,27 @@
       "when": 1796902167077,
       "tag": "0036_software_package_format_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797003617369,
+      "tag": "0037_jazzy_miek",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797147913285,
+      "tag": "0038_ancient_shard",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797454187303,
+      "tag": "0039_awesome_bloodscream",
+      "breakpoints": true
     }
   ]
 }

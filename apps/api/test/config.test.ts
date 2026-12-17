@@ -94,3 +94,22 @@ describe('secret files', () => {
     );
   });
 });
+
+describe('recordings', () => {
+  test('RECORDINGS_DIR yo`q bo`lsa o`chiq', () => {
+    expect(loadConfig(base).recordings).toBeNull();
+  });
+  test('default qiymatlar', () => {
+    expect(loadConfig({ ...base, RECORDINGS_DIR: '/data/rec' }).recordings).toEqual({
+      dir: '/data/rec',
+      retentionDays: 14,
+      quotaBytes: 2 ** 40,
+      maxSegmentBytes: 32 * 1024 ** 2,
+    });
+  });
+  test('retention 0 xato', () => {
+    expect(problemsOf({ ...base, RECORDINGS_DIR: '/data/rec', RECORDINGS_RETENTION_DAYS: '0' })).toContain(
+      'RECORDINGS_RETENTION_DAYS must be a positive integer',
+    );
+  });
+});

@@ -4,6 +4,7 @@ import { CLOCK, type Clock } from '../../common/clock.ts';
 import { HelpRequestsModule } from '../help-requests/help-requests.module.ts';
 import { LoginThrottle } from '../identity/login-throttle.ts';
 import { PolicyModule } from '../policy/policy.module.ts';
+import { ThumbnailsModule } from '../thumbnails/thumbnails.module.ts';
 import { AgentStatus } from './agent-status.ts';
 import { DeviceAuthGuard, HelperAuthGuard } from './device-auth.guard.ts';
 import { DeviceChannelController } from './device-channel.controller.ts';
@@ -17,7 +18,7 @@ import { MeshBindingService } from './mesh-binding.service.ts';
 import { PresenceService } from './presence.service.ts';
 
 @Module({
-  imports: [HelpRequestsModule, PolicyModule],
+  imports: [HelpRequestsModule, PolicyModule, ThumbnailsModule],
   controllers: [
     EnrollmentsController,
     DeviceChannelController,

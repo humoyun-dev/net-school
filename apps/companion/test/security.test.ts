@@ -84,14 +84,25 @@ describe('renderer pages', () => {
   const SHOW_CSP =
     "default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob: mediastream:; connect-src wss: https:";
 
+  // Yashirin ekran yozuvi oynasi: tarmoq yo'q, faqat ekran oqimi (blob:/mediastream:) va o'z skripti.
+  const RECORDER_CSP = "default-src 'none'; script-src 'self'; media-src blob: mediastream:";
+
   test('the pages are exactly these', () => {
-    expect(pages.sort()).toEqual(['message.html', 'overlay.html', 'present.html', 'show.html', 'status.html']);
+    expect(pages.sort()).toEqual([
+      'message.html',
+      'overlay.html',
+      'present.html',
+      'recorder.html',
+      'show.html',
+      'status.html',
+    ]);
   });
 
   test('every page carries its CSP and no inline or remote code', () => {
     for (const page of pages) {
       const html = readFileSync(join(RENDERER, page), 'utf8');
-      const csp = page === 'show.html' || page === 'present.html' ? SHOW_CSP : CSP;
+      const csp =
+        page === 'recorder.html' ? RECORDER_CSP : page === 'show.html' || page === 'present.html' ? SHOW_CSP : CSP;
       expect(html, page).toContain(`<meta http-equiv="Content-Security-Policy" content="${csp}">`);
       expect(html, page).not.toMatch(/<script(?![^>]*\bsrc=)/i); // inline <script> yo'q
       expect(html, page).not.toMatch(/\son[a-z]+=/i); // inline hodisa atributlari yo'q

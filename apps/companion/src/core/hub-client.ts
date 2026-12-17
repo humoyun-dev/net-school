@@ -99,7 +99,7 @@ export class HubClient {
   // Dars fayllari oqim bilan: control navbatini to'smaydi (buyruq va heartbeat kutmaydi). Imzo bo'sh tana ustida;
   // yuklanadigan baytlar oldin imzolangan e'londagi SHA-256 bilan bog'langan.
   download(path: string, to: string, maxBytes: number): Promise<void> {
-    return this.#stream('GET', path, null, async (res) => {
+    return this.#stream('GET', path, null, undefined, async (res) => {
       let size = 0;
       const limit = new Transform({
         transform(chunk: Buffer, _encoding, done) {
@@ -112,8 +112,8 @@ export class HubClient {
     });
   }
 
-  upload(path: string, from: string, size: number): Promise<void> {
-    return this.#stream('PUT', path, { from, size }, async (res) => {
+  upload(path: string, from: string, size: number, opts: { signal?: AbortSignal } = {}): Promise<void> {
+    return this.#stream('PUT', path, { from, size }, opts.signal, async (res) => {
       res.resume();
     });
   }
@@ -122,16 +122,17 @@ export class HubClient {
     method: 'GET' | 'PUT',
     path: string,
     body: { from: string; size: number } | null,
+    signal: AbortSignal | undefined,
     consume: (res: IncomingMessage) => Promise<void>,
   ): Promise<void> {
-    let res = await this.#open(method, path, body);
+    let res = await this.#open(method, path, body, signal);
     // 401: parallel so'rov imzo tartibini buzgan bo'lishi mumkin (JSON yo'lidagi kabi bir marta qayta imzolanadi).
     if (res.statusCode === 401 && this.#signer) {
       res.resume();
       const hubTime = res.headers.date ? Date.parse(res.headers.date) : Number.NaN;
       if (Number.isFinite(hubTime)) this.#signer.syncClock(hubTime);
       await sleep(RETRY_DELAY_MS);
-      res = await this.#open(method, path, body);
+      res = await this.#open(method, path, body, signal);
     }
     const status = res.statusCode ?? 0;
     if (status < 200 || status >= 300) {
@@ -141,7 +142,12 @@ export class HubClient {
     await consume(res);
   }
 
-  #open(method: 'GET' | 'PUT', path: string, body: { from: string; size: number } | null): Promise<IncomingMessage> {
+  #open(
+    method: 'GET' | 'PUT',
+    path: string,
+    body: { from: string; size: number } | null,
+    signal?: AbortSignal,
+  ): Promise<IncomingMessage> {
     const headers: Record<string, string | number> = {
       ...(body ? { 'content-type': 'application/octet-stream', 'content-length': body.size } : {}),
       ...this.#signer?.sign(method, path, Buffer.alloc(0)),
@@ -160,6 +166,15 @@ export class HubClient {
       );
       req.setTimeout(STREAM_IDLE_MS, () => req.destroy(new HubError('timeout', 'file transfer stalled')));
       req.on('error', (err) => reject(toHubError(err)));
+      // Bekor qilish: so'rov darhol uziladi (idle timeout'ni kutmaydi), json() dagi kabi.
+      if (signal) {
+        const onAbort = () => req.destroy(new HubError('network', 'request aborted', null, 'aborted'));
+        if (signal.aborted) onAbort();
+        else {
+          signal.addEventListener('abort', onAbort, { once: true });
+          req.once('close', () => signal.removeEventListener('abort', onAbort));
+        }
+      }
       if (!body) req.end();
       else pipeline(createReadStream(body.from), req).catch((err) => reject(toHubError(err)));
     });

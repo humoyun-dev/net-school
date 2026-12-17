@@ -3,6 +3,7 @@ import { count, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, devices, events, outbox } from '../src/db/schema.ts';
 import { ThumbnailStore } from '../src/modules/thumbnails/thumbnail-store.ts';
+import { ThumbnailWatch } from '../src/modules/thumbnails/thumbnail-watch.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, makeDeviceKey, seedDevice, signingInput } from './support/device.ts';
 import { endLesson, startLesson } from './support/lesson.ts';
@@ -15,6 +16,7 @@ const PATH = '/api/v1/device/thumbnails';
 let now = 1_800_000_000_000;
 let app: TestApp;
 let store: ThumbnailStore;
+let watch: ThumbnailWatch;
 let orgId: string;
 let siteId: string;
 let roomId: string;
@@ -25,6 +27,7 @@ let device: { id: string; key: DeviceKey };
 beforeAll(async () => {
   app = await startTestApp({ now: () => now });
   store = app.get(ThumbnailStore);
+  watch = app.get(ThumbnailWatch);
 });
 beforeEach(async () => {
   now += 60_000;
@@ -78,14 +81,14 @@ describe('device thumbnail POST', () => {
     const first = jpeg(1);
     const res = await post(first);
     expect(res.status).toBe(204);
-    expect(store.latest(device.id, lessonId)).toMatchObject({ seq: 1 });
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(first)).toBe(true);
+    expect(store.latest(device.id, { lessonId })).toMatchObject({ seq: 1 });
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(first)).toBe(true);
 
     now += 400;
     const second = jpeg(2, 32);
     expect((await post(second)).status).toBe(204);
-    expect(store.latest(device.id, lessonId)?.seq).toBe(2);
-    expect(store.latest(device.id, lessonId)?.jpeg.equals(second)).toBe(true);
+    expect(store.latest(device.id, { lessonId })?.seq).toBe(2);
+    expect(store.latest(device.id, { lessonId })?.jpeg.equals(second)).toBe(true);
     // Kadr DB'ga, outbox'ga, auditga tushmaydi.
     expect(await rows()).toEqual(before);
   });
@@ -94,13 +97,24 @@ describe('device thumbnail POST', () => {
     expect((await endLesson(app, teacher, lessonId)).status).toBeLessThan(300);
     const res = await post(jpeg(1));
     expect(res.status).toBe(409);
-    expect(store.latest(device.id, lessonId)).toBeNull();
+    expect(store.latest(device.id, { lessonId })).toBeNull();
+  });
+
+  test('a watched device outside a lesson is accepted, an unwatched one is refused', async () => {
+    expect((await endLesson(app, teacher, lessonId)).status).toBeLessThan(300);
+    const release = watch.watch([device.id]);
+    expect((await post(jpeg(1))).status).toBe(204);
+    expect(store.latest(device.id, 'any')?.seq).toBe(1);
+    expect(store.latest(device.id, { lessonId })).toBeNull();
+    release();
+    now += 400;
+    expect((await post(jpeg(2))).status).toBe(409);
   });
 
   test('a frame over THUMBNAIL_MAX_BYTES is refused with 413', async () => {
     const res = await post(jpeg(1, THUMBNAIL_MAX_BYTES + 1));
     expect(res.status).toBe(413);
-    expect(store.latest(device.id, lessonId)).toBeNull();
+    expect(store.latest(device.id, { lessonId })).toBeNull();
     // Chegaradagi kadr o'tadi.
     expect((await post(jpeg(1, THUMBNAIL_MAX_BYTES))).status).toBe(204);
   });
@@ -109,7 +123,7 @@ describe('device thumbnail POST', () => {
     expect((await post(jpeg(1))).status).toBe(204);
     const res = await post(jpeg(2));
     expect(res.status).toBe(429);
-    expect(store.latest(device.id, lessonId)?.seq).toBe(1);
+    expect(store.latest(device.id, { lessonId })?.seq).toBe(1);
   });
 
   test('an unsigned, tampered, replayed or retired-device request is refused with 401', async () => {
@@ -133,6 +147,6 @@ describe('device thumbnail POST', () => {
     expect((await post(Buffer.from('not a jpeg at all'))).status).toBe(400);
     // Parser o'qimagan tana imzoga kirmaydi (DeviceAuthGuard): 401.
     expect((await post(jpeg(1), { contentType: 'application/octet-stream' })).status).toBe(401);
-    expect(store.latest(device.id, lessonId)).toBeNull();
+    expect(store.latest(device.id, { lessonId })).toBeNull();
   });
 });

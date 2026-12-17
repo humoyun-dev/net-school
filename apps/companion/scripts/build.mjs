@@ -53,6 +53,7 @@ await build({
   entryPoints: {
     preload: join(root, 'src/preload/preload.ts'),
     'show-preload': join(root, 'src/preload/show-preload.ts'),
+    'recorder-preload': join(root, 'src/preload/recorder-preload.ts'),
   },
   outdir: dist,
   outExtension: { '.js': '.cjs' },
