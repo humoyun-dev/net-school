@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { helperCli } from '../core/helper.ts';
 import { HubClient, HubError } from '../core/hub-client.ts';
@@ -41,6 +42,21 @@ function parseArgs(argv: string[], env: NodeJS.ProcessEnv): SetupArgs | string {
   return args;
 }
 
+// Paketdagi joylashuv: <paket>/resources/app/dist/setup.mjs → <paket> (setup.cmd shu yerda).
+const packageDir = (moduleUrl: string) => join(dirname(fileURLToPath(moduleUrl)), '..', '..', '..');
+
+// Administrator terminali yoki GPO `C:\Windows\System32` da ishga tushadi: nisbiy `--ca` joriy katalogda
+// topilmasa, setup.cmd yonidagi paket katalogidan olinadi. Mutlaq yo'l va mavjud nisbiy yo'l o'zgarmaydi.
+export function resolveCaPath(
+  ca: string,
+  pkgDir: string,
+  exists: (path: string) => boolean = existsSync,
+): { path: string } | { tried: string[] } {
+  if (isAbsolute(ca) || exists(ca)) return { path: ca };
+  const fallback = join(pkgDir, ca);
+  return exists(fallback) ? { path: fallback } : { tried: [resolve(ca), fallback] };
+}
+
 // Argumentlar massivi bilan (shell yo'q): foydalanuvchi qiymati buyruq qatoriga qo'shilmaydi.
 const exitsZero = (file: string, args: string[]) =>
   new Promise<boolean>((resolve) =>
@@ -74,14 +90,28 @@ function realPorts(args: SetupArgs, env: NodeJS.ProcessEnv, out: (l: string) => 
     });
   };
   const helperExe = packagedHelperExe(import.meta.url);
+  const caFile = (ca: string) => resolveCaPath(ca, packageDir(import.meta.url));
   const ports: SetupPorts = {
     arch: process.arch === 'arm64' ? 'arm64' : 'x64',
     // `net session` faqat administratorda 0 qaytaradi.
     isAdmin: () => exitsZero('net', ['session']),
-    trustCa: (ca) => mustSucceed('certutil', ['-addstore', '-f', 'Root', ca]),
+    trustCa: async (ca) => {
+      const found = caFile(ca);
+      if ('tried' in found) {
+        err(`CA fayli topilmadi, tekshirilgan yo'llar: ${found.tried.join(' ; ')}`);
+        throw new Error('CA file not found');
+      }
+      await mustSucceed('certutil', ['-addstore', '-f', 'Root', found.path]);
+    },
     isEnrolled: () => enrollmentExists(dir),
-    enroll: ({ hub, token, ca }) =>
-      runEnrollCli(['--hub', hub, '--token', token, ...(ca ? ['--ca', ca] : [])], env, { out: log, err }),
+    enroll: ({ hub, token, ca }) => {
+      const found = ca ? caFile(ca) : null;
+      const caPath = found && 'path' in found ? found.path : ca;
+      return runEnrollCli(['--hub', hub, '--token', token, ...(caPath ? ['--ca', caPath] : [])], env, {
+        out: log,
+        err,
+      });
+    },
     helperInstalled: () => exitsZero('sc', ['query', HELPER_SERVICE]),
     configureHelper: async () => {
       const enrollment = loadEnrollment(dir);

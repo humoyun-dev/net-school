@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { runSetupCli } from '../src/cli/setup.ts';
+import { resolveCaPath, runSetupCli } from '../src/cli/setup.ts';
 import { HubError } from '../src/core/hub-client.ts';
 import { BIND_ATTEMPTS, BIND_INTERVAL_MS, type BindResult, runSetup, type SetupPorts } from '../src/core/setup.ts';
 
@@ -317,5 +317,25 @@ describe('built setup.mjs', () => {
     expect(bad.text).not.toContain('usage: enroll');
     const quiet = await run(out, ['--hub', 'https://hub.invalid', '--no-meshagent', '--quiet']);
     expect(quiet.text).not.toMatch(/usage: enroll|unknown argument/);
+  });
+});
+
+describe('resolveCaPath', () => {
+  const pkg = join('C:', 'pkg');
+  test('an existing relative path (cwd hit) is unchanged', () => {
+    expect(resolveCaPath('hub-ca.pem', pkg, () => true)).toEqual({ path: 'hub-ca.pem' });
+  });
+  test('a relative path missing in cwd falls back to the package folder', () => {
+    const want = join(pkg, 'hub-ca.pem');
+    expect(resolveCaPath('hub-ca.pem', pkg, (p) => p === want)).toEqual({ path: want });
+  });
+  test('an absolute path is never rewritten', () => {
+    const abs = resolve('/etc/hub-ca.pem');
+    expect(resolveCaPath(abs, pkg, () => false)).toEqual({ path: abs });
+  });
+  test('both missing: reports the paths tried', () => {
+    expect(resolveCaPath('hub-ca.pem', pkg, () => false)).toEqual({
+      tried: [resolve('hub-ca.pem'), join(pkg, 'hub-ca.pem')],
+    });
   });
 });

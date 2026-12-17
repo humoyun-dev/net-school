@@ -437,7 +437,7 @@ export const uz = {
   'windows.add': 'Windows xona tokeni',
   'windows.issued': 'Windows xona tokeni',
   'windows.hint':
-    "Buyruqni har bir kompyuterda administrator sifatida ishga tushiring; hub-ca.pem fayli setup.cmd yonida bo'lsin. Token muddati tugaguncha ko'p martalik ishlaydi, uni begonalarga bermang.",
+    "Buyruqni har bir kompyuterda administrator sifatida ishga tushiring. hub-ca.pem (hub o'rnatilganda olingan hub CA sertifikati) setup.cmd yonida tursin; hub sertifikati ommaviy CA'dan bo'lsa, --ca hub-ca.pem ni olib tashlang. Token muddati tugaguncha ko'p martalik ishlaydi, uni begonalarga bermang.",
   'windows.revoke': 'Windows tokenini bekor qilish',
   'windows.revoke.confirm': "Token bekor qilinsinmi? Yangi kompyuterlar shu token bilan qo'shilmaydi.",
   'chromeos.days': 'Muddati (kun)',
@@ -1163,7 +1163,7 @@ const ru: Strings = {
   'windows.add': 'Токен комнаты Windows',
   'windows.issued': 'Токен комнаты Windows',
   'windows.hint':
-    'Запустите команду на каждом компьютере от имени администратора; файл hub-ca.pem должен лежать рядом с setup.cmd. Токен многоразовый до истечения срока, не передавайте его посторонним.',
+    'Запустите команду на каждом компьютере от имени администратора. Файл hub-ca.pem (сертификат CA хаба, полученный при установке хаба) должен лежать рядом с setup.cmd; если сертификат хаба выдан публичным CA, уберите --ca hub-ca.pem. Токен многоразовый до истечения срока, не передавайте его посторонним.',
   'windows.revoke': 'Отозвать токен Windows',
   'windows.revoke.confirm': 'Отозвать токен? Новые компьютеры по нему не добавятся.',
   'chromeos.days': 'Срок (дней)',
@@ -1885,7 +1885,7 @@ const en: Strings = {
   'windows.add': 'Windows room token',
   'windows.issued': 'Windows room token',
   'windows.hint':
-    'Run the command on each PC as administrator, with hub-ca.pem next to setup.cmd. The token is reusable until it expires; keep it private.',
+    'Run the command on each PC as administrator. Keep hub-ca.pem (the hub CA certificate from the hub install) next to setup.cmd; if the hub certificate is from a public CA, drop --ca hub-ca.pem. The token is reusable until it expires; keep it private.',
   'windows.revoke': 'Revoke Windows token',
   'windows.revoke.confirm': 'Revoke the token? New computers will not be able to enroll with it.',
   'chromeos.days': 'Valid for (days)',
