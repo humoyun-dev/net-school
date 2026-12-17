@@ -34,6 +34,8 @@ export const CONFLICT_REASONS = [
   'enrollment_not_pending',
   'device_bound_elsewhere',
   'mesh_node_not_found',
+  // Avtomatik bog'lashda hostname bo'yicha bir nechta node mos keldi: admin qo'lda tanlaydi.
+  'mesh_node_ambiguous',
   'package_exists',
   'publishers_not_configured',
   'package_kind',

@@ -12,10 +12,12 @@ import { deviceCapabilities, devices, meshBindings, sites } from '../../db/schem
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
+import type { AuthenticatedDevice } from './device-verifier.ts';
 import { DevicesService } from './devices.service.ts';
 import { DEVICE_MANAGEMENT, type DeviceManagementFactory, requirePort, upstream } from './mesh.ts';
 
 type SiteRow = typeof sites.$inferSelect;
+type DeviceRow = typeof devices.$inferSelect;
 
 // Companion qurilma ↔ MeshAgent node: faqat admin tasdig'i bilan, node adapter orqali tekshiriladi (spec §6).
 @Injectable()
@@ -86,6 +88,10 @@ export class MeshBindingService {
       { organizationId: site.organizationId, siteId: site.id },
       { targetType: 'site', targetId: site.id },
     );
+    return this.#nodeViews(site);
+  }
+
+  async #nodeViews(site: SiteRow): Promise<MeshNode[]> {
     const { port, scope } = requirePort(this.factory, this.config.meshInstanceId, site);
     const snapshots = await upstream(() => port.listDevices(site.id));
     const bound = await this.db
@@ -109,6 +115,52 @@ export class MeshBindingService {
     const device = await this.devices.manageable(ctx, deviceId);
     const [site] = await this.db.select().from(sites).where(eq(sites.id, device.siteId));
     if (!site) throw new Error('device site missing');
+    const agent = await this.#link(device, site, meshNodeId, this.access.actor(ctx).userId, ctx.correlationId, {});
+    const [caps] = await this.db.select().from(deviceCapabilities).where(eq(deviceCapabilities.deviceId, device.id));
+    const locked = await this.devices.lockedDevices(this.db, [device.id]);
+    return this.devices.present(
+      device,
+      (caps?.report as CapabilityReport | undefined) ?? null,
+      agent,
+      locked.has(device.id),
+    );
+  }
+
+  // Setup: qurilma faqat o'zini, o'z binosidagi onlayn va bog'lanmagan, hostname'i mos node'ga bog'laydi.
+  async autoBind(device: AuthenticatedDevice, correlationId: string): Promise<{ meshNodeId: string }> {
+    const [row] = await this.db
+      .select()
+      .from(devices)
+      .where(and(eq(devices.id, device.id), isNull(devices.retiredAt)));
+    const [site] = await this.db.select().from(sites).where(eq(sites.id, device.siteId));
+    if (!row || !site) throw new ApiError('unauthenticated');
+    requirePort(this.factory, this.config.meshInstanceId, site);
+    const [existing] = await this.db.select().from(meshBindings).where(eq(meshBindings.deviceId, row.id));
+    if (existing) return { meshNodeId: existing.meshNodeId };
+
+    const host = row.hostname.toLowerCase();
+    const candidates = (await this.#nodeViews(site)).filter(
+      (n) => n.boundDeviceId === null && n.agentOnline && n.hostname?.toLowerCase() === host,
+    );
+    if (candidates.length === 0)
+      throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
+    const [only] = candidates;
+    if (!only || candidates.length > 1)
+      throw new ApiError('conflict', 'Several mesh nodes match this device', 'mesh_node_ambiguous');
+    await this.#link(row, site, only.meshNodeId, null, correlationId, { via: 'auto' });
+    return { meshNodeId: only.meshNodeId };
+  }
+
+  // Qo'lda (admin) va avtomatik yo'l uchun umumiy: node'ni adapter orqali tekshirib, `mesh_bindings` qatorini yozadi.
+  // Qaytadi: node'dagi agent holati; qurilma shu node'ga allaqachon bog'langan bo'lsa qator qayta yozilmaydi.
+  async #link(
+    device: DeviceRow,
+    site: SiteRow,
+    meshNodeId: string,
+    boundBy: string | null,
+    correlationId: string,
+    extra: Record<string, unknown>,
+  ): Promise<'online' | 'offline'> {
     const { port, scope } = requirePort(this.factory, this.config.meshInstanceId, site);
     const [existing] = await this.db.select().from(meshBindings).where(eq(meshBindings.deviceId, device.id));
     if (existing && existing.meshNodeId !== meshNodeId)
@@ -120,15 +172,7 @@ export class MeshBindingService {
     if (result.status === 'node_not_found')
       throw new ApiError('conflict', 'Mesh node not found in this site', 'mesh_node_not_found');
     const agent = result.snapshot.agentOnline ? 'online' : 'offline';
-    const [caps] = await this.db.select().from(deviceCapabilities).where(eq(deviceCapabilities.deviceId, device.id));
-    const locked = await this.devices.lockedDevices(this.db, [device.id]);
-    const view = this.devices.present(
-      device,
-      (caps?.report as CapabilityReport | undefined) ?? null,
-      agent,
-      locked.has(device.id),
-    );
-    if (existing) return view;
+    if (existing) return agent;
 
     try {
       await this.db.transaction(async (tx) => {
@@ -147,9 +191,22 @@ export class MeshBindingService {
           meshInstanceId: scope.meshInstanceId,
           meshDomainId: scope.meshDomainId,
           meshNodeId,
-          boundBy: this.access.actor(ctx).userId,
+          boundBy,
         });
-        await this.devices.ok(tx, ctx, 'device.bind', device, { meshNodeId });
+        await this.audit.write(
+          tx,
+          {
+            organizationId: device.organizationId,
+            siteId: device.siteId,
+            actorUserId: boundBy,
+            action: 'device.bind',
+            targetType: 'device',
+            targetId: device.id,
+            result: 'succeeded',
+            details: { meshNodeId, ...extra },
+          },
+          correlationId,
+        );
       });
     } catch (err) {
       if (isUniqueViolation(err))
@@ -157,7 +214,7 @@ export class MeshBindingService {
       if (isForeignKeyViolation(err)) throw new ApiError('conflict', 'Site mesh domain changed');
       throw err;
     }
-    return view;
+    return agent;
   }
 
   // Bog'lanish bilan qurilmaning masofaviy sessiyalari ham yopiladi: principal eski node'ga huquqini saqlamaydi va node

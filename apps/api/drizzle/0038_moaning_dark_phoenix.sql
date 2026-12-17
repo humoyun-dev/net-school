@@ -1,0 +1,1 @@
+ALTER TABLE "mesh_bindings" ALTER COLUMN "bound_by" DROP NOT NULL;

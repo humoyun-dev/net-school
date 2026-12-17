@@ -312,7 +312,8 @@ export const meshBindings = pgTable(
     meshInstanceId: text('mesh_instance_id').notNull(),
     meshDomainId: text('mesh_domain_id').notNull(),
     meshNodeId: text('mesh_node_id').notNull(),
-    boundBy: uuid('bound_by').notNull(),
+    // null — qurilma o'zini avtomatik bog'lagan (setup), admin emas.
+    boundBy: uuid('bound_by'),
     boundAt: timestamp('bound_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
