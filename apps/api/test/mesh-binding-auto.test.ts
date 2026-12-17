@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { auditEvents, meshBindings } from '../src/db/schema.ts';
+import { auditEvents, devices, meshBindings } from '../src/db/schema.ts';
+import { MeshBindingService } from '../src/modules/devices/mesh-binding.service.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { loginAs } from './support/login.ts';
@@ -11,6 +12,7 @@ const mesh = new FakeMesh();
 let app: TestApp;
 let orgId: string;
 let siteId: string;
+let otherSiteId: string;
 let admin: string;
 let ts = Date.now();
 
@@ -20,7 +22,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   mesh.nodes.clear();
   await app.db.reset();
-  ({ orgId, siteId } = await seedOrg(app.db.db));
+  ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
   await seedUser(app.db.db, orgId, 'admin1', [{ role: 'school_admin', siteId: null }]);
   admin = await loginAs(app, 'admin1');
   await app.request('PUT', `/api/v1/sites/${siteId}/mesh-domain`, { body: { meshDomainId: '' }, cookie: admin });
@@ -29,14 +31,15 @@ afterAll(async () => {
   await app?.close();
 });
 
-// FakeMesh node hostname = `${name}.lan`.
 async function pc(hostname = 'pc-01.lan'): Promise<{ id: string; key: DeviceKey }> {
   const key = makeDeviceKey();
   return { id: await seedDevice(app.db.db, orgId, siteId, key.publicKey, { hostname }), key };
 }
 const auto = (d: { id: string; key: DeviceKey }) =>
   deviceRequest(app, d.key, d.id, 'POST', '/api/v1/device/mesh-binding/auto', undefined, ++ts);
-const node = (name: string, online = true) => mesh.nodes.set(`node-${name}`, { domain: '', name, online });
+// Haqiqiy node'dagidek: `host` — agent IP'si, OS nomi `rname`da.
+const node = (name: string, online = true, extra: { rname?: string | null; host?: string } = {}) =>
+  mesh.nodes.set(`node-${name}`, { domain: '', name, online, host: '10.0.0.5', ...extra });
 
 describe('POST /api/v1/device/mesh-binding/auto', () => {
   test('binds the single matching online unbound node, bound_by null, audit via auto', async () => {
@@ -64,8 +67,8 @@ describe('POST /api/v1/device/mesh-binding/auto', () => {
 
   test('two matching nodes are mesh_node_ambiguous and nothing is bound', async () => {
     const d = await pc();
-    mesh.nodes.set('node-1', { domain: '', name: 'pc-01', online: true });
-    mesh.nodes.set('node-2', { domain: '', name: 'PC-01', online: true });
+    node('pc-01');
+    mesh.nodes.set('node-2', { domain: '', name: 'renamed', rname: 'PC-01', online: true, host: '10.0.0.6' });
     const res = await auto(d);
     expect(res.status).toBe(409);
     expect(res.json.error.reason).toBe('mesh_node_ambiguous');
@@ -74,15 +77,79 @@ describe('POST /api/v1/device/mesh-binding/auto', () => {
 
   test('offline or already bound nodes are not candidates', async () => {
     const d = await pc();
-    const other = await pc('pc-01.lan');
+    const other = await pc('pc-09.lan');
     node('pc-01', false);
+    node('pc-09');
     expect((await auto(d)).json.error.reason).toBe('mesh_node_not_found');
-    mesh.nodes.set('node-b', { domain: '', name: 'pc-01', online: true });
-    expect((await auto(other)).status).toBe(200);
-    // node-b endi `other`ga bog'langan; `d` uchun faqat oflayn node qoldi.
+    // node-pc-09 qo'lda `other`ga bog'langan; `d` uchun faqat oflayn node qoldi.
+    await app.request('PUT', `/api/v1/devices/${other.id}/mesh-binding`, {
+      body: { meshNodeId: 'node-pc-09' },
+      cookie: admin,
+    });
+    mesh.nodes.set('node-pc-09', { domain: '', name: 'pc-01', online: true, host: '10.0.0.9' });
     const res = await auto(d);
     expect(res.status).toBe(409);
     expect(res.json.error.reason).toBe('mesh_node_not_found');
+  });
+
+  test('matches the OS computer name (rname), not the agent address or the renamed node name', async () => {
+    const d = await pc('pc-01');
+    node('Lab front desk', true, { host: '10.0.0.5', rname: 'PC-01' });
+    expect((await auto(d)).json).toEqual({ meshNodeId: 'node-Lab front desk' });
+  });
+
+  test('compares only the first DNS label on both sides', async () => {
+    const d = await pc('pc-01');
+    node('x', true, { rname: 'PC-01.corp.local' });
+    expect((await auto(d)).json).toEqual({ meshNodeId: 'node-x' });
+  });
+
+  test('falls back to the node name when rname is missing; no name at all never matches', async () => {
+    const d = await pc('pc-01');
+    node('', true, { rname: null });
+    expect((await auto(d)).json.error.reason).toBe('mesh_node_not_found');
+    node('pc-01', true, { rname: null });
+    expect((await auto(d)).json).toEqual({ meshNodeId: 'node-pc-01' });
+  });
+
+  test('a node in another site mesh scope is not a candidate', async () => {
+    await app.request('PUT', `/api/v1/sites/${otherSiteId}/mesh-domain`, {
+      body: { meshDomainId: 'other' },
+      cookie: admin,
+    });
+    const d = await pc();
+    mesh.nodes.set('node-far', { domain: 'other', name: 'pc-01', online: true });
+    expect((await auto(d)).json.error.reason).toBe('mesh_node_not_found');
+  });
+
+  test('a retired device is rejected and nothing is bound', async () => {
+    const d = await pc();
+    node('pc-01');
+    await app.db.db.update(devices).set({ retiredAt: new Date() }).where(eq(devices.id, d.id));
+    expect((await auto(d)).status).toBe(401);
+    expect(await app.db.db.select().from(meshBindings)).toHaveLength(0);
+  });
+
+  test('two active devices with the same hostname are ambiguous for both', async () => {
+    const real = await pc('pc-07.lan');
+    const spoof = await pc('PC-07');
+    node('pc-07');
+    for (const d of [real, spoof]) {
+      const res = await auto(d);
+      expect(res.status).toBe(409);
+      expect(res.json.error.reason).toBe('mesh_node_ambiguous');
+    }
+    expect(await app.db.db.select().from(meshBindings)).toHaveLength(0);
+  });
+
+  test('concurrent auto-bind of the same device succeeds for both calls', async () => {
+    const d = await pc();
+    node('pc-01');
+    const svc = app.get<MeshBindingService>(MeshBindingService);
+    const device = { id: d.id, organizationId: orgId, siteId };
+    const results = await Promise.all([svc.autoBind(device, 'c1'), svc.autoBind(device, 'c2')]);
+    expect(results).toEqual([{ meshNodeId: 'node-pc-01' }, { meshNodeId: 'node-pc-01' }]);
+    expect(await app.db.db.select().from(meshBindings)).toHaveLength(1);
   });
 
   test('hostname match ignores case', async () => {

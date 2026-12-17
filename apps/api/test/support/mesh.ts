@@ -16,6 +16,10 @@ export interface FakeNode {
   powerState?: PowerState;
   // MeshCentral osDescription; berilmasa 'Linux'.
   os?: string | null;
+  // MeshCentral `host` (haqiqatda agent IP'si); berilmasa `${name}.lan`.
+  host?: string;
+  // MeshCentral `rname` (OS kompyuter nomi); berilmasa `name`, null — kelmagan.
+  rname?: string | null;
 }
 
 // MeshCentral o'rnida: site scope'i bo'yicha node'lar; `failing` — upstream uzilgan.
@@ -66,7 +70,8 @@ export class FakeMesh {
         .map(([id, n]) => ({
           upstream: { meshInstanceId: scope.meshInstanceId, meshDomainId: n.domain, meshNodeId: id },
           name: n.name,
-          hostname: `${n.name}.lan`,
+          hostname: n.host ?? `${n.name}.lan`,
+          computerName: n.rname === undefined ? n.name : n.rname,
           osDescription: n.os === undefined ? 'Linux' : n.os,
           agentOnline: n.online,
           powerState: n.powerState ?? (n.online ? 'on' : 'unknown'),

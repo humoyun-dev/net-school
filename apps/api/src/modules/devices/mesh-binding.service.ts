@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { CapabilityReport, Device, MeshNode } from '@netschool/contracts';
+import type { DeviceSnapshot } from '@netschool/domain';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
@@ -18,6 +19,8 @@ import { DEVICE_MANAGEMENT, type DeviceManagementFactory, requirePort, upstream 
 
 type SiteRow = typeof sites.$inferSelect;
 type DeviceRow = typeof devices.$inferSelect;
+
+const firstLabel = (name: string | null): string => (name ?? '').split('.')[0]?.trim().toLowerCase() ?? '';
 
 // Companion qurilma ↔ MeshAgent node: faqat admin tasdig'i bilan, node adapter orqali tekshiriladi (spec §6).
 @Injectable()
@@ -88,10 +91,17 @@ export class MeshBindingService {
       { organizationId: site.organizationId, siteId: site.id },
       { targetType: 'site', targetId: site.id },
     );
-    return this.#nodeViews(site);
+    return (await this.#snapshots(site)).map(({ snapshot: s, boundDeviceId }) => ({
+      meshNodeId: s.upstream.meshNodeId,
+      name: s.name,
+      hostname: s.hostname,
+      osDescription: s.osDescription,
+      agentOnline: s.agentOnline,
+      boundDeviceId,
+    }));
   }
 
-  async #nodeViews(site: SiteRow): Promise<MeshNode[]> {
+  async #snapshots(site: SiteRow): Promise<{ snapshot: DeviceSnapshot; boundDeviceId: string | null }[]> {
     const { port, scope } = requirePort(this.factory, this.config.meshInstanceId, site);
     const snapshots = await upstream(() => port.listDevices(site.id));
     const bound = await this.db
@@ -101,14 +111,7 @@ export class MeshBindingService {
         and(eq(meshBindings.meshInstanceId, scope.meshInstanceId), eq(meshBindings.meshDomainId, scope.meshDomainId)),
       );
     const byNode = new Map(bound.map((b) => [b.meshNodeId, b.deviceId]));
-    return snapshots.map((s) => ({
-      meshNodeId: s.upstream.meshNodeId,
-      name: s.name,
-      hostname: s.hostname,
-      osDescription: s.osDescription,
-      agentOnline: s.agentOnline,
-      boundDeviceId: byNode.get(s.upstream.meshNodeId) ?? null,
-    }));
+    return snapshots.map((snapshot) => ({ snapshot, boundDeviceId: byNode.get(snapshot.upstream.meshNodeId) ?? null }));
   }
 
   async bind(ctx: RequestContext, deviceId: string, meshNodeId: string): Promise<Device> {
@@ -138,17 +141,38 @@ export class MeshBindingService {
     const [existing] = await this.db.select().from(meshBindings).where(eq(meshBindings.deviceId, row.id));
     if (existing) return { meshNodeId: existing.meshNodeId };
 
-    const host = row.hostname.toLowerCase();
-    const candidates = (await this.#nodeViews(site)).filter(
-      (n) => n.boundDeviceId === null && n.agentOnline && n.hostname?.toLowerCase() === host,
+    // MeshCentral `host` agent IP'si bo'lishi mumkin: OS kompyuter nomi (`rname`, yo'q bo'lsa `name`) bilan
+    // solishtiriladi, ikki tomonda ham faqat birinchi DNS yorlig'i (`PC-01.lan` == `pc-01`).
+    const label = firstLabel(row.hostname);
+    if (!label) throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
+    const candidates = (await this.#snapshots(site)).filter(
+      (n) =>
+        n.boundDeviceId === null &&
+        n.snapshot.agentOnline &&
+        firstLabel(n.snapshot.computerName ?? n.snapshot.name) === label,
     );
     if (candidates.length === 0)
       throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
+    // Bir binoda bir xil nomli faol qurilma bir nechta bo'lsa (masalan nomi o'zgartirilgan soxta), tanlab bo'lmaydi.
+    const peers = await this.db
+      .select({ hostname: devices.hostname })
+      .from(devices)
+      .where(and(eq(devices.siteId, site.id), isNull(devices.retiredAt)));
     const [only] = candidates;
-    if (!only || candidates.length > 1)
-      throw new ApiError('conflict', 'Several mesh nodes match this device', 'mesh_node_ambiguous');
-    await this.#link(row, site, only.meshNodeId, null, correlationId, { via: 'auto' });
-    return { meshNodeId: only.meshNodeId };
+    if (!only || candidates.length > 1 || peers.filter((p) => firstLabel(p.hostname) === label).length > 1)
+      throw new ApiError('conflict', 'Several candidates match this device', 'mesh_node_ambiguous');
+    const meshNodeId = only.snapshot.upstream.meshNodeId;
+    try {
+      await this.#link(row, site, meshNodeId, null, correlationId, { via: 'auto' });
+    } catch (err) {
+      // Bir qurilmaning parallel chaqiruvi: yutgan so'rov shu node'ga bog'lagan bo'lsa bu ham muvaffaqiyat.
+      if (err instanceof ApiError && err.reason === 'device_bound_elsewhere') {
+        const [now] = await this.db.select().from(meshBindings).where(eq(meshBindings.deviceId, row.id));
+        if (now?.meshNodeId === meshNodeId) return { meshNodeId };
+      }
+      throw err;
+    }
+    return { meshNodeId };
   }
 
   // Qo'lda (admin) va avtomatik yo'l uchun umumiy: node'ni adapter orqali tekshirib, `mesh_bindings` qatorini yozadi.

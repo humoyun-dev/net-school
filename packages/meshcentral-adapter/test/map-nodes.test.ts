@@ -16,11 +16,18 @@ describe('mapNodesResponse', () => {
         upstream: { meshInstanceId: 'mc1', meshDomainId: '', meshNodeId: PC01_ID },
         name: 'pc-01',
         hostname: 'pc-01.lan',
+        computerName: null,
         osDescription: null,
         agentOnline: false,
         powerState: 'unknown',
       },
     ]);
+  });
+
+  test('maps the OS computer name from rname', () => {
+    const [snap] = mapNodesResponse(node({ host: '10.0.0.5', rname: 'PC-01' }), scope);
+    expect(snap).toMatchObject({ hostname: '10.0.0.5', computerName: 'PC-01' });
+    expect(mapNodesResponse(node({ rname: null }), scope)[0]?.computerName).toBeNull();
   });
 
   test('maps an online, powered agent', () => {
