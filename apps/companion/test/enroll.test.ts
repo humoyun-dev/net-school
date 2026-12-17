@@ -1,5 +1,7 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heartbeatResponseSchema } from '@netschool/contracts';
@@ -399,6 +401,39 @@ describe('room token enroll (nsk_)', () => {
     });
     expect(loadEnrollment(dir)).toBeNull();
   });
+
+  // Hubning haqiqiy xato konverti (`code` + `reason`) bilan local HTTPS stub.
+  test.each([
+    [429, 'rate_limited', undefined, 3, 'busy'],
+    [409, 'conflict', 'already_enrolled', 4, '409 conflict already_enrolled'],
+    [409, 'conflict', 'token_device_limit', 4, '409 conflict token_device_limit'],
+  ] as const)(
+    'claim answered %s %s %s exits %s with the reason in the message',
+    async (status, code, reason, exit, text) => {
+      const cert = await makeCert('localhost');
+      const server = createServer({ key: cert.key, cert: cert.cert }, (_req, res) => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { code, message: 'm', reason } }));
+      });
+      await new Promise<void>((r) => server.listen(0, 'localhost', r));
+      const stubCa = join(tempDir(), 'stub-ca.pem');
+      writeFileSync(stubCa, cert.cert);
+      const err: string[] = [];
+      try {
+        const got = await runEnrollCli(
+          ['--hub', `https://localhost:${(server.address() as AddressInfo).port}`, '--ca', stubCa, '--token', 'nse_x'],
+          { NETSCHOOL_COMPANION_DIR: tempDir() },
+          { out: () => {}, err: (s) => err.push(s) },
+          { helper: () => null },
+        );
+        expect(got).toBe(exit);
+        expect(err.join('\n')).toContain(text);
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
+    },
+  );
 
   test('the CLI refuses an nsk_ token when the MachineGuid cannot be read (exit 2)', async () => {
     const err: string[] = [];

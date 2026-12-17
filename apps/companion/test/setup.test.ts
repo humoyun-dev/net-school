@@ -1,14 +1,22 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import type { RequestListener } from 'node:http';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
-import { resolveCaPath, runSetupCli } from '../src/cli/setup.ts';
+import { makeCert } from '@netschool/test-support';
+import { afterEach, describe, expect, test } from 'vitest';
+import { realPorts, resolveCaPath, runSetupCli } from '../src/cli/setup.ts';
+import { childEnv } from '../src/core/helper.ts';
 import { HubError } from '../src/core/hub-client.ts';
+import { generateDeviceKey } from '../src/core/identity.ts';
+import { saveEnrollment } from '../src/core/machine-store.ts';
 import { BIND_ATTEMPTS, BIND_INTERVAL_MS, type BindResult, runSetup, type SetupPorts } from '../src/core/setup.ts';
 
-const args = { hub: 'https://hub.school.lan', token: 'nsk_x', noMeshAgent: false, quiet: false };
+const args = { hub: 'https://hub.school.lan', token: 'nsk_x', noMeshAgent: false, quiet: false, force: false };
 
 function fake(over: Partial<SetupPorts> = {}, binds: BindResult[] = ['bound']) {
   const calls: string[] = [];
@@ -27,6 +35,7 @@ function fake(over: Partial<SetupPorts> = {}, binds: BindResult[] = ['bound']) {
       calls.push('isEnrolled');
       return false;
     },
+    enrolledHub: () => null,
     enroll: async () => {
       calls.push('enroll');
       return 0;
@@ -216,11 +225,76 @@ describe('runSetup', () => {
   test('(h) hub 409 on the MeshAgent download: exit 5 with a clear message', async () => {
     const f = fake({
       downloadMeshAgent: async () => {
-        throw new HubError('http', 'x', 409, 'mesh_domain_required');
+        throw new HubError('http', 'x', 409, 'conflict', 'mesh_domain_required');
       },
     });
     expect(await runSetup(args, f.ports)).toBe(5);
     expect(f.errs.join('\n')).toMatch(/MeshAgent bera olmaydi/);
+  });
+
+  test('mesh_domain_unsupported on the download: exit 5, tells to install by hand', async () => {
+    const f = fake({
+      downloadMeshAgent: async () => {
+        throw new HubError('http', 'x', 409, 'conflict', 'mesh_domain_unsupported');
+      },
+    });
+    expect(await runSetup(args, f.ports)).toBe(5);
+    expect(f.errs.join('\n')).toContain("qo'lda o'rnating");
+  });
+
+  test('a 429 on the download is a busy hub (3), not a refusal', async () => {
+    const f = fake({
+      downloadMeshAgent: async () => {
+        throw new HubError('http', 'x', 429, 'rate_limited');
+      },
+    });
+    expect(await runSetup(args, f.ports)).toBe(3);
+  });
+
+  test('--force on an enrolled computer: enroll (with force) and the helper install run again', async () => {
+    const seen: unknown[] = [];
+    const f = fake({
+      isEnrolled: () => true,
+      helperInstalled: async () => true,
+      enroll: async (input) => {
+        seen.push(input);
+        return 0;
+      },
+    });
+    expect(await runSetup({ ...args, force: true }, f.ports)).toBe(0);
+    expect(seen).toEqual([{ hub: args.hub, token: 'nsk_x', force: true }]);
+    expect(f.calls).toContain('installHelper');
+    expect(f.calls).not.toContain('configureHelper');
+  });
+
+  test('--force without a token exits 2 even when enrolled', async () => {
+    const f = fake({ isEnrolled: () => true });
+    expect(await runSetup({ ...args, token: undefined, force: true }, f.ports)).toBe(2);
+    expect(f.calls).not.toContain('enroll');
+    expect(f.errs.join('\n')).toContain('--force');
+  });
+
+  test('enroll exit 4 and a helper failure (6) both point to --force', async () => {
+    const rejected = fake({ enroll: async () => 4 });
+    expect(await runSetup(args, rejected.ports)).toBe(4);
+    expect(rejected.errs.join('\n')).toContain('--force');
+    const helper = fake({
+      installHelper: async () => {
+        throw new Error('boom');
+      },
+    });
+    expect(await runSetup(args, helper.ports)).toBe(6);
+    expect(helper.errs.join('\n')).toContain('--force');
+  });
+
+  test('a stored hub that differs from --hub is warned about and kept', async () => {
+    const f = fake({ isEnrolled: () => true, enrolledHub: () => 'https://old.school.lan' });
+    expect(await runSetup({ ...args, token: undefined }, f.ports)).toBe(0);
+    expect(f.errs.join('\n')).toContain('https://old.school.lan');
+    expect(f.calls).not.toContain('enroll');
+    const same = fake({ isEnrolled: () => true, enrolledHub: () => args.hub });
+    await runSetup({ ...args, token: undefined, hub: `${args.hub}/` }, same.ports);
+    expect(same.errs).toEqual([]);
   });
 
   test('a TLS failure on the download is a hub error (3)', async () => {
@@ -322,20 +396,116 @@ describe('built setup.mjs', () => {
 
 describe('resolveCaPath', () => {
   const pkg = join('C:', 'pkg');
-  test('an existing relative path (cwd hit) is unchanged', () => {
-    expect(resolveCaPath('hub-ca.pem', pkg, () => true)).toEqual({ path: 'hub-ca.pem' });
-  });
-  test('a relative path missing in cwd falls back to the package folder', () => {
+  test('a relative path found in the package folder wins over the current directory', () => {
     const want = join(pkg, 'hub-ca.pem');
-    expect(resolveCaPath('hub-ca.pem', pkg, (p) => p === want)).toEqual({ path: want });
+    expect(resolveCaPath('hub-ca.pem', pkg, () => true)).toEqual({ path: want });
+  });
+  test('a relative path missing in the package folder falls back to the current directory', () => {
+    expect(resolveCaPath('hub-ca.pem', pkg, (p) => p === 'hub-ca.pem')).toEqual({ path: 'hub-ca.pem' });
   });
   test('an absolute path is never rewritten', () => {
     const abs = resolve('/etc/hub-ca.pem');
     expect(resolveCaPath(abs, pkg, () => false)).toEqual({ path: abs });
   });
-  test('both missing: reports the paths tried', () => {
+  test('both missing: reports the paths tried, package folder first', () => {
     expect(resolveCaPath('hub-ca.pem', pkg, () => false)).toEqual({
-      tried: [resolve('hub-ca.pem'), join(pkg, 'hub-ca.pem')],
+      tried: [join(pkg, 'hub-ca.pem'), resolve('hub-ca.pem')],
     });
+  });
+});
+
+// Haqiqiy port, soxta emas: local HTTPS stub hubning haqiqiy xato konvertini (`code: conflict` + `reason`) qaytaradi.
+describe('real ports against an HTTPS stub hub', () => {
+  const servers: { close(): void }[] = [];
+  afterEach(() => {
+    for (const s of servers.splice(0)) s.close();
+  });
+
+  async function setupPorts(handler: RequestListener) {
+    const cert = await makeCert('localhost');
+    const server = createServer({ key: cert.key, cert: cert.cert }, handler);
+    await new Promise<void>((r) => server.listen(0, 'localhost', r));
+    servers.push({
+      close: () => {
+        server.closeAllConnections();
+        server.close();
+      },
+    });
+    const dir = mkdtempSync(join(tmpdir(), 'setup-machine-'));
+    const pkg = mkdtempSync(join(tmpdir(), 'setup-pkg-'));
+    const key = generateDeviceKey();
+    saveEnrollment(dir, {
+      config: {
+        hubOrigin: `https://localhost:${(server.address() as AddressInfo).port}`,
+        deviceId: randomUUID(),
+        siteId: randomUUID(),
+        publicKey: key.publicKey,
+        enrolledAt: new Date().toISOString(),
+      },
+      privateKeyPem: key.privateKeyPem,
+      ca: cert.cert,
+    });
+    const errs: string[] = [];
+    const ports = realPorts(
+      { ...args, force: false },
+      { NETSCHOOL_COMPANION_DIR: dir },
+      () => {},
+      (l) => errs.push(l),
+      pkg,
+    );
+    return { ports, errs, pkg };
+  }
+  const envelope = (res: Parameters<RequestListener>[1], status: number, code: string, reason?: string) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { code, message: 'm', reason, correlationId: 'c' } }));
+  };
+
+  test.each([
+    ['mesh_node_not_found', 'not_found'],
+    ['mesh_node_ambiguous', 'ambiguous'],
+    ['device_bound_elsewhere', 'error'],
+  ] as const)('autoBind maps the 409 reason %s to %s', async (reason, expected) => {
+    const { ports } = await setupPorts((_req, res) => envelope(res, 409, 'conflict', reason));
+    expect(await ports.autoBind()).toBe(expected);
+  });
+
+  test('autoBind: 200 binds, 5xx is unreachable, an unknown 409 is an error', async () => {
+    const bound = await setupPorts((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ meshNodeId: 'n1' }));
+    });
+    expect(await bound.ports.autoBind()).toBe('bound');
+    const down = await setupPorts((_req, res) => envelope(res, 503, 'upstream_unavailable'));
+    expect(await down.ports.autoBind()).toBe('unreachable');
+    const other = await setupPorts((_req, res) => envelope(res, 409, 'conflict', 'something_else'));
+    expect(await other.ports.autoBind()).toBe('error');
+  });
+
+  test('a failing child prints its stderr even with --quiet, and the token never reaches children', async () => {
+    const { ports, errs } = await setupPorts(() => {});
+    // `node -fullinstall` — noma'lum bayroq: node stderr'ga yozib nolmas kod bilan chiqadi.
+    await expect(ports.installMeshAgent(process.execPath)).rejects.toThrow();
+    expect(errs.join('\n')).toMatch(/bad option/);
+    expect(childEnv({ A: '1', NETSCHOOL_ENROLL_TOKEN: 'nsk_x', ELECTRON_RUN_AS_NODE: '1' })).toEqual({ A: '1' });
+  });
+
+  test('the download error keeps the reason; the staged folder inside the package is removed', async () => {
+    const { ports, pkg } = await setupPorts((_req, res) => envelope(res, 409, 'conflict', 'mesh_domain_unsupported'));
+    const err = await ports.downloadMeshAgent('x64').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HubError);
+    expect(err).toMatchObject({ status: 409, code: 'conflict', reason: 'mesh_domain_unsupported' });
+    expect(readdirSync(pkg)).toEqual([]);
+  });
+
+  test('a successful download is staged in a fresh folder inside the package and deleteFile removes it', async () => {
+    const { ports, pkg } = await setupPorts((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.end(Buffer.from('MZ-agent'));
+    });
+    const file = await ports.downloadMeshAgent('x64');
+    expect(dirname(dirname(file))).toBe(pkg);
+    expect(existsSync(file)).toBe(true);
+    await ports.deleteFile(file);
+    expect(readdirSync(pkg)).toEqual([]);
   });
 });

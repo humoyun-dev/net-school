@@ -56,12 +56,26 @@ export type RunFile = (
   stdin: string,
 ) => Promise<{ code: number | null; stdout: string; stderr: string }>;
 
+// Bola jarayonlarga token va Electron rejimi o'tmaydi: token faqat stdin orqali, ELECTRON_RUN_AS_NODE esa
+// bola Electron ilovasini Node sifatida ishga tushirib yuborardi.
+export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { NETSCHOOL_ENROLL_TOKEN: _token, ELECTRON_RUN_AS_NODE: _node, ...rest } = env;
+  return rest;
+}
+
 const runFile: RunFile = (file, args, stdin) =>
   new Promise((resolve) => {
     const child = execFile(
       file,
       args,
-      { windowsHide: true, shell: false, timeout: 120_000, maxBuffer: 1 << 16, encoding: 'utf8' },
+      {
+        windowsHide: true,
+        shell: false,
+        timeout: 120_000,
+        maxBuffer: 1 << 16,
+        encoding: 'utf8',
+        env: childEnv(process.env),
+      },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === 'number' ? err.code : null) : 0;
         resolve({ code, stdout, stderr });

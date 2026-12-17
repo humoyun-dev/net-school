@@ -167,8 +167,10 @@ export async function runEnrollCli(
     }
     if (err instanceof HubError) {
       if (err.kind === 'tls') io.err('the hub certificate is not trusted; check --hub and --ca');
+      else if (err.status === 429) io.err('the hub is busy (429, too many enrollment attempts); try again later');
       else if (err.kind === 'http' && err.status !== null && err.status < 500) {
-        io.err(`the hub rejected the enrollment (${err.status}${err.code ? ` ${err.code}` : ''})`);
+        // reason: `conflict` ichidagi aniq sabab (already_enrolled, token_device_limit, ...).
+        io.err(`the hub rejected the enrollment (${[err.status, err.code, err.reason].filter(Boolean).join(' ')})`);
         return 4;
       } else io.err(`cannot reach the hub (${err.kind})`);
       return 3;

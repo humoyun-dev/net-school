@@ -9,6 +9,8 @@ export interface SetupArgs {
   ca?: string;
   noMeshAgent: boolean;
   quiet: boolean;
+  // Mahalliy holat eskirgan (uninstall'dan keyin, panelda chiqarilgan): ro'yxatdan o'tish va helper qayta bajariladi.
+  force: boolean;
 }
 
 // unreachable: hubga yetib bo'lmadi (tarmoq, TLS, 5xx) — qayta uriniladi.
@@ -19,8 +21,10 @@ export interface SetupPorts {
   isAdmin(): Promise<boolean>;
   trustCa(caPath: string): Promise<void>;
   isEnrolled(): boolean;
+  // Saqlangan enrollment'dagi hub origin (yo'q bo'lsa null).
+  enrolledHub(): string | null;
   // Mavjud enroll oqimi: enroll CLI chiqish kodi (0 muvaffaqiyat) qaytadi, xabarni o'zi chiqaradi.
-  enroll(input: { hub: string; token: string; ca?: string }): Promise<number>;
+  enroll(input: { hub: string; token: string; ca?: string; force?: boolean }): Promise<number>;
   // Helper (SYSTEM xizmati): o'rnatilgan bo'lsa qayta o'rnatilmaydi (qayta o'rnatish xizmatni dars o'rtasida to'xtatadi).
   helperInstalled(): Promise<boolean>;
   // Saqlangan enrollment'dan helper hub sozlamalarini (origin, deviceId, CA) qayta yozadi.
@@ -46,10 +50,22 @@ export async function runSetup(args: SetupArgs, ports: SetupPorts): Promise<numb
     err('administrator huquqi kerak: setup.cmd ni administrator sifatida ishga tushiring');
     return 2;
   }
-  const enrolled = ports.isEnrolled();
+  const stored = ports.isEnrolled();
+  // --force: "allaqachon ro'yxatdan o'tgan" qisqa yo'li o'tkazib yuboriladi (enroll va helper o'rnatish qayta bajariladi).
+  const enrolled = stored && !args.force;
   if (!enrolled && !args.token) {
-    err("--token yoki NETSCHOOL_ENROLL_TOKEN kerak (kompyuter hali ro'yxatdan o'tmagan)");
+    err(
+      stored
+        ? "--force bilan qayta ro'yxatdan o'tish uchun --token yoki NETSCHOOL_ENROLL_TOKEN kerak"
+        : "--token yoki NETSCHOOL_ENROLL_TOKEN kerak (kompyuter hali ro'yxatdan o'tmagan)",
+    );
     return 2;
+  }
+  const storedHub = enrolled ? ports.enrolledHub() : null;
+  if (storedHub && storedHub !== args.hub.replace(/\/+$/, '')) {
+    err(
+      `ogohlantirish: kompyuter boshqa hubda (${storedHub}) ro'yxatdan o'tgan; setup shuni ishlatadi. Yangi hubga o'tish uchun --force bilan qayta ishga tushiring`,
+    );
   }
 
   if (args.ca) {
@@ -68,8 +84,16 @@ export async function runSetup(args: SetupArgs, ports: SetupPorts): Promise<numb
       hub: args.hub,
       token: args.token as string,
       ...(args.ca ? { ca: args.ca } : {}),
+      ...(args.force ? { force: true } : {}),
     });
-    if (code !== 0) return code;
+    if (code !== 0) {
+      if (code === 4) {
+        err(
+          "ro'yxatdan o'tish rad etildi. Kompyuter avval ro'yxatdan o'tgan bo'lsa: panelda eski qurilmani chiqarib tashlang va setup.cmd'ni --force bilan qayta ishga tushiring",
+        );
+      }
+      return code;
+    }
     log("[ok] kompyuter ro'yxatdan o'tdi");
   }
 
@@ -130,10 +154,21 @@ async function ensureHelper(ports: SetupPorts, enrolled: boolean): Promise<numbe
     ports.log("[ok] NetSchool xizmati (helper) o'rnatildi");
     return null;
   } catch {
-    ports.err("NetSchool xizmati (helper) o'rnatilmadi");
+    ports.err(
+      "NetSchool xizmati (helper) o'rnatilmadi. Mahalliy holat eskirgan bo'lishi mumkin (masalan uninstall.cmd'dan keyin): avval panelda eski qurilmani chiqarib tashlang, so'ng setup.cmd'ni --force bilan qayta ishga tushiring",
+    );
     return 6;
   }
 }
+
+// Yuklashdagi 409 sabablari (HubError.reason, yo'q bo'lsa code).
+const DOWNLOAD_409: Record<string, string> = {
+  mesh_domain_required:
+    'hub MeshAgent bera olmaydi: bu bino uchun MeshCentral domeni sozlanmagan (hub administratoriga murojaat qiling)',
+  mesh_domain_unsupported:
+    "hub bu binoning MeshCentral domeni uchun MeshAgent bermaydi: MeshAgent'ni shu domenning MeshCentral'idan qo'lda o'rnating va panelda bog'lang (hub administratoriga murojaat qiling); setup'ni --no-meshagent bilan ishga tushiring",
+  capability_unavailable: 'hub MeshAgent bera olmaydi (MeshCentral sozlanmagan): hub administratoriga murojaat qiling',
+};
 
 // null — o'rnatildi; aks holda chiqish kodi. Vaqtinchalik fayl har doim o'chiriladi.
 async function installAgent(ports: SetupPorts): Promise<number | null> {
@@ -141,11 +176,12 @@ async function installAgent(ports: SetupPorts): Promise<number | null> {
   try {
     path = await ports.downloadMeshAgent(ports.arch);
   } catch (e) {
-    // 5xx, tarmoq, TLS va timeout — hub xatosi (3); 409 va boshqa 4xx — hub MeshAgent bermaydi (5).
-    if (e instanceof HubError && e.kind === 'http' && (e.status ?? 0) < 500) {
+    // 5xx, 429, tarmoq, TLS va timeout — hub xatosi (3); 409 va boshqa 4xx — hub MeshAgent bermaydi (5).
+    if (e instanceof HubError && e.kind === 'http' && (e.status ?? 0) < 500 && e.status !== 429) {
       ports.err(
         e.status === 409
-          ? "hub MeshAgent bera olmaydi (MeshCentral domeni sozlanmagan yoki imkoniyat yo'q): hub administratoriga murojaat qiling"
+          ? (DOWNLOAD_409[e.reason ?? e.code ?? ''] ??
+              "hub MeshAgent bera olmaydi (imkoniyat yo'q yoki sozlanmagan): hub administratoriga murojaat qiling")
           : `hub MeshAgent'ni bermadi (${e.status ?? 'xato'})`,
       );
       return 5;
