@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, deviceCapabilities, devices } from '../src/db/schema.ts';
+import { ThumbnailWatch } from '../src/modules/thumbnails/thumbnail-watch.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { endLesson, startLesson } from './support/lesson.ts';
@@ -84,6 +88,35 @@ describe('device presence', () => {
     });
   });
 
+  test('heartbeat asks a watched device for thumbnails and stops after the last viewer leaves', async () => {
+    const watch = app.get<ThumbnailWatch>(ThumbnailWatch);
+    const beat = () => send('POST', '/api/v1/device/heartbeat', {});
+    expect((await beat()).json.thumbnails).toBeUndefined();
+    const first = watch.watch([deviceId]);
+    const second = watch.watch([deviceId]);
+    expect((await beat()).json).toMatchObject({ lesson: null, thumbnails: { intervalMs: 1000, maxWidth: 480 } });
+    first();
+    first(); // qaytgan funksiya bir marta ishlaydi
+    expect((await beat()).json.thumbnails).toBeDefined();
+    second();
+    expect((await beat()).json.thumbnails).toBeUndefined();
+  });
+
+  test('a watched lesson device gets only the lesson directive', async () => {
+    const roomId = await seedRoom(app.db.db, orgId, siteId, '101');
+    await seedUser(app.db.db, orgId, 'teacher1', [{ role: 'teacher', siteId }], { roomIds: [roomId] });
+    const teacher = await loginAs(app, 'teacher1');
+    const k = makeDeviceKey();
+    const id = await seedDevice(app.db.db, orgId, siteId, k.publicKey, { roomId });
+    const release = app.get<ThumbnailWatch>(ThumbnailWatch).watch([id]);
+    await startLesson(app, teacher, roomId);
+    now += 1;
+    const res = await deviceRequest(app, k, id, 'POST', '/api/v1/device/heartbeat', {}, now);
+    expect(res.json.thumbnails).toBeUndefined();
+    expect(res.json.lesson.thumbnails).toEqual({ intervalMs: 1000, maxWidth: 480 });
+    release();
+  });
+
   test('capability change is stored and audited once', async () => {
     expect((await send('PUT', '/api/v1/device/capabilities', report)).status).toBe(204);
     const granted = {
@@ -123,5 +156,62 @@ describe('device presence', () => {
     expect(res.json.error.code).toBe('validation_failed');
     expect(await app.db.db.select().from(deviceCapabilities)).toHaveLength(0);
     expect(await changes()).toHaveLength(0);
+  });
+});
+
+// Ekran yozuvi yo'riqnomasi: faqat faol darsda va config.recordings bor bo'lsa beriladi.
+describe('heartbeat recording directive', () => {
+  let recApp: TestApp;
+  let dir: string;
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'ns-presence-rec-'));
+    recApp = await startTestApp({
+      now: () => now,
+      recordings: { dir, maxSegmentBytes: 5000, quotaBytes: 12_000, retentionDays: 7 },
+    });
+  });
+  afterAll(async () => {
+    await recApp?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Xona, o'qituvchi va qurilma tayyorlab, dars boshlanmagan holda heartbeat funksiyasini qaytaradi.
+  const setup = async (a: TestApp) => {
+    await a.db.reset();
+    const org = await seedOrg(a.db.db);
+    const roomId = await seedRoom(a.db.db, org.orgId, org.siteId, '101');
+    await seedUser(a.db.db, org.orgId, 'teacher1', [{ role: 'teacher', siteId: org.siteId }], { roomIds: [roomId] });
+    const teacher = await loginAs(a, 'teacher1');
+    const k = makeDeviceKey();
+    const id = await seedDevice(a.db.db, org.orgId, org.siteId, k.publicKey, { roomId });
+    const beat = () => {
+      now += 1;
+      return deviceRequest(a, k, id, 'POST', '/api/v1/device/heartbeat', {}, now);
+    };
+    return { teacher, roomId, beat };
+  };
+
+  test('active lesson with recordings configured carries the directive', async () => {
+    const { teacher, roomId, beat } = await setup(recApp);
+    await startLesson(recApp, teacher, roomId);
+    expect((await beat()).json.lesson.recording).toEqual({
+      segmentSeconds: 60,
+      fps: 2,
+      maxWidth: 1280,
+      bitrateKbps: 250,
+    });
+  });
+
+  test('active lesson without recordings configured gets recording null', async () => {
+    const { teacher, roomId, beat } = await setup(app);
+    await startLesson(app, teacher, roomId);
+    expect((await beat()).json.lesson.recording).toBeNull();
+  });
+
+  test('no lesson means no lesson object and no recording directive', async () => {
+    const { beat } = await setup(recApp);
+    const res = await beat();
+    expect(res.json.lesson).toBeNull();
+    expect(res.json.recording).toBeUndefined();
   });
 });

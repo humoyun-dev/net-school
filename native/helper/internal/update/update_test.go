@@ -11,8 +11,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -221,5 +223,138 @@ func TestAliveMarker(t *testing.T) {
 	}
 	if !Confirmed(path, 5) || Confirmed(path, 6) {
 		t.Fatal("belgi mos emas")
+	}
+}
+
+// zEntry Unix rejimli zip yozuvi; link bo'lsa body havola maqsadi.
+type zEntry struct {
+	name, body string
+	mode       fs.FileMode
+	link       bool
+	noMode     bool
+}
+
+func zipModes(t *testing.T, entries []zEntry) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, e := range entries {
+		h := &zip.FileHeader{Name: e.name, Method: zip.Deflate}
+		if !e.noMode {
+			h.SetMode(e.mode)
+			if e.link {
+				h.SetMode(fs.ModeSymlink | 0o777)
+			}
+		}
+		f, err := w.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte(e.body))
+	}
+	w.Close()
+	return b.Bytes()
+}
+
+func extractTo(t *testing.T, entries []zEntry) (string, error) {
+	t.Helper()
+	path := bundle(t, priv, zipModes(t, entries), nil)
+	m, offset, err := Verify(path, pub, 1, "amd64", "windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	return root, Extract(path, offset, m.Size, filepath.Join(root, "in"))
+}
+
+func TestExtractKeepsExecBitsWithoutSetuid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows'da Unix rejimlari yo'q")
+	}
+	entries := []zEntry{
+		{name: "bin", body: "x", mode: fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky | 0o755},
+		{name: "data", body: "x", mode: 0o644},
+		{name: "plain", body: "x", noMode: true},
+	}
+	// Arxivning o'zida maxsus bitlar bo'lishi shart, aks holda test bo'sh o'tadi.
+	raw := zipModes(t, entries)
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if f.Name == "bin" && f.Mode()&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky {
+			t.Fatalf("test arxivida maxsus bitlar yo'q: %v", f.Mode())
+		}
+	}
+	root, err := extractTo(t, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]fs.FileMode{"bin": 0o755, "data": 0o644, "plain": 0o700} {
+		info, err := os.Stat(filepath.Join(root, "in", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != want {
+			t.Errorf("%s: %v, kutilgan %v", name, info.Mode(), want)
+		}
+	}
+}
+
+func TestExtractCreatesRelativeSymlinksInside(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows'da havola yo'q")
+	}
+	root, err := extractTo(t, []zEntry{
+		{name: "A.app/Versions/A/x", body: "hi", mode: 0o644},
+		{name: "A.app/Versions/Current", body: "A", link: true},
+		{name: "A.app/X", body: "Versions/Current/x", link: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.Readlink(filepath.Join(root, "in/A.app/Versions/Current")); got != "A" {
+		t.Errorf("Readlink = %q", got)
+	}
+	for _, p := range []string{"A.app/Versions/Current/x", "A.app/X"} {
+		if b, err := os.ReadFile(filepath.Join(root, "in", p)); err != nil || string(b) != "hi" {
+			t.Errorf("%s: %q, %v", p, b, err)
+		}
+	}
+}
+
+func TestExtractRefusesEscapingSymlinks(t *testing.T) {
+	for _, tgt := range []string{"/etc", "../x", "a/../b", `..\x`, "", "../../.."} {
+		name := "l"
+		if tgt == "../../.." {
+			name = "deep/a/b/l"
+		}
+		root, err := extractTo(t, []zEntry{{name: name, body: tgt, link: true}})
+		if err == nil {
+			t.Errorf("qabul qilindi: %q", tgt)
+		}
+		if ents, _ := os.ReadDir(root); len(ents) > 1 {
+			t.Errorf("%q: dir tashqarisida narsa yaratildi", tgt)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "in", filepath.FromSlash(name))); err == nil {
+			t.Errorf("%q: havola dir ichida yaratildi", tgt)
+		}
+	}
+}
+
+func TestExtractRefusesWritingThroughASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows'da havola yo'q")
+	}
+	root, err := extractTo(t, []zEntry{
+		{name: "link", body: ".", link: true},
+		{name: "link/f", body: "x", mode: 0o644},
+	})
+	if err == nil {
+		t.Error("havola orqali yozishga ruxsat berildi")
+	}
+	if _, err := os.Stat(filepath.Join(root, "in", "f")); err == nil {
+		t.Error("f havola orqali yozildi")
 	}
 }

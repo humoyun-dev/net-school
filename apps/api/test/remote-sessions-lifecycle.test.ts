@@ -411,7 +411,8 @@ describe('closing remote sessions', () => {
     expect((await app.request('DELETE', `/api/v1/devices/${d}/mesh-binding`, { cookie: admin })).status).toBe(204);
     for (const id of [control.id, view.id]) {
       expect(await sessionRow(id)).toMatchObject({ status: 'closed', closeReason: 'device_left', closedBy: adminId });
-      expect(gateway().isOpen(id)).toBe(false);
+      // Gateway soketi kick() tinglovchisida (DB tekshiruvidan keyin) asinxron uziladi: javobdan keyin kutiladi.
+      await until(() => !gateway().isOpen(id), 2_000);
     }
     expect((await sessionRow(stays.id))?.status).toBe('active');
     expect(await app.db.db.select().from(controlLeases)).toHaveLength(0);

@@ -44,12 +44,15 @@ export function appPayloadEntries(appDistDir) {
   return entries;
 }
 
-// `node scripts/pack-<os>.mjs [--arch x64|arm64]`: production build, Electron zip (@electron/get SHASUMS256 bo'yicha
+// `node scripts/pack-<os>.mjs [--arch x64|arm64] [--update-zip <yo'l>] [--pkg-version <v>]`: production build, Electron zip (@electron/get SHASUMS256 bo'yicha
 // tekshiradi) va helper (build-helper.mjs) yig'iladi, so'ng `pack` chaqiriladi. Natijani chaqiruvchi chop etadi.
 export async function runPackCli({ platform, tmpPrefix, pack }) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const archArg = process.argv[process.argv.indexOf('--arch') + 1];
   const arch = process.argv.includes('--arch') ? archArg : 'x64';
+  const flag = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
+  const updateZipOut = flag('--update-zip');
+  const pkgVersion = flag('--pkg-version') ?? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
   const build = mkdtempSync(join(tmpdir(), tmpPrefix));
   try {
     const env = { ...process.env, NETSCHOOL_COMPANION_OUT: build };
@@ -70,7 +73,8 @@ export async function runPackCli({ platform, tmpPrefix, pack }) {
       appDistDir: build,
       helperDistDir: join(root, '..', '..', 'native', 'helper', 'dist'),
       outDir: join(root, 'out'),
-      pkgVersion: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version,
+      pkgVersion,
+      updateZipOut,
       getElectronZip: async ({ version, arch: a }) =>
         readFileSync(await downloadArtifact({ version, platform, arch: a, artifactName: 'electron' })),
     });

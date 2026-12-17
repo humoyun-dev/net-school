@@ -30,6 +30,8 @@ export type CloseReason =
 export const CONTROL_LEASE_MS = 30_000;
 // Klient lease'ni shu oraliqda yangilaydi (lease ichida bir necha urinish sig'adi).
 export const REMOTE_RENEW_INTERVAL_MS = 10_000;
+// Darssiz (admin) sessiya shu muddatdan keyin yangilanmaydi: unutilgan oyna qurilmani abadiy ushlab turmasin.
+export const LESSONLESS_SESSION_MAX_MS = 60 * 60_000;
 
 // Rejimga mos ruxsat (action) nomi.
 export function remoteAction(mode: RemoteMode): 'remote.view' | 'remote.control' {

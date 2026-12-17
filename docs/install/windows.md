@@ -153,6 +153,8 @@ Quyidagi §1–§2 `setup.cmd` ishlamaganda yoki bosqichma-bosqich nazorat kerak
 6. Panelda **Kompyuterlar** sahifasida kompyuter paydo bo'lgach **Bog'lash** tugmasi bilan MeshAgent'ga bog'lang.
 7. Tekshiring: Companion "online", MeshAgent "onlayn", yonida **Helper <versiya>**.
 
+**Dars ekran yozuvi** (monitoring) kompyuterda alohida sozlashni talab qilmaydi: hub'da yoqilgach (`RECORDINGS_DIR`) Companion darsda ekranni o'zi yozadi va yuboradi, mavjud Companion'dan boshqa hech narsa o'rnatilmaydi. Yoqish, disk va saqlash muddati: [compose README](../../infra/compose/README.md#dars-ekran-yozuvi-monitoring). Yoqishdan oldin o'quvchi va o'qituvchilar yozma foydalanish qoidasi yoki kirish xabarini qabul qilgan bo'lishi shart.
+
 ## 3. Yangilash va orqaga qaytarish
 
 - **Paneldan** (bosh administrator): [compose README](../../infra/compose/README.md#netschoolni-markazdan-yangilash). Darsdagi kompyuter dars tugagach yangilanadi; yangi Helper 3 daqiqada hub'ga yetmasa eskisi o'zi qaytadi.

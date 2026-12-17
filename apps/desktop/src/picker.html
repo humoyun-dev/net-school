@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:"
+    />
+    <title>Ekranni tanlang</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; margin: 0; padding: 16px; background: #fff; color: #111; }
+      h1 { font-size: 16px; margin: 0 0 12px; }
+      #screens { display: flex; flex-wrap: wrap; gap: 12px; }
+      .screen { display: flex; flex-direction: column; gap: 6px; width: 240px; padding: 8px; border: 2px solid #ddd; border-radius: 8px; background: #fafafa; cursor: pointer; font: inherit; }
+      .screen:hover, .screen:focus-visible { border-color: #2563eb; outline: none; }
+      .screen img { width: 100%; height: 135px; object-fit: contain; background: #000; }
+      #cancel { margin-top: 16px; padding: 6px 16px; font: inherit; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <h1>Qaysi ekranni ulashasiz?</h1>
+    <div id="screens"></div>
+    <button id="cancel" type="button">Bekor</button>
+    <script type="module" src="picker.js"></script>
+  </body>
+</html>

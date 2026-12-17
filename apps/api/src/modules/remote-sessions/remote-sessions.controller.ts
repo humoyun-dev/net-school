@@ -1,5 +1,9 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
-import { openRemoteSessionRequestSchema, renewRemoteSessionRequestSchema } from '@netschool/contracts';
+import {
+  openDeviceRemoteSessionRequestSchema,
+  openRemoteSessionRequestSchema,
+  renewRemoteSessionRequestSchema,
+} from '@netschool/contracts';
 import type { Request, Response } from 'express';
 import { idempotencyKeyOf } from '../../common/idempotency.ts';
 import { requestContext } from '../../common/request-context.ts';
@@ -20,6 +24,21 @@ export class RemoteSessionsController {
     const key = idempotencyKeyOf(req);
     const input = parseBody(openRemoteSessionRequestSchema, body);
     const result = await this.sessions.open(requestContext(req), lessonId, input, key);
+    res.status(result.status);
+    return result.body;
+  }
+
+  // Darssiz sessiya (admin): qurilma bo'yicha.
+  @Post('devices/:deviceId/remote-sessions')
+  async openForDevice(
+    @Param('deviceId') deviceId: string,
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const key = idempotencyKeyOf(req);
+    const input = parseBody(openDeviceRemoteSessionRequestSchema, body);
+    const result = await this.sessions.openForDevice(requestContext(req), deviceId, input, key);
     res.status(result.status);
     return result.body;
   }

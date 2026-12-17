@@ -103,7 +103,7 @@ export class CatalogService {
       const { size, sha256, head, tooLarge } = await receiveFile(body, temp, maxBytes, MAGIC_MAX);
       if (tooLarge) throw new ApiError('validation_failed', 'File is too large');
       const format = packageFormat(meta.fileName);
-      const stored = { ...meta, format, os: 'windows' };
+      const stored = { ...meta, format, os: 'windows', arch: null as string | null };
       if (format === 'nsu') {
         const key = this.#store().updateKey;
         const manifest = key ? await readBundle(temp, key) : null;
@@ -112,6 +112,7 @@ export class CatalogService {
         stored.name = 'NetSchool';
         stored.version = manifest.version;
         stored.os = manifest.os;
+        stored.arch = manifest.arch;
       } else {
         const expected = MAGIC[format];
         if (!head.subarray(0, expected.head.length).equals(expected.head)) {

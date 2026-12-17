@@ -13,6 +13,7 @@ export * from './api/v1/media.ts';
 export * from './api/v1/organization.ts';
 export * from './api/v1/policy.ts';
 export * from './api/v1/power.ts';
+export * from './api/v1/recordings.ts';
 export * from './api/v1/remote-sessions.ts';
 export * from './api/v1/software.ts';
 export * from './api/v1/users.ts';

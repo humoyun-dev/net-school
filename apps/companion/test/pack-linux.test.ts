@@ -277,4 +277,44 @@ describe('Linux packages', () => {
       data: Buffer.from('x'),
     });
   });
+
+  // Havola yozuvi: rejimda tur bitlari bor (0o120777), ma'lumot — maqsad; oddiy fayl baytlari o'zgarmaydi.
+  test('a symlink entry round-trips with its type bits and target', () => {
+    const z = readZip(
+      writeZip([
+        { name: 'Versions/Current', data: Buffer.from('A'), mode: 0o120777 },
+        { name: 'f', data: Buffer.from('x'), mode: 0o644 },
+      ]),
+      { withModes: true },
+    );
+    expect(z[0]).toEqual({ name: 'Versions/Current', data: Buffer.from('A'), mode: 0o120777 });
+    expect(z[1]?.mode).toBe(0o100644);
+  });
+
+  test('updateZipOut writes the Companion-relative payload with the helper at the root', async () => {
+    const out = join(dir, 'upd', 'linux.zip');
+    const res = await packLinux({
+      arch: 'x64',
+      appDistDir: appDist,
+      helperDistDir: helperDist,
+      outDir: join(dir, 'out'),
+      pkgVersion: '1.2.3',
+      getElectronZip: async (o: { version: string; arch: string }) => fakeElectronZip(o.arch),
+      build,
+      updateZipOut: out,
+    });
+    expect(res).toMatchObject({ deb: expect.any(String), rpm: expect.any(String), updateZip: out });
+    const z = new Map(readZip(readFileSync(out), { withModes: true }).map((e) => [e.name, e]));
+    const mode = (n: string) => (z.get(n)?.mode ?? 0) & 0o7777;
+    expect(z.get('netschool-helper')?.data.subarray(0, 4).toString('latin1')).toBe('\x7fELF');
+    expect(mode('netschool-helper')).toBe(0o755);
+    expect(mode('netschool-companion')).toBe(0o755);
+    expect(mode('chrome-sandbox')).toBe(0o4755);
+    expect(mode('resources/app/dist/main.cjs')).toBe(0o644);
+    expect(mode('locales/en-US.pak')).toBe(0o644);
+    expect([...z.keys()].some((n) => n.startsWith('/') || n.startsWith('opt/') || n === 'enroll')).toBe(false);
+    expect(z.has('electron')).toBe(false);
+    // `updateZipOut` berilmasa zip yozilmaydi va `updateZip` yo'q.
+    expect((await pack()).updateZip).toBeUndefined();
+  });
 });

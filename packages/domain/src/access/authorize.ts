@@ -33,7 +33,8 @@ export type Action =
   | 'policy.read'
   | 'policy.manage'
   | 'lesson.policy'
-  | 'lesson.restart';
+  | 'lesson.restart'
+  | 'recording.view';
 
 export interface Target {
   organizationId: string;
@@ -74,6 +75,8 @@ const SITE_ADMIN_ACTIONS = new Set<Action>([
   'policy.manage',
   'lesson.policy',
   'lesson.restart',
+  // Ekran yozuvini ko'rish: faqat maktab admini (o'qituvchi va it_support'da yo'q).
+  'recording.view',
   // P2g: o'rnatish bino darajasida; katalogga yuklash (software.publish) faqat org admin.
   'software.deploy',
 ]);

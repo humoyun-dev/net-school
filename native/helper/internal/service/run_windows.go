@@ -133,16 +133,12 @@ func (*handler) Execute(_ []string, requests <-chan winsvc.ChangeRequest, change
 	gate.Verified()
 
 	// Job: Companion va guard xizmat jarayoni bilan birga o'ladi (oldingi nusxaning yetim jarayonlari qolmaydi).
-	// Job yaratilmasa (bo'lmasligi kerak) jarayonlar Job'siz ishga tushadi va bu jurnalga yoziladi.
-	var startUser userStarter = session.StartAsUser
-	startSystem := session.StartAsSystemInSession
-	job, err := session.NewJob()
-	if err != nil {
-		log.Warn("Job obyekti: %v", err)
-	} else {
-		defer job.Close()
-		startUser, startSystem = job.StartAsUser, job.StartAsSystemInSession
-	}
+	// Har sessiyaga alohida Job (Windows Job'ni bitta sessiyaga bog'laydi); Job yaratilmasa ishga tushirish xatosi
+	// Supervisor orqali jurnalga yoziladi va qayta urinadi.
+	jobs := session.NewSessionJobs()
+	defer jobs.Close()
+	var startUser userStarter = jobs.StartAsUser
+	startSystem := jobs.StartAsSystemInSession
 
 	var pg ProcGuard
 	if scanner, err := procguard.NewScanner(); err != nil {

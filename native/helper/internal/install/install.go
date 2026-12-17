@@ -13,11 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/humoyun-dev/net-school/native/helper/internal/accounts"
 	"github.com/humoyun-dev/net-school/native/helper/internal/hub"
 	"github.com/humoyun-dev/net-school/native/helper/internal/layout"
 	"github.com/humoyun-dev/net-school/native/helper/internal/service"
+	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 )
 
 // DisplayName xizmatning ko'rinadigan nomi (Global Constraints).
@@ -176,4 +178,22 @@ func SkipInCompanionCopy(rel string) bool {
 		return false
 	}
 	return strings.EqualFold(rel, layout.HelperExe) || strings.HasSuffix(strings.ToLower(rel), ".cmd")
+}
+
+// confirmTimeout yangi helper hub'ga shu vaqtda yetishi kerak.
+const confirmTimeout = 3 * time.Minute
+
+// waitConfirmed shu binary'ning o'zi (yangi versiya) hub'dan javob olganini kutadi.
+func waitConfirmed(path string, out io.Writer) error {
+	_, own, ok := update.Own()
+	if !ok {
+		return errors.New("yangilanish paketi reliz build emas: tasdiqlab bo'lmaydi")
+	}
+	fmt.Fprintln(out, "yangi helper hub bilan bog'lanishi kutilmoqda")
+	for deadline := time.Now().Add(confirmTimeout); time.Now().Before(deadline); time.Sleep(time.Second) {
+		if update.Confirmed(path, own) {
+			return nil
+		}
+	}
+	return fmt.Errorf("yangi helper %s ichida hub'ga yetmadi", confirmTimeout)
 }

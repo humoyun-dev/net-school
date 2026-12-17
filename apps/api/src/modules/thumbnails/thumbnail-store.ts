@@ -5,7 +5,8 @@ import { CLOCK, type Clock } from '../../common/clock.ts';
 const SWEEP_INTERVAL_MS = 10_000;
 
 interface Frame {
-  lessonId: string;
+  // null — dars tashqarisida (admin kuzatuvi ostida) olingan kadr.
+  lessonId: string | null;
   jpeg: Buffer;
   seq: number;
   at: number;
@@ -16,7 +17,7 @@ interface Frame {
 @Injectable()
 export class ThumbnailStore implements OnModuleInit, OnModuleDestroy {
   readonly #frames = new Map<string, Frame>();
-  readonly #listeners = new Set<(deviceId: string, lessonId: string) => void>();
+  readonly #listeners = new Set<(deviceId: string, lessonId: string | null) => void>();
   #timer: NodeJS.Timeout | undefined;
 
   constructor(@Inject(CLOCK) private readonly now: Clock) {}
@@ -31,7 +32,7 @@ export class ThumbnailStore implements OnModuleInit, OnModuleDestroy {
     this.#frames.clear();
   }
 
-  put(deviceId: string, lessonId: string, jpeg: Buffer): 'stored' | 'too_fast' | 'not_jpeg' {
+  put(deviceId: string, lessonId: string | null, jpeg: Buffer): 'stored' | 'too_fast' | 'not_jpeg' {
     // JPEG SOI: FF D8 FF.
     if (jpeg.length < 3 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg[2] !== 0xff) return 'not_jpeg';
     const at = this.now();
@@ -43,15 +44,16 @@ export class ThumbnailStore implements OnModuleInit, OnModuleDestroy {
   }
 
   // Yangi saqlangan kadr haqida xabar (o'qituvchi oqimi); kadrning o'zi latest() orqali olinadi.
-  onFrame(listener: (deviceId: string, lessonId: string) => void): () => void {
+  onFrame(listener: (deviceId: string, lessonId: string | null) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
 
-  // TTL tashqarisidagi yoki boshqa dars uchun olingan kadr berilmaydi.
-  latest(deviceId: string, lessonId: string): { jpeg: Buffer; seq: number; at: number } | null {
+  // Dars so'rovi boshqa dars yoki dars tashqarisida olingan kadrni olmaydi; 'any' faqat admin xona oqimi uchun.
+  latest(deviceId: string, scope: { lessonId: string } | 'any'): { jpeg: Buffer; seq: number; at: number } | null {
     const frame = this.#frames.get(deviceId);
-    if (!frame || frame.lessonId !== lessonId || this.now() - frame.at > THUMBNAIL_TTL_MS) return null;
+    if (!frame || this.now() - frame.at > THUMBNAIL_TTL_MS) return null;
+    if (scope !== 'any' && frame.lessonId !== scope.lessonId) return null;
     return { jpeg: frame.jpeg, seq: frame.seq, at: frame.at };
   }
 

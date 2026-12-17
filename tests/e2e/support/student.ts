@@ -160,6 +160,7 @@ export async function enrollStudent(api: ApiInstance, opts: { roomId: string; na
           overlay,
           commands,
           thumbnails: null,
+          recording: null,
           facts: async () => ({ platform: 'win32', arch: 'x64', sessionType: null, screenAccess: 'unknown' }),
           onStatus: (s) => seen.push(s),
         },

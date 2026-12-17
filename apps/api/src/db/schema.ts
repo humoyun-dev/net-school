@@ -578,8 +578,9 @@ export const remoteSessions = pgTable(
     id: id(),
     organizationId: uuid('organization_id').notNull(),
     siteId: uuid('site_id').notNull(),
-    roomId: uuid('room_id').notNull(),
-    lessonId: uuid('lesson_id').notNull(),
+    roomId: uuid('room_id'),
+    // null — darssiz admin sessiyasi (qurilma bo'yicha); dars tugashi uni yopmaydi.
+    lessonId: uuid('lesson_id'),
     deviceId: uuid('device_id').notNull(),
     actorUserId: uuid('actor_user_id').notNull(),
     mode: text('mode').notNull(),
@@ -1054,6 +1055,8 @@ export const softwarePackages = pgTable(
     sha256: text('sha256').notNull(),
     // Paket mo'ljallangan OS (windows|linux|darwin); MSI doim windows.
     os: text('os').notNull().default('windows'),
+    // Protsessor arxitekturasi (amd64|arm64): faqat `nsu`da, manifestdan; boshqa formatlarda null (filtr yo'q).
+    arch: text('arch'),
     // Paket formati: msi | nsu | deb | rpm | pkg.
     format: text('format', { enum: ['msi', 'nsu', 'deb', 'rpm', 'pkg'] })
       .notNull()
@@ -1171,6 +1174,38 @@ export const lessonFiles = pgTable(
     index('lesson_files_lesson').on(t.lessonId, t.createdAt),
     index('lesson_files_org').on(t.organizationId),
     index('lesson_files_created').on(t.createdAt),
+  ],
+);
+
+// Ekran yozuvi segmentlari. Mazmun diskda (`RECORDINGS_DIR`), bu yerda faqat metadata.
+export const lessonRecordings = pgTable(
+  'lesson_recordings',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    lessonId: uuid('lesson_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    seq: integer('seq').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    // pending — qurilma e'lon qilgan, baytlar hali kelmagan.
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'lesson_recordings_lesson_fk',
+      columns: [t.organizationId, t.lessonId],
+      foreignColumns: [lessons.organizationId, lessons.id],
+    }),
+    check('lesson_recordings_status', sql`${t.status} in ('pending', 'ready')`),
+    // Takroriy e'lon bir xil qatorni qaytaradi (idempotent).
+    uniqueIndex('lesson_recordings_segment').on(t.lessonId, t.deviceId, t.seq),
+    index('lesson_recordings_org').on(t.organizationId),
+    index('lesson_recordings_created').on(t.createdAt),
   ],
 );
 

@@ -8,8 +8,9 @@ export async function setCapabilities(
   deviceId: string,
   capabilities: Record<string, { state: string }>,
   os = 'linux',
+  architecture = 'x64',
 ): Promise<void> {
-  const report = { protocolVersion: 1, os, architecture: 'x64', desktopSession: 'x11', capabilities };
+  const report = { protocolVersion: 1, os, architecture, desktopSession: 'x11', capabilities };
   await db
     .insert(deviceCapabilities)
     .values({ deviceId, organizationId: orgId, report, reportedAt: new Date() })

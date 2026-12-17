@@ -22,6 +22,10 @@ export const openRemoteSessionRequestSchema = z.strictObject({
 });
 export type OpenRemoteSessionRequest = z.infer<typeof openRemoteSessionRequestSchema>;
 
+// Darssiz (admin) sessiya: qurilma yo'l parametrida.
+export const openDeviceRemoteSessionRequestSchema = z.strictObject({ mode: remoteModeSchema });
+export type OpenDeviceRemoteSessionRequest = z.infer<typeof openDeviceRemoteSessionRequestSchema>;
+
 // fencing — o'nlik satr (bigint 64-bit); `control` uchun majburiyligini servis tekshiradi.
 export const renewRemoteSessionRequestSchema = z.strictObject({
   fencing: z
@@ -33,7 +37,7 @@ export type RenewRemoteSessionRequest = z.infer<typeof renewRemoteSessionRequest
 
 export const remoteSessionSchema = z.object({
   id: z.uuid(),
-  lessonId: z.uuid(),
+  lessonId: z.uuid().nullable(),
   deviceId: z.uuid(),
   actorUserId: z.uuid(),
   mode: remoteModeSchema,

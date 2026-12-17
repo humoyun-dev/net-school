@@ -112,6 +112,7 @@ describe('api to meshcentral wiring', () => {
       'meshcentral-ca:/run/meshcentral-ca:ro',
       'packages:/var/lib/netschool/packages',
       'lesson-files:/var/lib/netschool/files',
+      'recordings:/var/lib/netschool/recordings',
     ]);
     expect(services.meshcentral?.volumes).toContain('meshcentral-ca:/run/meshcentral-ca');
     for (const name of ['api', 'api-migrate']) {

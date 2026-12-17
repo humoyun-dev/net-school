@@ -2,13 +2,24 @@
 // `NetSchool Companion.app`, resources/app (oddiy build), netschool-helper va `enroll` yordamchisi `/Library/NetSchool`
 // ostiga (ADR 0027 layout). Paket shu Mac'dagi `pkgbuild` bilan yig'iladi; hech narsa o'rnatilmaydi, ishga tushirilmaydi.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appPayloadEntries, assertNotTestBuild, readHelper, runPackCli } from './pack-common.mjs';
 import { ELECTRON_VERSION, flipFuses } from './pack-win.mjs';
-import { readZip } from './zip.mjs';
+import { readZip, writeZip } from './zip.mjs';
 
 const ROOT = '/Library/NetSchool';
 const COMPANION = `${ROOT}/companion`;
@@ -163,6 +174,39 @@ function mapEntry(name) {
   return `${APP}/${rel}`;
 }
 
+// Helper `Extract` qoidasi bilan bir xil: bundan ortig'i kompyuterda baribir rad etilardi.
+const MAX_ZIP_ENTRIES = 5000;
+
+// Helper `linkTarget` qoidasi (native/helper/internal/update): bo'sh emas, `\\` va NUL yo'q, mutlaq emas, `..` elementi yo'q.
+function validLinkTarget(target) {
+  return target !== '' && !/[\\\0]/.test(target) && !target.startsWith('/') && !target.split('/').includes('..');
+}
+
+// Staging root'dagi Companion (yo'llar COMPANION'ga nisbatan) + ildizda netschool-helper; enroll kirmaydi.
+// lstat: havola → havola yozuvi (ma'lumot = maqsad), fayl → o'z rejimi.
+function updateEntries(root) {
+  const entries = [{ name: 'netschool-helper', data: readFileSync(join(root, HELPER)), mode: 0o755 }];
+  const walk = (dir, prefix) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      const name = `${prefix}${e.name}`;
+      if (e.isDirectory()) {
+        walk(p, `${name}/`);
+        continue;
+      }
+      if (lstatSync(p).isSymbolicLink()) {
+        const target = readlinkSync(p);
+        if (!validLinkTarget(target)) throw new Error(`refusing to pack the update zip: symlink ${name} -> ${target}`);
+        entries.push({ name, data: Buffer.from(target), mode: 0o120777 });
+      } else entries.push({ name, data: readFileSync(p), mode: lstatSync(p).mode & 0o7777 });
+    }
+  };
+  walk(join(root, COMPANION), '');
+  if (entries.length > MAX_ZIP_ENTRIES)
+    throw new Error(`refusing to pack the update zip: ${entries.length} entries (limit ${MAX_ZIP_ENTRIES})`);
+  return entries;
+}
+
 const FRAMEWORK_BIN = `${APP}/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework`;
 
 export async function packMac({
@@ -172,6 +216,7 @@ export async function packMac({
   outDir,
   getElectronZip,
   pkgVersion,
+  updateZipOut,
   version = ELECTRON_VERSION,
   tools = defaultTools,
 }) {
@@ -198,6 +243,8 @@ export async function packMac({
       const target = e.data.toString('utf8');
       if (target.startsWith('/') || posix.normalize(posix.join(dirname(path), target)).indexOf(`${APP}/`) !== 0)
         throw new Error(`refusing to pack: symlink ${e.name} points outside the bundle`);
+      // Yaroqsiz maqsad (`..`, bo'sh, `\`) staging'dan oldin rad etiladi: Linux'da bo'sh maqsadli symlink yaratib bo'lmaydi.
+      if (!validLinkTarget(target)) throw new Error(`refusing to pack the update zip: symlink ${e.name} -> ${target}`);
       items.set(path, { link: target });
       continue;
     }
@@ -252,14 +299,24 @@ export async function packMac({
     // Imzo bundle'ga barcha o'zgartirishlardan keyin (fuse, Info.plist, nomlar, resources/app): aks holda imzo buziladi.
     tools.codesign(join(root, HELPER));
     tools.codesign(join(root, APP), { deep: true });
+    // Yangilanish zip'i imzodan KEYIN yig'iladi: imzolar zip ichida bo'ladi.
+    let updateZip;
+    if (updateZipOut) {
+      mkdirSync(dirname(updateZipOut), { recursive: true });
+      writeFileSync(updateZipOut, writeZip(updateEntries(root)));
+      updateZip = updateZipOut;
+    }
     mkdirSync(outDir, { recursive: true });
     const out = join(outDir, `netschool-${pkgVersion}-${arch}.pkg`);
     tools.pkgbuild({ root, scripts, out, identifier: PKG_ID, version: pkgVersion });
-    return out;
+    return { pkg: out, updateZip };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  console.log(await runPackCli({ platform: 'darwin', tmpPrefix: 'companion-mac-', pack: packMac }));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const out = await runPackCli({ platform: 'darwin', tmpPrefix: 'companion-mac-', pack: packMac });
+  console.log(out.pkg);
+  if (out.updateZip) console.log(out.updateZip);
+}

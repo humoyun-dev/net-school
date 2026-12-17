@@ -29,7 +29,6 @@ import (
 	"github.com/humoyun-dev/net-school/native/helper/internal/osrules"
 	"github.com/humoyun-dev/net-school/native/helper/internal/policy"
 	"github.com/humoyun-dev/net-school/native/helper/internal/service"
-	"github.com/humoyun-dev/net-school/native/helper/internal/update"
 )
 
 // stopTimeout xizmat to'xtashini kutish: xizmat Stop'da siyosat va Ctrl+Alt+Del'ni qaytaradi (PowerShell,
@@ -684,22 +683,4 @@ func copyStream(src, dst string) (err error) {
 	}()
 	_, err = io.Copy(out, in)
 	return err
-}
-
-// confirmTimeout yangi helper hub'ga shu vaqtda yetishi kerak.
-const confirmTimeout = 3 * time.Minute
-
-// waitConfirmed shu binary'ning o'zi (yangi versiya) hub'dan javob olganini kutadi.
-func waitConfirmed(path string, out io.Writer) error {
-	_, own, ok := update.Own()
-	if !ok {
-		return errors.New("yangilanish paketi reliz build emas: tasdiqlab bo'lmaydi")
-	}
-	fmt.Fprintln(out, "yangi helper hub bilan bog'lanishi kutilmoqda")
-	for deadline := time.Now().Add(confirmTimeout); time.Now().Before(deadline); time.Sleep(time.Second) {
-		if update.Confirmed(path, own) {
-			return nil
-		}
-	}
-	return fmt.Errorf("yangi helper %s ichida hub'ga yetmadi", confirmTimeout)
 }

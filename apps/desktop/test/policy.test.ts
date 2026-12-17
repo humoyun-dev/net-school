@@ -30,10 +30,17 @@ describe('desktop shell rules', () => {
   });
 
   test('only what the remote screen needs is allowed', () => {
-    for (const ok of ['fullscreen', 'keyboardLock', 'pointerLock', 'clipboard-sanitized-write', 'clipboard-read']) {
+    for (const ok of [
+      'fullscreen',
+      'keyboardLock',
+      'pointerLock',
+      'clipboard-sanitized-write',
+      'clipboard-read',
+      'display-capture',
+    ]) {
       expect(allowedPermission(ok)).toBe(true);
     }
-    for (const no of ['media', 'geolocation', 'notifications', 'display-capture', 'openExternal']) {
+    for (const no of ['media', 'geolocation', 'notifications', 'openExternal']) {
       expect(allowedPermission(no)).toBe(false);
     }
   });

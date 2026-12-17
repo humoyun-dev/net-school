@@ -81,6 +81,13 @@ describe('desktop shell in real Electron', () => {
       await expect.poll(() => window.locator('input[type=password]').count(), { timeout: 20_000 }).toBe(1);
       expect(new URL(window.url()).origin).toBe(app.origin);
       expect(await window.evaluate(() => typeof (globalThis as { require?: unknown }).require)).toBe('undefined');
+      // Ko'prik faqat ikki funksiya beradi; `ipcRenderer` sahifaga o'tmaydi.
+      expect(
+        await window.evaluate(() => ({
+          keys: Object.keys((globalThis as unknown as { netschoolDesktop: object }).netschoolDesktop).sort(),
+          ipc: typeof (globalThis as { ipcRenderer?: unknown }).ipcRenderer,
+        })),
+      ).toEqual({ keys: ['onStop', 'sharing'], ipc: 'undefined' });
       await window.locator('input:not([type=password])').first().fill('teacher1');
       await window.locator('input[type=password]').fill(PASSWORD);
       await window.locator('button[type=submit]').click();

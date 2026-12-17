@@ -51,7 +51,7 @@ export class ThumbnailsController {
       return this.access.deny(ctx, 'remote.view', { targetType: 'device', targetId: deviceId }, lesson.siteId);
     }
 
-    const frame = this.store.latest(deviceId, lesson.id);
+    const frame = this.store.latest(deviceId, { lessonId: lesson.id });
     if (!frame) throw new ApiError('not_found', 'No recent frame');
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-ns-frame-seq', String(frame.seq));

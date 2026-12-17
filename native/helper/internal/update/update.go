@@ -17,8 +17,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -167,6 +169,10 @@ func Extract(path string, offset, size int64, dir string) error {
 			return fmt.Errorf("paketdagi yo'l yaroqsiz: %q", entry.Name)
 		}
 		target := filepath.Join(dir, filepath.FromSlash(entry.Name))
+		// Havola orqali dir'dan tashqariga yozilmasligi uchun ota papkalar zanjirida havola bo'lmasin.
+		if err := noSymlinkParents(dir, target); err != nil {
+			return err
+		}
 		if strings.HasSuffix(entry.Name, "/") {
 			if err := os.MkdirAll(target, 0o700); err != nil {
 				return err
@@ -185,14 +191,84 @@ func Extract(path string, offset, size int64, dir string) error {
 	return nil
 }
 
+// noSymlinkParents dir'dan target'ning ota papkasigacha bo'lgan har bir mavjud bo'lakda havola yo'qligini tekshiradi.
+func noSymlinkParents(dir, target string) error {
+	rel, err := filepath.Rel(dir, filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	cur := dir
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("paket havola orqali yozmoqchi: %q", cur)
+		}
+	}
+	return nil
+}
+
+// linkTarget nisbiy, `..`siz maqsadni qaytaradi (zanjirli havola bilan tashqariga chiqib bo'lmasin);
+// macOS Electron havolalari faqat `A` va `Versions/Current/...` ko'rinishida.
+func linkTarget(raw string) (string, error) {
+	if raw == "" || strings.ContainsAny(raw, "\\\x00") || strings.HasPrefix(raw, "/") {
+		return "", fmt.Errorf("havola maqsadi yaroqsiz: %q", raw)
+	}
+	for _, part := range strings.Split(raw, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("havola maqsadi yaroqsiz: %q", raw)
+		}
+	}
+	return raw, nil
+}
+
 func writeEntry(entry *zip.File, target string, left int64) (int64, error) {
 	in, err := entry.Open()
 	if err != nil {
 		return 0, err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	perm := fs.FileMode(0o700)
+	// Faqat Unix yaratuvchisi (3) rejimi hisobga olinadi, boshqa yaratuvchilarda 0o700 qoladi.
+	if entry.CreatorVersion>>8 == 3 { // setuid/setgid/sticky tashlanadi
+		perm = 0o644
+		if entry.Mode().Perm()&0o111 != 0 {
+			perm = 0o755
+		}
+	}
+	if entry.Mode()&fs.ModeSymlink != 0 {
+		if runtime.GOOS == "windows" {
+			return 0, fmt.Errorf("Windows'da havola yozuvi rad etiladi: %q", entry.Name)
+		}
+		raw, err := io.ReadAll(io.LimitReader(in, 4<<10+1))
+		if err != nil {
+			return 0, err
+		}
+		if len(raw) > 4<<10 {
+			return 0, fmt.Errorf("havola maqsadi juda uzun: %q", entry.Name)
+		}
+		to, err := linkTarget(string(raw))
+		if err != nil {
+			return 0, err
+		}
+		return int64(len(raw)), os.Symlink(to, target)
+	}
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 	if err != nil {
+		return 0, err
+	}
+	// umask (masalan 077) ijro bitini olib tashlamasin.
+	if err := out.Chmod(perm); err != nil {
+		out.Close()
 		return 0, err
 	}
 	n, err := io.Copy(out, io.LimitReader(in, left+1))

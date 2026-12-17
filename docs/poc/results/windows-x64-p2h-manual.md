@@ -2,7 +2,7 @@
 
 **Natija: hali o'tkazilmagan.** To'ldirilmaguncha P2h "tayyor" deb hisoblanmaydi va release yo'q (spec §7.1). Qaror: [ADR 0022](../../adr/0022-os-restrictions.md). Spike: [natija](windows-x64-applocker-spike.md) (faqat Home, faqat EXE).
 
-Sana: — · Kompyuter: — · Windows nashri, build va UBR: — · Hub commit: — · Helper versiyasi: —
+Sana: 2026-12-10 — 2026-12-11 (qisman) · Kompyuter: DESKTOP-3CF7KCA · Windows nashri, build va UBR: Win10 Pro 22H2 19045.6466 · Hub commit va helper versiyasi: har qatorda
 
 ## Tayyorgarlik
 
@@ -36,9 +36,9 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` — `failed/user_is_admin`; `os.blockAppInstall` va `os.lockWallpaper` — `applied` (taqiq 2026-12-10 dan, oboi qulfi 2026-12-11 dan adminga ham amal qiladi) | **o'tdi** — admin `obkel` konsolda receipt `os.blockAppInstall: applied` (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10); 2026-12-11 helper acb08c1.1796960118: yoqishdan 8.6 s da `os.blockAppInstall: applied`, `os.standardUser`/`os.lockWallpaper: failed/user_is_admin` (oboi qulfi adminga o'tkazilishidan oldingi xatti-harakat). Oboi qismi yangi helper bilan qayta tekshiriladi | pending |
-| B2 | Admin hisobida oboi o'zgartirish; registry'dan qulfni (`HKCU\...\Policies`) qo'lda o'chirish | o'zgarmaydi; o'chirilgan qulf ≤60 s da qaytadi, receipt `repaired` | pending | pending |
-| B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | **o'tdi (exe)** — UAC "Да" bilan ochilgan installerlar (`ChromeSetup`, `SteamSetup` va b.) va `ns-test.exe` bloklandi (egasi xabari); `.msi`/`.cmd` alohida xabar qilinmagan (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10) | pending |
+| B1 | Admin hisobda qoidalar yoqilgan | `os.standardUser` — `failed/user_is_admin`; `os.blockAppInstall` va `os.lockWallpaper` — `applied` (taqiq 2026-12-10 dan, oboi qulfi 2026-12-11 dan adminga ham amal qiladi) | **o'tdi** — admin `obkel` konsolda receipt `os.blockAppInstall: applied` (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10); 2026-12-11 helper acb08c1.1796960118: yoqishdan 8.6 s da `os.blockAppInstall: applied`, `os.standardUser`/`os.lockWallpaper: failed/user_is_admin` (oboi qulfi adminga o'tkazilishidan oldingi xatti-harakat). Oboi qismi yangi helper bilan qayta tekshiriladi; 2026-12-11 helper 0018df7.1796963084: oboi qulfi adminga ham `applied` (Companion guard bilan, B2 ga qarang) | pending |
+| B2 | Admin hisobida oboi o'zgartirish; registry'dan qulfni (`HKCU\...\Policies`) qo'lda o'chirish | o'zgarmaydi; o'chirilgan qulf ≤60 s da qaytadi, receipt `repaired` | **qisman** — helper 3cfb506.1796962020: qulf `applied`, lekin Settings faqat qayta kirgandan keyin yopildi, o'ng tugma + Settings oboini o'zgartirdi; helper 0018df7.1796963084 (Companion guard): o'ng tugma va boshqa yo'llar bilan o'zgartirilgan oboi qaytarildi (egasi: "oboi endi o'zgarmayapti, qaytib qolyapti"). Registry'dan qulfni o'chirish sinalmadi (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, 2026-12-11) | pending |
+| B3 | Admin: "Yuklanmalar"dagi `.exe`, `.msi` va `.cmd` — ko'tarilgan ("Запуск от имени администратора", UAC "Ha") va ko'tarilmagan | ikkalasi ham **bloklanadi** (2026-12-10 egasi qarori: administratorlar ham, hammasiga ruxsat faqat SYSTEM'ga); jurnalda 8004 (MSI va `.cmd` uchun 8007) | **o'tdi (exe)** — UAC "Да" bilan ochilgan installerlar (`ChromeSetup`, `SteamSetup` va b.) va `ns-test.exe` bloklandi (egasi xabari); `.msi`/`.cmd` alohida xabar qilinmagan (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 826efd7.1796890483, 2026-12-10); 2026-12-11 qayta tekshiruv (helper 0018df7.1796963084, baseline v8, `os.allowedApps` Telegram + VS Code): boshqa installerlar bloklandi, Telegram va VS Code (user installer) ochildi (egasi xabari) | pending |
 | B4 | Bir mashinada admin keyin standart hisob (qayta kirish) | ikkala hisob ham o'z hive'ida qulflangan | pending | pending |
 
 ## C. Hisoblarni standartga o'tkazish (demote / restore)
@@ -58,10 +58,10 @@ Har qator Pro va Home uchun alohida. Standart hisobda.
 
 | # | Tekshiruv | Kutilgan | Pro | Home |
 |---|---|---|---|---|
-| D1 | IT admin xona uchun 45 daqiqaga | ≤30 s ichida `Downloads`dagi `.exe` ishlaydi; receipt `failed/suspended`, panel "HH:MM gacha"; `applied` yo'q | pending | pending |
+| D1 | IT admin xona uchun 45 daqiqaga | ≤30 s ichida `Downloads`dagi `.exe` ishlaydi; receipt `failed/suspended`, panel "HH:MM gacha"; `applied` yo'q | **o'tdi** — `devices` doirasi, 45 daqiqa: receipt 3.1 s da `failed/suspended`, ChromeSetup ochildi (egasi). Panel plitkasi tekshirilmadi (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper 0018df7.1796963084, 2026-12-11) | pending |
 | D2 | O'qituvchi olib tura olmaydi | 403 | pending | pending |
-| D3 | Muddatidan oldin bekor qilish | taqiq ≤30 s ichida qaytadi; ochiq turgan dastur yopilmaydi, yangisi bloklanadi | pending | pending |
-| D4 | Muddati tugashi (hub ulangan) | taqiq o'zi qaytadi, audit bitta `policy.app_block_expired` | pending | pending |
+| D3 | Muddatidan oldin bekor qilish | taqiq ≤30 s ichida qaytadi; ochiq turgan dastur yopilmaydi, yangisi bloklanadi | **o'tdi** — bekor qilishdan 6.9 s da receipt `applied`, oraliqda `failed/applocker_unavailable` yo'q (D8 ning tugash qismi); ochiq ChromeSetup ochiq qoldi, SteamSetup bloklandi (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, 2026-12-11) | pending |
+| D4 | Muddati tugashi (hub ulangan) | taqiq o'zi qaytadi, audit bitta `policy.app_block_expired` | **o'tdi** — 2 daqiqalik istisno 05:27:06.6Z da tugadi, receipt +4.4 s da `applied`; auditda aynan bitta `policy.app_block_expired`; SteamSetup istisno paytida ishga tushdi, keyin bloklandi (egasi: "barchasi ishladi") (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, 2026-12-11) | pending |
 | D5 | **Oflayn tugashi:** istisno paytida tarmoqni uzing, muddat o'tishini kuting | hub'siz ham muddat tugagach taqiq qaytadi; vaqtni yozing | pending | pending |
 | D6 | Istisno paytida kompyuter reboot (oflayn) | istisno tiklanmaydi, taqiq amalda | pending | pending |
 | D7 | Uyqu: istisno paytida uyquga yuborish | tugash uyqu vaqtiga kechikadi (ma'lum cheklov, ADR 0022 #5); kechikishni yozing | pending | pending |
@@ -129,7 +129,7 @@ Extension kerak emas: helper `URLBlocklist` / `URLAllowlist` ni HKLM'ga yozadi. 
 
 | # | Tekshiruv | Kutilgan | Chrome | Edge |
 |---|---|---|---|---|
-| I1 | Bazaviy `*.example.org` bloki saqlangach <= 30 s; `https://example.org` va `https://www.example.org/a` | bloklangan sahifa; `chrome://policy`da `URLBlocklist` bor; panelda `web.blocked` `applied` | pending | pending |
+| I1 | Bazaviy `*.example.org` bloki saqlangach <= 30 s; `https://example.org` va `https://www.example.org/a` | bloklangan sahifa; `chrome://policy`da `URLBlocklist` bor; panelda `web.blocked` `applied` | **yo'q → tuzatildi** — bazaviy `*.youtube.com` (example.org o'rniga): receipt `applied`, lekin `chrome://policy` "No policies set" va youtube ochildi. Sabab — Topilmalar #1. Kalitga AU o'qish huquqi qo'lda berilgach URLBlocklist ko'rindi va youtube bloklandi; helper edf0503.1796996288 huquqni o'zi tuzatdi (SDDL tekshirildi). Qo'lda yangilashsiz bloklanish egasi tomonidan hali tasdiqlanmagan (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, Chrome 159.0.8154.59, 2026-12-11) | **o'tdi** — bazaviy `*.youtube.com`: youtube bloklandi (Win10 Pro 22H2 19045.6466, DESKTOP-3CF7KCA, helper f07645c, 2026-12-11) |
 | I2 | Dars boshlanadi, Web -> "Faqat shu saytlar": `*.wikipedia.org`, `*.example.org` | faqat `wikipedia.org` va `www.wikipedia.org` ochiladi (`*.` shakli ikkalasini qamraydi); boshqa saytlar bloklangan; `example.org` dars allow'ida bo'lsa ham bloklangan qoladi (bazaviy ustun) | pending | pending |
 | I3 | I2 paytida `chrome://settings`, `chrome://policy`, `edge://policy`, `chrome-extension://...`, yangi tab sahifasi ochiladimi | **natijani yozing** (ochiladi / bloklanadi); ochiq xavfsizlik oqibati bo'lsa Topilmalarga | pending | pending |
 | I4 | I2 paytida baza bloki bilan tengma-teng holat: bazaviy `docs.example.org` (aniq xost), dars allow `*.example.org` (kengroq) | `docs.example.org` bloklangan qoladi (aniq xost filtri subdomen filtridan ustun; ADR 0015 risk #2) | pending | pending |
@@ -193,4 +193,6 @@ qoidalarni qayta yozadi).
 
 ## Topilmalar
 
-—
+1. **Chrome siyosat kaliti o'qilmasdi (2026-12-11, tuzatildi: helper 3d12d40).** Test PC'da `HKLM\SOFTWARE\Policies\Google` himoyalangan va meros ACE'siz edi (Everyone to'liq). Shuning uchun SYSTEM (helper) yaratgan `Chrome\URLBlocklist`ning DACL'i `(A;;KA;;;SY)(A;;CCSWRPWPRC;;;BA)` bo'ldi. Chrome UAC filtrlangan token bilan ishlaydi (BA deny-only), kalitni o'qiy olmadi va `chrome://policy` "No policies set" ko'rsatdi, receipt esa `applied` edi. Edge kaliti `Policies\Microsoft` merosini olgani uchun ishladi. Tuzatish: helper Chrome/Edge siyosat kalitlariga standart `SOFTWARE\Policies` huquqini qo'yadi va qaytib o'qiydi (mos kelmasa receipt `failed`); huquq tuzatilsa qiymatlarni qayta yozadi (Chrome darhol qayta o'qiydi). `Policies\Google` ota kalitidagi Everyone to'liq huquqi bizniki emas va o'zgartirilmadi.
+2. **Chiqib-kirishdan keyin Companion ochilmadi (2026-12-11, tuzatildi: helper edf0503).** 18:18 dagi logoff'dan keyin helper yangi sessiyada Companion va guard'ni ishga tushira olmadi: `Job'ga qo'shilmadi: Access is denied` (Windows Job obyektini birinchi qo'shilgan jarayon sessiyasiga bog'laydi). Companion helper qayta ishga tushguncha (~14 daqiqa) yo'q edi va yangilanish ham shu vaqt `pending` turdi. Tuzatish: har sessiyaga alohida Job. Chiqib-kirish bilan qayta sinov egasi tomonidan hali tasdiqlanmagan.
+3. **Oboi qulfi adminda qayta kirishsiz to'liq ishlamadi (2026-12-11, tuzatildi: helper 0018df7).** `Policies` qulfi Settings'ni faqat qayta kirgandan keyin yopdi, o'ng tugma + Settings bilan oboi o'zgardi. Companion guard qo'shilgach o'zgartirilgan oboi qaytarildi (B2).

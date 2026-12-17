@@ -1,6 +1,6 @@
 {
-  "id": "d78fc734-8083-4915-b9d4-7b106ca097ee",
-  "prevId": "83df8376-4140-4eab-8fa7-db93fa799d5c",
+  "id": "10c4ce7d-d311-432b-8a90-f55a77591eea",
+  "prevId": "f976520b-24c5-441f-b85c-4cf7e89f1751",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1548,13 +1548,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'chromeos'"
         }
       },
       "indexes": {
@@ -1638,12 +1631,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "chromeos_tokens_platform": {
-          "name": "chromeos_tokens_platform",
-          "value": "\"chromeos_enrollment_tokens\".\"platform\" in ('chromeos', 'windows')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.command_receipts": {
@@ -3475,7 +3463,7 @@
           "name": "bound_by",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "bound_at": {
           "name": "bound_at",
@@ -4578,13 +4566,13 @@
           "name": "room_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "lesson_id": {
           "name": "lesson_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "device_id": {
           "name": "device_id",

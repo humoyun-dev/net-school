@@ -61,6 +61,14 @@ const osDiffers = (reportOs: string | null, packageOs: string): boolean => {
   return device !== undefined && device !== packageOs;
 };
 
+// Companion `architecture` (Node process.arch) -> paket manifestidagi `arch`. Paket `arch`i yo'q (msi/deb/rpm/pkg/eski nsu)
+// yoki qurilma protsessori noma'lum: filtr qo'llanmaydi.
+const PACKAGE_ARCH: Record<string, string> = { x64: 'amd64', arm64: 'arm64' };
+const archDiffers = (reportArch: string | null, packageArch: string | null): boolean => {
+  const device = reportArch === null ? undefined : PACKAGE_ARCH[reportArch];
+  return packageArch !== null && device !== undefined && device !== packageArch;
+};
+
 const emptySummary = () => Object.fromEntries(softwareTargetStatusSchema.options.map((s) => [s, 0])) as Summary;
 
 type PendingSoftware = Omit<NonNullable<HelperSoftwareAction['action']>, 'publishers'>;
@@ -135,16 +143,21 @@ export class RolloutService {
     requireConfirmation(rows.length, input.confirmDeviceCount);
     const at = new Date(this.now());
     // Hozir yoqiq kompyuterlar oldin: birinchi partiya haqiqiy sinov bo'lsin.
+    const mismatch = (r: (typeof rows)[number]) =>
+      osDiffers(r.os, pkg.os) ? 'os_mismatch' : archDiffers(r.architecture, pkg.arch) ? 'arch_mismatch' : null;
     const keyed = rows
-      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type) && !osDiffers(r.os, pkg.os))
+      .filter((r) => r.helperPublicKey && !outdated(r.helperStatus, input.type) && mismatch(r) === null)
       .sort((a, b) => Number(this.#online(b.helperStatusAt)) - Number(this.#online(a.helperStatusAt)));
     // Amalni bajara olmaydiganlar darhol sababi bilan yakunlanadi.
     const unable = [
       ...rows.filter((r) => !r.helperPublicKey).map((d) => ({ ...d, code: 'no_helper' })),
-      // os_mismatch oldin: Unix helper `features`i bo'sh (outdated), lekin Windows `.nsu` uchun haqiqiy sabab — OS.
-      ...rows.filter((r) => r.helperPublicKey && osDiffers(r.os, pkg.os)).map((d) => ({ ...d, code: 'os_mismatch' })),
+      // os_mismatch/arch_mismatch oldin tekshiriladi: helper `features`i yetishmasa ham (eski helper) foydalanuvchi haqiqiy sababni (OS/arxitektura mos emas) ko'radi.
+      ...rows.flatMap((r) => {
+        const code = r.helperPublicKey ? mismatch(r) : null;
+        return code ? [{ ...r, code }] : [];
+      }),
       ...rows
-        .filter((r) => r.helperPublicKey && !osDiffers(r.os, pkg.os) && outdated(r.helperStatus, input.type))
+        .filter((r) => r.helperPublicKey && mismatch(r) === null && outdated(r.helperStatus, input.type))
         .map((d) => ({ ...d, code: 'outdated' })),
     ];
 
@@ -602,6 +615,7 @@ export class RolloutService {
     return this.db
       .select({
         os: sql<string | null>`${deviceCapabilities.report} ->> 'os'`,
+        architecture: sql<string | null>`${deviceCapabilities.report} ->> 'architecture'`,
         id: devices.id,
         siteId: devices.siteId,
         helperPublicKey: devices.helperPublicKey,

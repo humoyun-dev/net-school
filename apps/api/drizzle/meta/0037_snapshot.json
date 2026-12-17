@@ -1,5 +1,5 @@
 {
-  "id": "83df8376-4140-4eab-8fa7-db93fa799d5c",
+  "id": "f976520b-24c5-441f-b85c-4cf7e89f1751",
   "prevId": "8d95a3b5-3ed9-4447-849c-5ec46b233d61",
   "version": "7",
   "dialect": "postgresql",
@@ -1548,13 +1548,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'chromeos'"
         }
       },
       "indexes": {
@@ -1638,12 +1631,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "chromeos_tokens_platform": {
-          "name": "chromeos_tokens_platform",
-          "value": "\"chromeos_enrollment_tokens\".\"platform\" in ('chromeos', 'windows')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.command_receipts": {
@@ -4584,7 +4572,7 @@
           "name": "lesson_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "device_id": {
           "name": "device_id",
