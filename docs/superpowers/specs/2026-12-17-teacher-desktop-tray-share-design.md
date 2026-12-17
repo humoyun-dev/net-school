@@ -51,3 +51,18 @@ Boshqa yo'llar rad etildi: panelni o'zgartirish (kerak emas — ulashish kodi bo
 
 - Haqiqiy Windows kompyuterda (proyektor + ikkinchi monitor, tray) sinalmagan.
 - `desktopCapturer` nimchalari HiDPI/ko'p monitorda to'g'ri nomlanishi — runbook'da tekshiriladi.
+
+## Qo'shimcha (2026-12-17): trayda "ulashilmoqda" holati va to'xtatish — egasi (a) variantni tanladi
+
+**Muammo:** ilova trayga yashirilganda ulashish davom etadi, lekin to'xtatish tugmasi ko'rinmaydi — o'qituvchi ekranini sinf sezdirmasdan ko'rib turishi mumkin (maxfiylik).
+
+**Egasi qarori (a):** ulashish paytida tray belgisi o'zgaradi va menyuda "Ulashishni to'xtatish" paydo bo'ladi.
+
+**Yechim (mening qarorlarim):**
+- **Ko'prik:** asosiy oynaga minimal preload (`main-preload`) — `contextBridge` bilan faqat `window.netschoolDesktop = { sharing(on: boolean), onStop(cb): unsubscribe }`. IPC kanallari: `desktop:sharing` (sahifa → main), `desktop:stop` (main → sahifa). Main faqat asosiy oyna `webContents`idan kelganini qabul qiladi, qiymat boolean bo'lishi shart. Brauzerda `window.netschoolDesktop` yo'q — no-op.
+- **Panel (kichik, ixtiyoriy hook):** `show-control.tsx` holat `showing` bo'lganda `sharing(true)`, `idle` bo'lganda `sharing(false)` chaqiradi; `onStop` orqali o'zining to'xtatish funksiyasini (`running.current`) ro'yxatdan o'tkazadi. Bu asl "panelga tegmaymiz" qoidasidan chetlashish — aniq holat va haqiqiy to'xtatish uchun shart.
+- **To'xtatish trayning o'zidan:** "Ulashishni to'xtatish" → `desktop:stop` → panel o'z `stop()`ini bajaradi (trek, LiveKit, hub DELETE — hammasi to'g'ri yopiladi).
+- **Belgi:** ulashish paytida alohida "ulashilmoqda" belgisi (qizil nuqtali, base64 PNG), tooltip "NetSchool — ekran ulashilmoqda".
+- **Bildirishnoma:** ulashish paytida oyna trayga yashirilsa, bir marta OS bildirishnomasi: "Ekran hali ham sinfga ulashilmoqda. To'xtatish uchun tray belgisini bosing." (belgi Windows overflow'ida yashirin qolishi mumkin).
+- **Holatni tiklash:** asosiy sahifa qayta yuklansa/navigatsiya qilsa yoki renderer o'lsa `sharing=false` (sahifa `pagehide` bilan ulashishni o'zi to'xtatadi).
+- **Tray yaratilmasa (fallback):** oyna yopilganda yashirilmaydi, ilova yopiladi (aks holda qaytarib bo'lmas edi).
