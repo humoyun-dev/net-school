@@ -48,6 +48,8 @@ export function ShowControl(props: {
   const { onActive } = props;
   useEffect(() => onActive?.(state !== 'idle'), [state, onActive]);
   const running = useRef<(() => void) | null>(null);
+  // Desktop qobig'i (faqat o'qituvchi ilovasida): tray ulashish holatini ko'rsatadi.
+  useEffect(() => window.netschoolDesktop?.sharing(state === 'showing'), [state]);
   const url = `/api/v1/lessons/${props.lessonId}/show`;
   const alive = useRef(true);
   // Sahifadan chiqilsa, dars almashsa yoki tab yopilsa/yangilansa ko'rsatuv to'xtaydi.
@@ -55,10 +57,15 @@ export function ShowControl(props: {
     alive.current = true;
     const leave = () => running.current?.();
     window.addEventListener('pagehide', leave);
+    // Trayning "to'xtatish" bandi panelning o'z stop'ini chaqiradi.
+    const off = window.netschoolDesktop?.onStop(leave);
     return () => {
       alive.current = false;
       window.removeEventListener('pagehide', leave);
+      off?.();
       leave();
+      // Unmount'dan keyin holat effekti ishlamaydi: tray belgisini o'zimiz o'chiramiz.
+      window.netschoolDesktop?.sharing(false);
     };
   }, []);
 
