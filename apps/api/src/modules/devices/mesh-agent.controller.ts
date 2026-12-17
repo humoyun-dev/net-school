@@ -12,7 +12,7 @@ import { DB, type Db } from '../../db/client.ts';
 import { sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { authenticatedDevice, DeviceAuthGuard } from './device-auth.guard.ts';
-import { MESH_AGENT_SOURCE, type MeshAgentSource } from './mesh-agent-source.ts';
+import { MESH_AGENT_SOURCE, type MeshAgentSource, siteGroupName } from './mesh-agent-source.ts';
 
 const CACHE_TTL_MS = 10 * 60_000;
 const query = z.object({ arch: z.enum(['x64', 'arm64']) });
@@ -98,7 +98,7 @@ export class MeshAgentController {
     const t = this.now();
     let entry = this.#cache.get(key);
     if (!entry || t - entry.at >= CACHE_TTL_MS) {
-      const value = this.source.installer(`NetSchool — ${site.name}`, arch);
+      const value = this.source.installer(siteGroupName(site.name), arch);
       entry = { at: t, value };
       for (const [k, e] of this.#cache) if (t - e.at >= CACHE_TTL_MS) this.#cache.delete(k);
       this.#cache.set(key, entry);

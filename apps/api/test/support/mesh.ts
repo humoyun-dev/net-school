@@ -28,6 +28,9 @@ export interface FakeNode {
 export class FakeMesh {
   readonly nodes = new Map<string, FakeNode>();
   failing = false;
+  // Guruh nomi → mesh id (findDeviceGroup); nomi yo'q guruh topilmaydi.
+  readonly groups = new Map<string, string>();
+  findGroupCalls = 0;
   // Faqat shu domain'lar uchun listDevices xato beradi (bitta site uzilgan).
   readonly failingDomains = new Set<string>();
   // listDevices chaqiruvlari soni (site bo'yicha).
@@ -95,6 +98,11 @@ export class FakeMesh {
           (d) => d.upstream.meshNodeId === binding.upstream.meshNodeId,
         );
         return snapshot ? { status: 'bound', snapshot } : { status: 'node_not_found' };
+      },
+      findDeviceGroup: async (name) => {
+        this.findGroupCalls++;
+        if (this.failing) throw new Error('upstream down');
+        return this.groups.get(name) ?? null;
       },
       subscribeDeviceEvents: () => () => {},
       requestPowerAction: async (request) => {

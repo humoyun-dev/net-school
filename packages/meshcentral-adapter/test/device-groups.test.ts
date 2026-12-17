@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { agentDownloadPath, ensureDeviceGroup } from '../src/device-groups.ts';
+import { agentDownloadPath, ensureDeviceGroup, findDeviceGroup } from '../src/device-groups.ts';
 import { FakeRequester } from './support/fake-requester.ts';
 
 describe('device groups', () => {
@@ -23,6 +23,21 @@ describe('device groups', () => {
     client.replies.set('meshes', { action: 'meshes', meshes: [{ _id: 'mesh//x', name: 'NetSchool — A', mtype: 1 }] });
     client.replies.set('createmesh', { action: 'createmesh', result: 'ok', meshid: 'mesh//y' });
     expect(await ensureDeviceGroup(client, 'NetSchool — A')).toEqual({ meshid: 'mesh//y' });
+  });
+
+  test('findDeviceGroup only reads: a missing or other-type group is null, nothing is created', async () => {
+    const client = new FakeRequester();
+    client.replies.set('meshes', {
+      action: 'meshes',
+      meshes: [
+        { _id: 'mesh//abc$1', name: 'NetSchool — A', mtype: 2 },
+        { _id: 'mesh//x', name: 'NetSchool — C', mtype: 1 },
+      ],
+    });
+    expect(await findDeviceGroup(client, 'NetSchool — A')).toEqual({ meshid: 'mesh//abc$1' });
+    expect(await findDeviceGroup(client, 'NetSchool — B')).toBeNull();
+    expect(await findDeviceGroup(client, 'NetSchool — C')).toBeNull();
+    expect(client.sent.map((s) => s.action)).toEqual(['meshes', 'meshes', 'meshes']);
   });
 
   test('download path uses id 4 for x64 and 43 for arm64', () => {

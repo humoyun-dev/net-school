@@ -123,6 +123,7 @@ export async function startApi(mc: MeshCentralInstance): Promise<ApiInstance> {
         online.has(d.upstream.meshNodeId) ? { ...d, agentOnline: true, powerState: 'on' } : d,
       ),
     reconcileEnrollment: (binding) => port.reconcileEnrollment(binding),
+    findDeviceGroup: (name) => port.findDeviceGroup(name),
     subscribeDeviceEvents: (handler) => port.subscribeDeviceEvents(handler),
     requestPowerAction: (request) => port.requestPowerAction(request),
     forcePowerAction: (request) => port.forcePowerAction(request),

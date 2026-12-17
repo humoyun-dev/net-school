@@ -11,6 +11,7 @@ import type {
   UpstreamDeviceRef,
 } from '@netschool/domain';
 import type { MeshRequester } from './control-client.ts';
+import { findDeviceGroup } from './device-groups.ts';
 import { AdapterError } from './errors.ts';
 import { parseDeviceEvent } from './map-events.ts';
 import { mapNodesResponse } from './map-nodes.ts';
@@ -49,6 +50,10 @@ export class MeshCentralDeviceManagement implements DeviceManagementPort {
     const scope = this.#sites.get(siteId);
     if (!scope) throw new AdapterError('scope_denied', `Unknown site: ${siteId}`);
     return mapNodesResponse(await this.#client.request('nodes'), scope);
+  }
+
+  async findDeviceGroup(name: string): Promise<string | null> {
+    return (await findDeviceGroup(this.#client, name))?.meshid ?? null;
   }
 
   async reconcileEnrollment(binding: DeviceBinding): Promise<EnrollmentResult> {
