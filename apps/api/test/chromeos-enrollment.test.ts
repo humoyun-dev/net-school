@@ -343,6 +343,40 @@ describe('Windows room tokens', () => {
     expect(await app.db.db.select().from(devices)).toHaveLength(1);
   });
 
+  test('a ChromeOS token cannot re-key a Windows device by sending its machineId', async () => {
+    const win = await createWinToken();
+    expect((await winClaim(win.token, makeDeviceKey(), { machineId: 'guid-x' })).status).toBe(201);
+    const [before] = await app.db.db.select().from(devices);
+    const chromeos = await createToken();
+    const res = await claim(chromeos.token, makeDeviceKey(), { machineId: 'guid-x' });
+    expect(res.status).toBe(409);
+    expect(res.json.error).toMatchObject({ code: 'conflict', reason: 'already_enrolled' });
+    const rows = await app.db.db.select().from(devices);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.keyFingerprint).toBe(before?.keyFingerprint);
+    expect(Buffer.from(rows[0]?.publicKey ?? []).equals(Buffer.from(before?.publicKey ?? []))).toBe(true);
+  });
+
+  test('a windows token on a plain claim is 401; an invalid helper proof creates no device', async () => {
+    const win = await createWinToken();
+    const plain = await winClaim(win.token, makeDeviceKey(), {
+      platform: undefined,
+      machineId: undefined,
+      capabilities: winReport,
+    });
+    expect(plain.status).toBe(401);
+    const other = makeDeviceKey();
+    const bad = await winClaim(win.token, makeDeviceKey(), {
+      helperPublicKey: other.publicKey,
+      helperProof: other.sign(`NSCLAIM1\nother\n${other.publicKey}`),
+    });
+    expect(bad.status).toBe(400);
+    expect(await app.db.db.select().from(devices)).toHaveLength(0);
+    // Rad etilgan helper claim'i token egasi site'ga yoziladi.
+    const failed = await app.db.db.select().from(auditEvents).where(eq(auditEvents.result, 'failed'));
+    expect(failed.some((a) => a.siteId === siteId)).toBe(true);
+  });
+
   test('windows and chromeos tokens do not mix', async () => {
     const win = await createWinToken();
     const chromeos = await createToken();

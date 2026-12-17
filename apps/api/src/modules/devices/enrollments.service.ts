@@ -12,7 +12,7 @@ import { companionPresence, HEARTBEAT_INTERVAL_MS } from '@netschool/domain';
 import { and, count, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
-import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
+import { isUniqueViolation, isUuid, violatedConstraint } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
@@ -281,10 +281,10 @@ export class EnrollmentsService {
       const helperDer = parsed?.export({ type: 'spki', format: 'der' });
       // Companion kaliti bilan bir xil kalit ikki imzolovchini ajratib bo'lmas qilardi.
       if (!parsed || !helperDer || helperDer.equals(der)) {
-        return this.#claimFailed(tokenHash, 'invalid_helper_key', correlationId);
+        return this.#claimFailed(tokenHash, 'invalid_helper_key', correlationId, input.platform);
       }
       if (!verifyClaimProof(parsed, input.token, input.helperPublicKey, input.helperProof)) {
-        return this.#claimFailed(tokenHash, 'invalid_helper_proof', correlationId);
+        return this.#claimFailed(tokenHash, 'invalid_helper_proof', correlationId, input.platform);
       }
       // Kanonik ko'rinishda saqlanadi: unique cheklov bir kalitning turli yozuvlarini ham ushlaydi.
       helperKey = helperDer.toString('base64url');
@@ -330,7 +330,13 @@ export class EnrollmentsService {
       return result ?? this.#claimFailed(tokenHash, 'invalid_token', correlationId, input.platform);
     } catch (err) {
       // Kalit allaqachon boshqa qurilmada: tranzaksiya qaytdi, token sarflanmadi.
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Device key is already enrolled');
+      if (isUniqueViolation(err)) {
+        // Parallel claim'lar (boshqa token) shu machineId'ni oldin yozdi.
+        if (violatedConstraint(err) === 'devices_site_machine_active') {
+          throw new ApiError('conflict', 'Device is already enrolled', 'already_enrolled');
+        }
+        throw new ApiError('conflict', 'Device key is already enrolled');
+      }
       throw err;
     }
   }
@@ -459,10 +465,16 @@ export class EnrollmentsService {
       .from(devices)
       .where(and(eq(devices.keyFingerprint, fingerprint), isNotNull(devices.retiredAt)));
     if (retired) throw new ApiError('conflict', 'Device is retired', 'device_retired');
-    const [existing] = await tx
-      .select()
+    const [found] = await tx
+      .select({ device: devices, tokenPlatform: chromeosEnrollmentTokens.platform })
       .from(devices)
+      .leftJoin(chromeosEnrollmentTokens, eq(chromeosEnrollmentTokens.id, devices.chromeosTokenId))
       .where(and(eq(devices.siteId, token.siteId), eq(devices.machineId, machineId), isNull(devices.retiredAt)));
+    // Windows MachineGuid sir emas: ChromeOS tokeni egasi uni yuborib Windows qurilma kalitini almashtira olmasin.
+    if (found && found.tokenPlatform !== 'chromeos') {
+      throw new ApiError('conflict', 'Device is already enrolled', 'already_enrolled');
+    }
+    const existing = found?.device;
     let device: typeof devices.$inferSelect | undefined;
     if (existing) {
       // Onlayn qurilmaning kalitini (tokeni bor va machineId'ni bilgan) boshqa birov tortib ololmaydi. Oddiy profil
