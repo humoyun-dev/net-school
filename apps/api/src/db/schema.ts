@@ -234,8 +234,11 @@ export const chromeosEnrollmentTokens = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     // Shu token yaratgan faol (retired emas) qurilmalar chegarasi; null — cheklanmagan. Re-key hisoblanmaydi.
     maxDevices: integer('max_devices'),
+    // Token qaysi OS claim'i uchun: `windows` xona tokeni mavjud qurilmani qayta kalitlamaydi, `chromeos`niki qayta kalitlaydi.
+    platform: text('platform').notNull().default('chromeos'),
   },
   (t) => [
+    check('chromeos_tokens_platform', sql`${t.platform} in ('chromeos', 'windows')`),
     foreignKey({
       name: 'chromeos_tokens_site_fk',
       columns: [t.organizationId, t.siteId],
@@ -309,7 +312,8 @@ export const meshBindings = pgTable(
     meshInstanceId: text('mesh_instance_id').notNull(),
     meshDomainId: text('mesh_domain_id').notNull(),
     meshNodeId: text('mesh_node_id').notNull(),
-    boundBy: uuid('bound_by').notNull(),
+    // null — qurilma o'zini avtomatik bog'lagan (setup), admin emas.
+    boundBy: uuid('bound_by'),
     boundAt: timestamp('bound_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

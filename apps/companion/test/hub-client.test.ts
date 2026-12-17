@@ -1,8 +1,9 @@
 import { createPrivateKey, randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import type { RequestListener, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heartbeatResponseSchema } from '@netschool/contracts';
 import { makeCert, type TestCert } from '@netschool/test-support';
@@ -138,6 +139,24 @@ describe('hub client requests', () => {
       status: 409,
       code: 'conflict',
     });
+  });
+
+  test('the envelope reason is kept apart from the code, for JSON and for streamed downloads', async () => {
+    const envelope = { error: { code: 'conflict', message: 'm', reason: 'mesh_node_not_found', correlationId: 'c' } };
+    const server = await localServer(cert, (_req, res) => json(res, 409, envelope));
+    await expect(clientFor(server.origin).json('POST', '/x', {}, null)).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      reason: 'mesh_node_not_found',
+    });
+    const to = join(mkdtempSync(join(tmpdir(), 'hub-dl-')), 'out.bin');
+    await expect(clientFor(server.origin).download('/x', to, 1024)).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      reason: 'mesh_node_not_found',
+    });
+    const plain = await localServer(cert, (_req, res) => json(res, 409, { error: { code: 'conflict' } }));
+    await expect(clientFor(plain.origin).json('POST', '/x', {}, null)).rejects.toMatchObject({ reason: null });
   });
 
   test('a response that does not match the schema is invalid_response', async () => {
@@ -297,7 +316,14 @@ describe('hub client against the real hub', () => {
 });
 
 test('HubError carries its fields', () => {
-  const err = new HubError('http', 'boom', 418, 'teapot');
-  expect(err).toMatchObject({ name: 'HubError', kind: 'http', status: 418, code: 'teapot', message: 'boom' });
+  const err = new HubError('http', 'boom', 418, 'teapot', 'short_and_stout');
+  expect(err).toMatchObject({
+    name: 'HubError',
+    kind: 'http',
+    status: 418,
+    code: 'teapot',
+    reason: 'short_and_stout',
+    message: 'boom',
+  });
   expect(err).toBeInstanceOf(Error);
 });

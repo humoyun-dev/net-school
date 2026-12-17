@@ -28,10 +28,16 @@ export const CONFLICT_REASONS = [
   'role_exists',
   'site_has_bound_devices',
   'mesh_domain_taken',
+  // Bino uchun MeshCentral domeni sozlanmagan, default domen esa boshqa binoda: panelda sozlash kerak.
+  'mesh_domain_required',
+  // Bino o'z MeshCentral domeniga ega: hub MeshAgent o'rnatuvchisini faqat default domen uchun beradi.
+  'mesh_domain_unsupported',
   'not_a_teacher',
   'enrollment_not_pending',
   'device_bound_elsewhere',
   'mesh_node_not_found',
+  // Avtomatik bog'lashda hostname bo'yicha bir nechta node mos keldi: admin qo'lda tanlaydi.
+  'mesh_node_ambiguous',
   'package_exists',
   'publishers_not_configured',
   'package_kind',
@@ -46,6 +52,7 @@ export const CONFLICT_REASONS = [
   'campus_revoked',
   // ChromeOS claim: kalitning qurilmasi hisobdan chiqarilgan; qurilma hozir onlayn (re-key rad); token chegarasi to'lgan.
   'device_retired',
+  'already_enrolled',
   'device_active',
   'token_device_limit',
 ] as const;

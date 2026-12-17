@@ -44,6 +44,8 @@ export const createChromeosTokenRequestSchema = z.strictObject({
   expiresInDays: z.int().min(1).max(365),
   // Token bilan ro'yxatdan o'tgan faol qurilmalar chegarasi; yo'q bo'lsa — cheklanmagan.
   maxDevices: z.int().min(1).max(5000).optional(),
+  // Yo'q bo'lsa — `chromeos`. `windows` — Windows xona tokeni (setup.cmd).
+  platform: z.enum(['chromeos', 'windows']).optional(),
 });
 export type CreateChromeosTokenRequest = z.infer<typeof createChromeosTokenRequestSchema>;
 
@@ -53,6 +55,7 @@ export const chromeosTokenSchema = z.object({
   roomId: z.uuid().nullable(),
   status: z.enum(['active', 'expired', 'revoked']),
   maxDevices: z.int().nullable(),
+  platform: z.enum(['chromeos', 'windows']),
   expiresAt: timestamp,
   createdAt: timestamp,
 });
@@ -76,8 +79,9 @@ export const claimRequestSchema = z
     // OS helper'ning alohida kaliti (ixtiyoriy): helperProof = imzo(`NSCLAIM1\n<token>\n<helperPublicKey>`) helper kaliti bilan.
     helperPublicKey: base64url.max(128).optional(),
     helperProof: base64url.max(128).optional(),
-    // ChromeOS: `platform` va `machineId` birga keladi (Windows claim'da ikkalasi ham yo'q).
-    platform: z.literal('chromeos').optional(),
+    // `platform` va `machineId` birga keladi: ChromeOS (katalog id) yoki Windows xona tokeni (MachineGuid).
+    // Bir martalik Windows claim'da (`nse_`) ikkalasi ham yo'q.
+    platform: z.enum(['chromeos', 'windows']).optional(),
     machineId: z
       .string()
       .min(1)
@@ -85,15 +89,15 @@ export const claimRequestSchema = z
       .regex(/^[\x21-\x7e]+$/)
       .optional(),
   })
-  .refine((c) => (c.platform === 'chromeos') === (c.machineId !== undefined), {
-    message: 'platform chromeos and machineId must be sent together',
+  .refine((c) => (c.platform !== undefined) === (c.machineId !== undefined), {
+    message: 'platform and machineId must be sent together',
     path: ['machineId'],
   })
-  .refine((c) => c.platform === undefined || c.capabilities.os === 'chromeos', {
-    message: 'a ChromeOS claim reports os chromeos',
+  .refine((c) => c.platform === undefined || c.capabilities.os === c.platform, {
+    message: 'platform must match the reported os',
     path: ['capabilities', 'os'],
   })
-  .refine((c) => c.platform === undefined || c.helperPublicKey === undefined, {
+  .refine((c) => c.platform !== 'chromeos' || c.helperPublicKey === undefined, {
     message: 'a ChromeOS claim has no helper key',
     path: ['helperPublicKey'],
   })

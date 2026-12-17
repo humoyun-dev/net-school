@@ -14,10 +14,10 @@ const common = { bundle: true, sourcemap: true, tsconfig, logLevel: 'warning' };
 // koffi — native paket (Windows kuchli bloklash hook'i), bundle'ga kirmaydi; yo'q bo'lsa hook `hook_unavailable` bo'ladi.
 const external = ['electron', 'bufferutil', 'utf-8-validate', 'koffi'];
 
-// enroll CLI: Node 24, ESM.
+// enroll va setup CLI: Node 24, ESM.
 await build({
   ...common,
-  entryPoints: { enroll: join(root, 'src/cli/enroll.ts') },
+  entryPoints: { enroll: join(root, 'src/cli/enroll-main.ts'), setup: join(root, 'src/cli/setup-main.ts') },
   outdir: dist,
   outExtension: { '.js': '.mjs' },
   platform: 'node',

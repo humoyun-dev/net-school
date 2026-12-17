@@ -1,10 +1,13 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heartbeatResponseSchema } from '@netschool/contracts';
 import { makeCert } from '@netschool/test-support';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { devices } from '../../api/src/db/schema.ts';
 import { startTestApp, type TestApp } from '../../api/test/support/app.ts';
 import { helperRequest } from '../../api/test/support/device.ts';
 import { loginAs } from '../../api/test/support/login.ts';
@@ -352,6 +355,98 @@ describe('enroll', () => {
     expect(sanitizeHostname('')).toBe('unknown');
     expect(sanitizeHostname('x'.repeat(400))).toHaveLength(253);
     expect(sanitizeHostname('pc-01.school.lan')).toBe('pc-01.school.lan');
+  });
+});
+
+describe('room token enroll (nsk_)', () => {
+  const winFacts: PlatformFacts = { ...facts, platform: 'win32' };
+  async function roomToken(): Promise<string> {
+    const res = await app.request('POST', '/api/v1/enrollments/chromeos', {
+      body: { siteId, expiresInDays: 30, platform: 'windows' },
+      cookie: admin,
+    });
+    expect(res.status).toBe(201);
+    return res.json.token as string;
+  }
+
+  test('an nsk_ token sends platform windows and the MachineGuid, and is not consumed', async () => {
+    const token = await roomToken();
+    const guid = '4c4c4544-0042-4210-8038-b4c04f4d3332';
+    const first = await enroll(
+      input(token, tempDir(), { facts: winFacts, machineId: guid, helper: fakeHelper().port }),
+    );
+    const second = await enroll(
+      input(token, tempDir(), {
+        facts: winFacts,
+        machineId: '4c4c4544-0042-4210-8038-b4c04f4d3333',
+        hostname: 'pc-02.school.lan',
+        helper: fakeHelper().port,
+      }),
+    );
+    expect(second.deviceId).not.toBe(first.deviceId);
+    const row = (await app.db.db.select().from(devices)).find((d) => d.id === first.deviceId);
+    expect(row?.machineId).toBe(guid);
+  });
+
+  test('an nse_ token sends neither platform nor machineId', async () => {
+    const config = await enroll(input(await newToken(), tempDir(), { machineId: 'ignored-guid' }));
+    const row = (await app.db.db.select().from(devices)).find((d) => d.id === config.deviceId);
+    expect(row?.machineId).toBeNull();
+  });
+
+  test('an nsk_ token without a MachineGuid is refused before the hub is called', async () => {
+    const dir = tempDir();
+    await expect(enroll(input(await roomToken(), dir, { facts: winFacts }))).rejects.toMatchObject({
+      code: 'machine_id_required',
+    });
+    expect(loadEnrollment(dir)).toBeNull();
+  });
+
+  // Hubning haqiqiy xato konverti (`code` + `reason`) bilan local HTTPS stub.
+  test.each([
+    [429, 'rate_limited', undefined, 3, 'busy'],
+    [409, 'conflict', 'already_enrolled', 4, '409 conflict already_enrolled'],
+    [409, 'conflict', 'token_device_limit', 4, '409 conflict token_device_limit'],
+  ] as const)(
+    'claim answered %s %s %s exits %s with the reason in the message',
+    async (status, code, reason, exit, text) => {
+      const cert = await makeCert('localhost');
+      const server = createServer({ key: cert.key, cert: cert.cert }, (_req, res) => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { code, message: 'm', reason } }));
+      });
+      await new Promise<void>((r) => server.listen(0, 'localhost', r));
+      const stubCa = join(tempDir(), 'stub-ca.pem');
+      writeFileSync(stubCa, cert.cert);
+      const err: string[] = [];
+      try {
+        const got = await runEnrollCli(
+          ['--hub', `https://localhost:${(server.address() as AddressInfo).port}`, '--ca', stubCa, '--token', 'nse_x'],
+          { NETSCHOOL_COMPANION_DIR: tempDir() },
+          { out: () => {}, err: (s) => err.push(s) },
+          { helper: () => null },
+        );
+        expect(got).toBe(exit);
+        expect(err.join('\n')).toContain(text);
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
+    },
+  );
+
+  test('the CLI refuses an nsk_ token when the MachineGuid cannot be read (exit 2)', async () => {
+    const err: string[] = [];
+    const token = await roomToken();
+    const code = await runEnrollCli(
+      ['--hub', app.origin, '--ca', caFile, '--token', token],
+      { NETSCHOOL_COMPANION_DIR: tempDir() },
+      { out: () => {}, err: (s) => err.push(s) },
+      { helper: () => null, machineGuid: async () => null },
+    );
+    expect(code).toBe(2);
+    expect(err.join('\n')).toMatch(/MachineGuid/);
+    expect(err.join('\n')).not.toContain(token);
   });
 });
 

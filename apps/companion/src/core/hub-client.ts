@@ -12,14 +12,41 @@ export class HubError extends Error {
   readonly kind: HubErrorKind;
   readonly status: number | null;
   readonly code: string | null;
+  // Hub xato konvertidagi `error.reason` (masalan `conflict` ichida `mesh_node_not_found`); `code` bilan aralashmaydi.
+  readonly reason: string | null;
 
-  constructor(kind: HubErrorKind, message: string, status: number | null = null, code: string | null = null) {
+  constructor(
+    kind: HubErrorKind,
+    message: string,
+    status: number | null = null,
+    code: string | null = null,
+    reason: string | null = null,
+  ) {
     super(message);
     this.name = 'HubError';
     this.kind = kind;
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
+}
+
+// Hub xato konverti `{ error: { code, message, reason } }`; JSON bo'lmasa faqat status qoladi.
+function httpError(status: number, body: Buffer): HubError {
+  let code: string | null = null;
+  let reason: string | null = null;
+  let message = `hub answered ${status}`;
+  try {
+    const envelope = JSON.parse(body.toString('utf8')) as {
+      error?: { code?: unknown; message?: unknown; reason?: unknown };
+    };
+    if (typeof envelope.error?.code === 'string') code = envelope.error.code;
+    if (typeof envelope.error?.reason === 'string') reason = envelope.error.reason;
+    if (typeof envelope.error?.message === 'string') message = envelope.error.message;
+  } catch {
+    // JSON bo'lmagan javob: status yetarli
+  }
+  return new HubError('http', message, status, code, reason);
 }
 
 export interface JsonOptions {
@@ -33,6 +60,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 // Fayl uzatishda ma'lumot shuncha vaqt kelmasa uziladi (umumiy muddat cheklanmaydi).
 const STREAM_IDLE_MS = 60_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
 const RETRY_DELAY_MS = 50;
 // Node/OpenSSL sertifikat va TLS xatolarining kodlari: ularning hammasi fail-closed (qayta urinib ishonch yumshatilmaydi).
 const TLS_CODE =
@@ -136,8 +164,16 @@ export class HubClient {
     }
     const status = res.statusCode ?? 0;
     if (status < 200 || status >= 300) {
-      res.resume();
-      throw new HubError('http', `hub answered ${status}`, status);
+      // Xato konverti kichik: sababni (reason) o'qish uchun tana cheklangan hajmda yig'iladi.
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of res as AsyncIterable<Buffer>) {
+        size += chunk.length;
+        if (size > MAX_ERROR_BODY_BYTES) break;
+        chunks.push(chunk);
+      }
+      res.destroy();
+      throw httpError(status, Buffer.concat(chunks));
     }
     await consume(res);
   }
@@ -200,18 +236,7 @@ export class HubClient {
   }
 
   #finish<T>(res: RawResponse, schema: z.ZodType<T> | null): T {
-    if (res.status < 200 || res.status >= 300) {
-      let code: string | null = null;
-      let message = `hub answered ${res.status}`;
-      try {
-        const envelope = JSON.parse(res.body.toString('utf8')) as { error?: { code?: unknown; message?: unknown } };
-        if (typeof envelope.error?.code === 'string') code = envelope.error.code;
-        if (typeof envelope.error?.message === 'string') message = envelope.error.message;
-      } catch {
-        // JSON bo'lmagan javob: status yetarli
-      }
-      throw new HubError('http', message, res.status, code);
-    }
+    if (res.status < 200 || res.status >= 300) throw httpError(res.status, res.body);
     if (schema === null) return undefined as T;
     try {
       const parsed = schema.safeParse(JSON.parse(res.body.toString('utf8')));

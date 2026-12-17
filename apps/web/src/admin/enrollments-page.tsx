@@ -1,4 +1,5 @@
 import {
+  type ChromeosToken,
   type CreateChromeosTokenResponse,
   type CreateEnrollmentResponse,
   chromeosTokenSchema,
@@ -29,6 +30,8 @@ const devicesSchema = z.object({ devices: z.array(deviceSchema) });
 type Room = z.infer<typeof roomSchema>;
 
 const STATUS_TONE = { pending: 'info', claimed: 'success', expired: 'neutral', revoked: 'danger' } as const;
+type Platform = ChromeosToken['platform'];
+const PLATFORM_NAME = { chromeos: 'ChromeOS', windows: 'Windows' } as const;
 const CHROMEOS_TONE = { active: 'success', expired: 'neutral', revoked: 'danger' } as const;
 
 export function EnrollmentsPage() {
@@ -48,8 +51,9 @@ function EnrollmentsPanel() {
   const site = sites?.find((s) => s.id === params.get('site')) ?? sites?.[0];
   const [issuing, setIssuing] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
-  const [issuingChromeos, setIssuingChromeos] = useState(false);
-  const [revokingChromeos, setRevokingChromeos] = useState<string | null>(null);
+  // Ko'p martalik xona tokenlari (ChromeOS va Windows) bir dialog/oqim bilan ishlaydi.
+  const [issuingChromeos, setIssuingChromeos] = useState<Platform | null>(null);
+  const [revokingChromeos, setRevokingChromeos] = useState<ChromeosToken | null>(null);
   const [issuedChromeos, setIssuedChromeos] = useState<CreateChromeosTokenResponse | null>(null);
   // Tokenlar faqat shu holatda: dialog yopilgach yo'qoladi.
   const [issued, setIssued] = useState<CreateEnrollmentResponse[] | null>(null);
@@ -90,7 +94,10 @@ function EnrollmentsPanel() {
             </option>
           ))}
         </Select>
-        <Button variant="secondary" disabled={!data.data} onClick={() => setIssuingChromeos(true)}>
+        <Button variant="secondary" disabled={!data.data} onClick={() => setIssuingChromeos('windows')}>
+          {t('windows.add')}
+        </Button>
+        <Button variant="secondary" disabled={!data.data} onClick={() => setIssuingChromeos('chromeos')}>
           {t('chromeos.add')}
         </Button>
         <Button disabled={!data.data} onClick={() => setIssuing(true)}>
@@ -130,13 +137,14 @@ function EnrollmentsPanel() {
                 {data.data.chromeosTokens.map((k) => (
                   <li key={k.id} className="group-row flex-wrap text-[12px]">
                     <span className="w-28 truncate text-[13px] font-medium">{roomName(k.roomId)}</span>
+                    <Badge tone="info">{PLATFORM_NAME[k.platform]}</Badge>
                     <Badge tone={CHROMEOS_TONE[k.status]}>{t(`chromeos.status.${k.status}`)}</Badge>
                     <span className="flex-1 text-muted-foreground">
                       {t('tokens.created')}: {at(k.createdAt)} · {t('tokens.expires')}: {at(k.expiresAt)}
                     </span>
                     {k.status === 'active' && (
-                      <Button variant="ghost" size="sm" onClick={() => setRevokingChromeos(k.id)}>
-                        {t('chromeos.revoke')}
+                      <Button variant="ghost" size="sm" onClick={() => setRevokingChromeos(k)}>
+                        {t(k.platform === 'windows' ? 'windows.revoke' : 'chromeos.revoke')}
                       </Button>
                     )}
                   </li>
@@ -172,35 +180,51 @@ function EnrollmentsPanel() {
       )}
       {issuingChromeos && site && (
         <IssueChromeosDialog
+          platform={issuingChromeos}
           siteId={site.id}
           rooms={data.data?.rooms ?? []}
           onIssued={(token) => {
             setIssuedChromeos(token);
             data.reload();
           }}
-          onClose={() => setIssuingChromeos(false)}
+          onClose={() => setIssuingChromeos(null)}
         />
       )}
       {revokingChromeos && (
         <FormDialog
-          title={t('chromeos.revoke')}
-          description={t('chromeos.revoke.confirm')}
+          title={t(revokingChromeos.platform === 'windows' ? 'windows.revoke' : 'chromeos.revoke')}
+          description={t(
+            revokingChromeos.platform === 'windows' ? 'windows.revoke.confirm' : 'chromeos.revoke.confirm',
+          )}
           submitLabel={t('common.confirm')}
           destructive
           onSubmit={async () => {
-            await api.send('POST', `/api/v1/enrollments/chromeos/${revokingChromeos}/revoke`, {}, null);
+            await api.send('POST', `/api/v1/enrollments/chromeos/${revokingChromeos.id}/revoke`, {}, null);
             data.reload();
           }}
           onClose={() => setRevokingChromeos(null)}
         />
       )}
       {issuedChromeos && (
-        <SecretOnce title={t('chromeos.issued')} onClose={() => setIssuedChromeos(null)}>
-          <p className="text-[12px] text-muted-foreground">{t('chromeos.hint')}</p>
+        <SecretOnce
+          title={t(issuedChromeos.platform === 'windows' ? 'windows.issued' : 'chromeos.issued')}
+          onClose={() => setIssuedChromeos(null)}
+        >
+          <p className="text-[12px] text-muted-foreground">
+            {t(issuedChromeos.platform === 'windows' ? 'windows.hint' : 'chromeos.hint')}
+          </p>
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 truncate text-[12px] select-all">{issuedChromeos.token}</code>
             <CopyButton text={issuedChromeos.token} />
           </div>
+          {issuedChromeos.platform === 'windows' && (
+            <div className="flex items-start gap-2">
+              <pre className="min-w-0 flex-1 overflow-x-auto rounded bg-hover p-2 text-[11px] select-all">
+                {setupCommand(issuedChromeos.token)}
+              </pre>
+              <CopyButton text={setupCommand(issuedChromeos.token)} label={t('tokens.copyCommand')} />
+            </div>
+          )}
           <p className="text-[11px] text-muted-foreground">
             {t('tokens.expires')}: {at(issuedChromeos.expiresAt)}
           </p>
@@ -271,7 +295,11 @@ function IssueDialog(props: {
   );
 }
 
+// Windows xona tokeni: setup.cmd va hub-ca.pem bir papkada, administrator sifatida ishga tushiriladi.
+const setupCommand = (token: string) => `setup.cmd --hub ${window.location.origin} --token ${token} --ca hub-ca.pem`;
+
 function IssueChromeosDialog(props: {
+  platform: Platform;
   siteId: string;
   rooms: Room[];
   onIssued: (token: CreateChromeosTokenResponse) => void;
@@ -280,13 +308,14 @@ function IssueChromeosDialog(props: {
   const api = useApi();
   const { t } = useI18n();
   const [roomId, setRoomId] = useState('');
-  const [days, setDays] = useState('30');
+  const windows = props.platform === 'windows';
+  const [days, setDays] = useState(windows ? '1' : '30');
   const [max, setMax] = useState('');
   const n = Number(days);
   const m = Number(max);
   return (
     <FormDialog
-      title={t('chromeos.add')}
+      title={t(windows ? 'windows.add' : 'chromeos.add')}
       submitLabel={t('common.add')}
       disabled={!Number.isInteger(n) || n < 1 || n > 365 || (max !== '' && (!Number.isInteger(m) || m < 1 || m > 5000))}
       onSubmit={async () => {
@@ -299,6 +328,7 @@ function IssueChromeosDialog(props: {
               ...(roomId ? { roomId } : {}),
               expiresInDays: n,
               ...(max ? { maxDevices: m } : {}),
+              ...(windows ? { platform: 'windows' } : {}),
             },
             createChromeosTokenResponseSchema,
           ),

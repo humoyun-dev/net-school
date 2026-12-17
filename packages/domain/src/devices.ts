@@ -11,6 +11,10 @@ export interface DeviceSnapshot {
   upstream: UpstreamDeviceRef;
   name: string;
   hostname: string | null;
+  // OS kompyuter nomi (MeshCentral `rname`); `hostname` esa agent manzili (`host`) bo'lishi mumkin.
+  computerName: string | null;
+  // MeshCentral qurilma guruhi (mesh id): `nodes` javobi shu kalit bilan keladi; noma'lum bo'lsa null.
+  meshGroupId: string | null;
   osDescription: string | null;
   agentOnline: boolean;
   powerState: PowerState;

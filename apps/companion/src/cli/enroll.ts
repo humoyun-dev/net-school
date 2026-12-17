@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import type { PlatformFacts } from '../core/capabilities.ts';
 import { EnrollError, enroll } from '../core/enroll.ts';
 import { HelperError, type HelperPort, helperCli } from '../core/helper.ts';
 import { HubError } from '../core/hub-client.ts';
+import { readMachineGuid } from '../core/machine-guid.ts';
 import { machineDir } from '../core/machine-store.ts';
 
 // Chiqish kodlari: 0 muvaffaqiyat, 2 noto'g'ri foydalanish yoki helper kalitini tayyorlab bo'lmadi, 3 hub/TLS/tarmoq
@@ -26,6 +27,8 @@ export function packagedHelperExe(moduleUrl: string): string {
 export interface EnrollCliOptions {
   // OS helper (testlar soxta port beradi). null — helper yo'q (qo'llab-quvvatlanmagan OS yoki test).
   helper?: (opts: { ca: string | null; rotate: boolean }) => HelperPort | null;
+  // Windows MachineGuid (xona tokeni uchun); testlar soxta beradi.
+  machineGuid?: () => Promise<string | null>;
 }
 
 // macOS va Linux'da helper o'rnatuvchi tomonidan qat'iy yo'lga qo'yiladi (native/helper/internal/layout `ForOS`).
@@ -113,6 +116,15 @@ export async function runEnrollCli(
       return 2;
     }
   }
+  // Xona tokeni (`nsk_`) faqat Windows kompyuterni MachineGuid bilan ro'yxatdan o'tkazadi: token sarflanishidan oldin.
+  let machineId: string | undefined;
+  if (token.startsWith('nsk_')) {
+    machineId = (await (options.machineGuid ?? readMachineGuid)()) ?? undefined;
+    if (!machineId) {
+      io.err('a room token (nsk_) works only on Windows and needs a readable MachineGuid');
+      return 2;
+    }
+  }
   let helper: HelperPort | null;
   try {
     // --force: yangi qurilma yozuvi; eski yozuvdagi helper kaliti hub'da band (unique), shuning uchun yangisi.
@@ -133,6 +145,7 @@ export async function runEnrollCli(
       // enroll'ni administrator ishga tushiradi (uning muhiti): katalogni almashtirish testlar va maxsus o'rnatish uchun.
       dir: machineDir(process.platform, env, { allowOverride: true }),
       force: parsed.force,
+      machineId,
       warn: (line) => io.err(line),
     });
     io.out(`enrolled: device ${config.deviceId}`);
@@ -150,12 +163,14 @@ export async function runEnrollCli(
     }
     if (err instanceof EnrollError) {
       io.err(err.message);
-      return err.code === 'invalid_ca' ? 2 : 4;
+      return err.code === 'already_enrolled' ? 4 : 2;
     }
     if (err instanceof HubError) {
       if (err.kind === 'tls') io.err('the hub certificate is not trusted; check --hub and --ca');
+      else if (err.status === 429) io.err('the hub is busy (429, too many enrollment attempts); try again later');
       else if (err.kind === 'http' && err.status !== null && err.status < 500) {
-        io.err(`the hub rejected the enrollment (${err.status}${err.code ? ` ${err.code}` : ''})`);
+        // reason: `conflict` ichidagi aniq sabab (already_enrolled, token_device_limit, ...).
+        io.err(`the hub rejected the enrollment (${[err.status, err.code, err.reason].filter(Boolean).join(' ')})`);
         return 4;
       } else io.err(`cannot reach the hub (${err.kind})`);
       return 3;
@@ -174,12 +189,4 @@ export async function runEnrollCli(
     io.err(`enrollment failed: ${err instanceof Error ? err.message : 'unknown error'}`);
     return 3;
   }
-}
-
-// `node dist/enroll.mjs ...` sifatida to'g'ridan-to'g'ri ishga tushganda.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await runEnrollCli(process.argv.slice(2), process.env, {
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-  });
 }

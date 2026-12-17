@@ -4,6 +4,112 @@ Holat: tartibning bir qismi bitta Windows 11 Home x64 laptopda sinalgan
 ([2026-12-07 natijasi](../poc/results/windows-x64-2026-12-07-home-manual.md)). Qayta yuklash, dastur o'rnatish va
 dars fayllari hech qaysi kompyuterda sinalmagan. Imzolangan installer yo'q.
 
+## Bitta buyruq bilan o'rnatish (`setup.cmd`)
+
+`setup.cmd` bitta buyruq bilan kompyuterni tayyorlaydi: hub sertifikatini ishonchli qiladi, ro'yxatdan o'tkazadi, NetSchool xizmatini (helper) o'rnatadi, MeshAgent'ni hubdan olib o'rnatadi va uni kompyuterga bog'laydi. Qo'lda ham, markazdan ham (GPO, masofaviy PowerShell) ishlaydi. Dizayn: [one-step-setup-design](../superpowers/specs/2026-12-17-one-step-setup-design.md), qaror: [ADR 0031](../adr/0031-one-step-setup.md). **Haqiqiy Windows kompyuterda hali sinalmagan** ([runbook](../poc/results/windows-x64-2026-12-17-setup-manual.md), hamma qator `pending`); imzolangan installer yo'q.
+
+### Shartlar
+
+- Companion paketi (§1) administrator yozadigan, o'quvchi yoza olmaydigan papkaga yoyilgan. Dastur taqiqi (`os.blockAppInstall`) amalda bo'lishi mumkin bo'lsa paketni `%ProgramFiles%` ostiga yoying (masalan `C:\Program Files\NetSchool-paket`), aks holda `.cmd` va MeshAgent `.exe` ishlamaydi (§3).
+- Paket yonida `hub-ca.pem` (hub sertifikati ommaviy CA'dan bo'lmasa). `--ca` bo'lsa u Windows ishonch omboriga qo'shiladi: bu teacher ekranini tomosha qilish uchun ham kerak.
+- `--ca` nisbiy yo'li avval `setup.cmd` yonidagi paket papkasida qidiriladi, topilmasa joriy papkada (zaxira). Shuning uchun `hub-ca.pem` `setup.cmd` yonida tursa `--ca hub-ca.pem` administrator terminalidan ham, GPO startup skriptidan ham (joriy papka `C:\Windows\System32`) ishlaydi; o'quvchi yoza oladigan papkadagi qo'yilgan fayl paket papkasidagisidan oldin olinmaydi. Fayl ikkala joyda ham yo'q bo'lsa setup 3 kodi bilan tugaydi va tekshirilgan ikkala yo'lni yozadi. Hub sertifikati ommaviy CA'dan bo'lsa `--ca` ni tushirib qoldirish mumkin.
+- **Windows xona tokeni:** panelda **Kompyuterlar → Ro'yxatdan o'tkazish tokenlari → Windows xona tokeni** (bino, xona, muddat kunlarda, kompyuterlar chegarasi). Standart muddat 1 kun (24 soat). Token `nsk_` bilan boshlanadi, ko'p martalik (bir token butun xona uchun). Oynada tayyor `setup.cmd ...` buyrug'i nusxalanadi. Bir martalik `nse_` token ham ishlaydi.
+- Hubda MeshCentral sozlangan bo'lsin (aks holda MeshAgent berilmaydi, kod 5; "Ko'p bino" pastda).
+
+### Qo'lda (bitta kompyuter)
+
+Administrator buyruq satrida, paket papkasidan:
+
+```bat
+setup.cmd --hub https://<hub> --token nsk_... --ca hub-ca.pem
+```
+
+Token buyruq qatorida ko'rinadi. Ko'rinmasligi uchun muhit o'zgaruvchisi:
+
+```bat
+set "NETSCHOOL_ENROLL_TOKEN=nsk_..."
+setup.cmd --hub https://<hub> --ca hub-ca.pem
+```
+
+Bayroqlar: `--hub` (majburiy, `https://`), `--token` (yoki `NETSCHOOL_ENROLL_TOKEN`), `--ca <pem>`, `--no-meshagent` (MeshAgent va bog'lashni o'tkazib yuboradi), `--force` (mahalliy holat eskirgan bo'lsa ro'yxatdan o'tish va helper o'rnatishni qayta bajaradi; token kerak; "Xato bo'lsa" pastda), `--quiet` (faqat xatolar chiqadi; so'rov hech qachon yo'q). `--quiet`da ham tashqi buyruq (`certutil`, helper, MeshAgent o'rnatuvchisi) xato bilan tugasa uning stderr'ining oxirgi 20 qatori chiqadi, GPO jurnalida sabab ko'rinsin.
+
+### Markazdan
+
+**GPO startup skripti** (Computer Configuration → Policies → Windows Settings → Scripts → Startup). Skript SYSTEM huquqida ishlaydi (administrator tekshiruvi o'tadi). Paket kompyuterlarga ko'rinadigan va `%ProgramFiles%` ostiga ko'chiriladigan joyda bo'lishi kerak; o'z papkasiga nusxalab ishga tushirish:
+
+```bat
+@echo off
+set "PKG=C:\Program Files\NetSchool-paket"
+if not exist "%PKG%\setup.cmd" robocopy "\\<server>\netschool-paket" "%PKG%" /E /NFL /NDL /NJH /NJS
+set "NETSCHOOL_ENROLL_TOKEN=nsk_..."
+"%PKG%\setup.cmd" --hub https://<hub> --ca "%PKG%\hub-ca.pem" --quiet
+```
+
+**Masofaviy PowerShell** (administrator hisobi, paket kompyuterda allaqachon bor):
+
+```powershell
+$token = 'nsk_...'
+Invoke-Command -ComputerName PC-01 -ArgumentList $token -ScriptBlock {
+  param($token)
+  $env:NETSCHOOL_ENROLL_TOKEN = $token
+  & 'C:\Program Files\NetSchool-paket\setup.cmd' --hub https://<hub> --ca 'C:\Program Files\NetSchool-paket\hub-ca.pem' --quiet
+  $LASTEXITCODE
+}
+```
+
+Qaytgan son — chiqish kodi (jadval pastda). Ikkala misol ham haqiqiy kompyuterda sinalmagan.
+
+GPO uchun:
+
+- Paket ulushi (`\\<server>\netschool-paket`) **Domain Computers** guruhiga o'qish huquqini bersin (skript kompyuter hisobi, SYSTEM sifatida ishlaydi; faqat foydalanuvchilarga ochiq ulush ishlamaydi).
+- **Computer Configuration → Administrative Templates → System → Logon → Always wait for the network at computer startup and logon** yoqilsin: aks holda skript tarmoq tayyor bo'lmasdan ishga tushib ulushga yetmaydi.
+- Eng yomon holat: helper o'rnatuvchisi 5 daqiqa + MeshAgent o'rnatuvchisi 5 daqiqa + bog'lash 2 daqiqa, ya'ni ~12 daqiqadan oshishi mumkin. Startup skriptlari uchun standart kutish chegarasi undan kam bo'lishi mumkin: **Computer Configuration → Administrative Templates → System → Group Policy → Specify maximum wait time for Group Policy scripts** qiymatini kamida 900 soniyaga ko'taring, yoki skriptni GPO'dan emas, SYSTEM sifatida ishlaydigan rejalashtirilgan vazifadan (Scheduled Task, startda) ishga tushiring.
+
+### Nima bo'ladi (tartib)
+
+1. Administrator tekshiruvi (`net session`). Administrator emas bo'lsa chiqish kodi 2.
+2. `--ca` bo'lsa: `certutil -addstore -f Root <ca>`.
+3. Ro'yxatdan o'tish. Allaqachon ro'yxatdan o'tgan bo'lsa o'tkazib yuboriladi (token ham kerak emas); saqlangan hub `--hub`dan farq qilsa ogohlantirish chiqadi va saqlangani ishlatiladi. `--force` bu qisqa yo'lni o'tkazib yuboradi: ro'yxatdan o'tish qayta bajariladi va helper qayta o'rnatiladi (xizmat o'rnatilgan bo'lsa to'xtatilib yangilanadi va qayta ishga tushadi: dars paytida ishlatmang).
+4. NetSchool xizmati (helper) darhol ro'yxatdan o'tishdan keyin o'rnatiladi. `NetSchoolHelper` xizmati bor bo'lsa tegilmaydi (qayta o'rnatish xizmatni dars o'rtasida to'xtatadi). Ro'yxatdan o'tgan, lekin xizmat yo'q bo'lsa: avval hub sozlamalari qayta yoziladi, keyin o'rnatiladi.
+5. MeshAgent (`--no-meshagent` bo'lmasa): `Mesh Agent` xizmati bor bo'lsa o'tkazib yuboriladi. Yo'q bo'lsa hubdan qurilma imzosi bilan yuklanadi, `-fullinstall` bilan jim o'rnatiladi, vaqtinchalik fayl o'chiriladi. Fayl paket papkasidagi har ishga tushirishda yangi `meshagent-*` papkaga qo'yiladi (`%TEMP%` emas): papkani faqat administrator yozadi, AppLocker `%ProgramFiles%` ostidagini bloklamaydi.
+6. Avtomatik bog'lash: 12 urinish, har biri 10 soniya oraliq (taxminan 2 daqiqa). Hub MeshAgent tugunini kompyuter nomi bo'yicha topadi.
+7. Xulosa: har qadam `[ok]` yoki `[o'tkazildi]`.
+
+### Chiqish kodlari
+
+| Kod | Ma'nosi |
+|---|---|
+| 0 | Hammasi tayyor (yoki `--no-meshagent` bilan ro'yxatdan o'tish va helper tayyor) |
+| 1 | Bog'lash qo'lda kerak: qolgani tayyor. Panelda **Bog'lash** |
+| 2 | Noto'g'ri foydalanish yoki administrator emas |
+| 3 | Hub, TLS yoki tarmoq xatosi (shu jumladan `--ca` qo'shib bo'lmadi va hub band: `429`) |
+| 4 | Token rad etildi yoki kompyuter hubda allaqachon ro'yxatdan o'tgan (`--force` va panelda chiqarish: "Xato bo'lsa") |
+| 5 | MeshAgent o'rnatilmadi (hub bermadi yoki o'rnatuvchi yiqildi) |
+| 6 | NetSchool xizmati (helper) o'rnatilmadi |
+
+### Qayta ishga tushirish
+
+Xavfsiz: bajarilgan qadamlar o'tkazib yuboriladi, yetishmaydigani bajariladi. Ro'yxatdan o'tgan kompyuterda helper xizmati va MeshAgent bor bo'lsa hech narsa qayta o'rnatilmaydi (xizmat qayta ishga tushmaydi), faqat bog'lash tekshiriladi. Yarimda to'xtagan o'rnatishni (masalan kod 5 yoki 6) sababini tuzatib shu buyruq bilan davom ettiring.
+
+### Xato bo'lsa
+
+- **1 (bog'lash):** MeshAgent hubda ko'rinmadi yoki bir nechta mos tugun bor (bir xil nomli kompyuterlar). Panelda **Kompyuterlar** sahifasida MeshAgent tuguniga **Bog'lash**. Yoki kompyuter nomini bino ichida betakror qilib `setup.cmd`ni qayta ishga tushiring.
+- **4 (token / `already_enrolled`):** token muddati tugagan, bekor qilingan, kompyuterlar chegarasi to'lgan yoki hub boshqa sababda rad etdi. Xabarda kod va sabab ko'rinadi: `409 conflict already_enrolled` (kompyuter hubda faol) va `409 conflict token_device_limit` (token chegarasi) farqlanadi. Yangi token chiqaring. Windows xona tokenlari **qayta kalitlamaydi**: shu binoda faol qurilma bilan bir xil `MachineGuid` bo'lsa `already_enrolled` (kompyuter qayta o'rnatilgan yoki disk tasviridan klonlangan bo'lishi mumkin). Avval panelda eski yozuvni **chiqaring** (retire), keyin qayta urining. Chiqarilgan qurilma bilan bir xil bo'lsa yangi qurilma yaratiladi. **Eskirgan mahalliy holat:** qurilma panelda chiqarilgan, lekin kompyuterda `helper.key` qolgan bo'lsa, oddiy `setup.cmd` o'sha kalitni qayta ishlatadi va hub uni chiqarilgan yozuvdagi band kalit deb rad etadi (`409 conflict`, kod 4, doim). Panelda eski qurilmani chiqarib, `setup.cmd ... --force` bilan qayta ishga tushiring: `--force` helper kalitini almashtiradi va yangi qurilma yozuvi yaratadi. Disk tasviri bilan klonlangan kompyuterlarda `MachineGuid` bir xil bo'lishi mumkin: ularni tasvirdan oldin `sysprep` (`generalize`) bilan tayyorlang.
+- **5 (MeshAgent):** chiqishdagi xabarga qarang. `409`: hub MeshAgent bera olmaydi: `mesh_domain_required` (bino MeshCentral domeniga bog'lanmagan va default domen band), `mesh_domain_unsupported` (binoning o'z MeshCentral domeni bor; MeshAgent'ni qo'lda o'rnating), yoki MeshCentral sozlanmagan ("Ko'p bino"); hub administratoriga. Boshqa `4xx`: xabardagi kodga qarang. O'rnatuvchi yiqilsa: qo'lda `agent.exe` (§2) va panelda **Bog'lash**, yoki `--no-meshagent` bilan o'tkazib yuboring.
+- **6 (helper):** helper o'rnatilmadi: ko'pincha dastur taqiqi (AppLocker) paketni bloklagan (paket `%ProgramFiles%` ostida emas) yoki antivirus. Kompyuter allaqachon ro'yxatdan o'tgan: sababni tuzatib `setup.cmd`ni qayta ishga tushiring (hub sozlamalari qayta yoziladi, xizmat o'rnatiladi), yoki `install.cmd` (§3). Mahalliy holat eskirgan bo'lsa (masalan `uninstall.cmd` `helper.key`ni o'chirgan, lekin Companion ro'yxatdan o'tishi qolgan: hub sozlamalarini yozish har safar yiqiladi) avval panelda eski qurilmani **chiqaring**, so'ng `setup.cmd ... --token ... --force`. Qurilma panelda faol qolsa `--force` ham `already_enrolled` (kod 4) beradi.
+- **3:** `--hub` manzili, DNS, soat, `--ca` fayli (topilmasa xabarda tekshirilgan ikkala yo'l ko'rsatiladi). TLS tekshiruvi hech qachon o'chirilmaydi.
+
+### Ko'p bino (MeshCentral domeni)
+
+Hub MeshAgent o'rnatuvchisini xizmat hisobi bilan faqat **default MeshCentral domeni** uchun beradi (`netschool-admin mesh-agent-installer` ham shunday: boshqa domenli bino uchun chiqish kodi 2 bilan rad etadi). Bino hali MeshCentral domeniga bog'lanmagan bo'lsa, birinchi MeshAgent yuklab olishda u default domenga bog'lanadi (audit `site.configure_mesh`). Ikkinchi bog'lanmagan bino uchun default domen band bo'lgani sababli `409 mesh_domain_required` (setup'da kod 5). Binoning o'z (default bo'lmagan) MeshCentral domeni belgilangan bo'lsa `409 mesh_domain_unsupported` (setup'da kod 5, yuklash ham, audit ham yo'q): aks holda guruh va tugun noto'g'ri domenga tushib, avto-bog'lash va qo'lda bog'lash ularni ko'rmasdi. Ikkala holatda ham `setup.cmd`ni qayta ishga tushirish yordam bermaydi: hub administratori MeshAgent'ni shu binoning MeshCentral domenidagi guruhdan (MeshCentral veb-interfeysi) qo'lda yuklab o'rnatadi va panelda **Bog'lash** qiladi; setup'ni shu bino uchun `--no-meshagent` bilan ishga tushiring.
+
+### Xavflar va cheklovlar
+
+- **Xona tokeni skriptda va GPO'da ko'rinadi.** Uni olgan kishi muddat ichida o'sha xonaga kompyuter qo'sha oladi. Yumshatish: qisqa muddat (standart 24 soat), kompyuterlar chegarasi, panelda bekor qilish, audit, faqat o'quvchi qurilmasi. Tarqatish tugagach tokenni **bekor qiling**. GPO skripti `SYSVOL`da turadi va domen foydalanuvchilari o'qiy oladi: tokenni faqat qisqa muddatli va chegarali qiling.
+- **Avtomatik bog'lash kompyuter nomi bo'yicha.** Faqat bog'lanmagan, onlayn, birinchi DNS yorlig'i (katta-kichik harfsiz) mos va aynan bitta tugun bog'lanadi; binoda shu nomli faol qurilma bir nechta bo'lsa rad etiladi (kod 1). Xavf: xona tokeniga ega kishi o'z kompyuterining nomini boshqa kompyuterning nomiga o'zgartirib, o'sha kompyuterning MeshAgent'i hali bog'lanmagan qisqa oynada o'z qurilmasini unga bog'lashi mumkin. Yumshatish: yuqoridagi shartlar, audit (`device.bind`, `via: auto`), panelda qo'lda **Bog'lash** va **Ajratish** qoladi. Tekshiring: yangi qurilmalar to'g'ri tugunga bog'langanini.
+- **MeshAgent endpointi.** Token egasi (ro'yxatdan o'tgan qurilma sifatida) bino guruhiga MeshAgent qo'sha oladi; u bog'lanmagan tugun bo'lib ko'rinadi va boshqa kompyuterlarni boshqara olmaydi. Har yuklash audit qilinadi (`mesh.agent_installer`, `via: device`).
+- **Ma'lum bo'shliqlar:** yuklashlarga qurilma bo'yicha tezlik chegarasi yo'q (faqat audit); MeshAgent vaqtinchalik fayli paket papkasidagi yangi `meshagent-*` papkada (faqat administrator yozadi; avvalgi `%TEMP%` o'rnini bosdi) va o'rnatishdan keyin o'chiriladi: setup `SIGKILL` bilan to'xtatilsa papka qolishi mumkin, qo'lda o'chiring; paket imzosiz: SmartScreen ogohlantirishi mumkin; AppLocker (`os.blockAppInstall`) amalda bo'lsa paket `%ProgramFiles%` ostida bo'lishi shart.
+
 ## 0. Kompyuterni tayyorlash (majburiy)
 
 Dasturiy cheklovlarni jismoniy kirish bilan chetlab o'tish mumkin (boshqa diskdan yuklash, diskni olish). Shuning
@@ -19,6 +125,10 @@ uchun har kompyuterda:
    batareyada Windows so'rovni cheklashi mumkin. So'rov "Sleep" tugmasi, quvvat tugmasi va qopqoq yopilishini to'xtatmaydi. Noutbukda
    administrator PowerShell'ida: `powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0` va
    `powercfg /setactive SCHEME_CURRENT`.
+
+## Qo'lda o'rnatish (zaxira)
+
+Quyidagi §1–§2 `setup.cmd` ishlamaganda yoki bosqichma-bosqich nazorat kerak bo'lganda ishlatiladi. §0 (kompyuterni tayyorlash) ikkala yo'lga ham majburiy.
 
 ## 1. Tayyorgarlik
 

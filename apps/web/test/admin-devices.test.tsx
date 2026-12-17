@@ -48,13 +48,41 @@ const fake = (list = withDomain): Fake => ({
     if (p === `/api/v1/sites/${SITE}/enrollments/chromeos`)
       return {
         tokens: [
-          { id: id(80), siteId: SITE, roomId: null, status: 'active', maxDevices: null, createdAt: AT, expiresAt: AT },
-          { id: id(81), siteId: SITE, roomId: null, status: 'revoked', maxDevices: 30, createdAt: AT, expiresAt: AT },
+          {
+            id: id(80),
+            siteId: SITE,
+            roomId: null,
+            status: 'active',
+            maxDevices: null,
+            platform: 'chromeos',
+            createdAt: AT,
+            expiresAt: AT,
+          },
+          {
+            id: id(81),
+            siteId: SITE,
+            roomId: null,
+            status: 'revoked',
+            maxDevices: 30,
+            platform: 'chromeos',
+            createdAt: AT,
+            expiresAt: AT,
+          },
+          {
+            id: id(83),
+            siteId: SITE,
+            roomId: ROOM,
+            status: 'expired',
+            maxDevices: null,
+            platform: 'windows',
+            createdAt: AT,
+            expiresAt: AT,
+          },
         ],
       };
     return undefined;
   },
-  send: (_m, path) =>
+  send: (_m, path, body) =>
     path === '/api/v1/enrollments/chromeos'
       ? {
           id: id(82),
@@ -62,6 +90,7 @@ const fake = (list = withDomain): Fake => ({
           roomId: ROOM,
           status: 'active',
           maxDevices: 40,
+          platform: (body as { platform?: string }).platform ?? 'chromeos',
           createdAt: AT,
           expiresAt: AT,
           token: 'nsk_zzz',
@@ -198,6 +227,34 @@ describe('enrollment tokens page', () => {
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
     await waitFor(() => expect(screen.queryByText('nsk_zzz')).toBeNull());
     expect(document.body.innerHTML).not.toContain('nsk_');
+  });
+
+  test('panel creates a Windows room token and shows the setup.cmd command once', async () => {
+    const { sent } = renderPage(<EnrollmentsPage />, siteIt, fake());
+    await screen.findByText('Ishlatilgan');
+    await press('Windows xona tokeni');
+    const d = await dialog();
+    await within(d).findByRole('option', { name: '101-xona' });
+    fireEvent.change(within(d).getByLabelText('Xona'), { target: { value: ROOM } });
+    // Standart muddat — 1 kun.
+    expect((within(d).getByLabelText('Muddati (kun)') as HTMLInputElement).value).toBe('1');
+    fireEvent.click(within(d).getByRole('button', { name: "Qo'shish" }));
+    expect(await screen.findByText(`setup.cmd --hub ${location.origin} --token nsk_zzz --ca hub-ca.pem`)).toBeTruthy();
+    expect(sent[0]).toEqual({
+      method: 'POST',
+      path: '/api/v1/enrollments/chromeos',
+      body: { siteId: SITE, roomId: ROOM, expiresInDays: 1, platform: 'windows' },
+    });
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
+    await waitFor(() => expect(screen.queryByText(/nsk_zzz/)).toBeNull());
+    expect(document.body.innerHTML).not.toContain('nsk_');
+  });
+
+  test('token list shows the platform badge', async () => {
+    renderPage(<EnrollmentsPage />, siteIt, fake());
+    await screen.findByText('Ishlatilgan');
+    expect(screen.getAllByText('ChromeOS')).toHaveLength(2);
+    expect(screen.getAllByText('Windows')).toHaveLength(1);
   });
 
   test('only active ChromeOS tokens can be revoked', async () => {

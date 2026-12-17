@@ -1,7 +1,13 @@
 import { request } from 'node:https';
 import { agentDownloadPath, ensureDeviceGroup, MeshControlClient } from '@netschool/meshcentral-adapter';
-import type { MeshConnection } from '../config/config.ts';
-import type { MeshAgentSource } from './types.ts';
+import type { MeshConnection } from '../../config/config.ts';
+
+// MeshCentral'dan agent o'rnatuvchisi (haqiqiy klient; testda soxta). null — MeshCentral sozlanmagan.
+export interface MeshAgentSource {
+  installer(groupName: string, arch: 'x64' | 'arm64'): Promise<{ meshid: string; bytes: Buffer }>;
+}
+
+export const MESH_AGENT_SOURCE = Symbol('MESH_AGENT_SOURCE');
 
 const MAX_AGENT_BYTES = 64 * 1024 * 1024;
 

@@ -33,6 +33,13 @@ export async function meshAgentInstaller(argv: string[], env: CliEnv): Promise<E
     );
     return 2;
   }
+  // Xizmat hisobi default domen'da: boshqa domen'li bino uchun guruh noto'g'ri domenga tushardi (hub endpointi bilan bir xil).
+  if (site.meshDomainId !== null && site.meshDomainId !== '') {
+    env.stdout.write(
+      `site ${site.name} uses MeshCentral domain "${site.meshDomainId}": only the default domain is supported\n`,
+    );
+    return 2;
+  }
   const group = `NetSchool — ${site.name}`;
   let installer: { meshid: string; bytes: Buffer };
   try {

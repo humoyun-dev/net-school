@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { loadCampusConfig } from '../config/config.ts';
 import { connectPg } from '../db/client.ts';
-import { meshAgentSource } from './mesh-source.ts';
+import { meshAgentSource } from '../modules/devices/mesh-agent-source.ts';
 import { run } from './run.ts';
 
 const url = process.env.DATABASE_URL_FILE

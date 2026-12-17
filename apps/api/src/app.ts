@@ -20,6 +20,7 @@ import { CommandsModule } from './modules/commands/commands.module.ts';
 import { DeviceVerifier } from './modules/devices/device-verifier.ts';
 import { DevicesModule } from './modules/devices/devices.module.ts';
 import { DEVICE_MANAGEMENT, type DeviceManagementFactory } from './modules/devices/mesh.ts';
+import { MESH_AGENT_SOURCE, type MeshAgentSource, meshAgentSource } from './modules/devices/mesh-agent-source.ts';
 import { EventsModule } from './modules/events/events.module.ts';
 import { EventsApiModule } from './modules/events/events-api.module.ts';
 import { HealthController, MESH_LINK, type MeshLink } from './modules/health/health.controller.ts';
@@ -47,6 +48,8 @@ export interface CreateAppOptions {
   controllers?: Type[];
   // MeshCentral adapter; null yoki berilmasa — MeshCentral'siz rejim.
   deviceManagement?: DeviceManagementFactory | null;
+  // Qurilma uchun MeshAgent o'rnatuvchisi; berilmasa config.mesh'dan yaratiladi (u ham null bo'lsa — o'chiq).
+  meshAgents?: MeshAgentSource | null;
   // Remote session gateway upstream'i; null yoki berilmasa (yoki config.gateway null) — gateway o'chiq.
   remote?: RemoteUpstream | null;
   // MeshCentral control ulanishi holati (healthz); null yoki berilmasa — `mesh: disabled`.
@@ -66,6 +69,10 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       { provide: CLOCK, useValue: opts.now ?? Date.now },
       { provide: DEVICE_MANAGEMENT, useValue: opts.deviceManagement ?? null },
       { provide: REMOTE_UPSTREAM, useValue: opts.remote ?? null },
+      {
+        provide: MESH_AGENT_SOURCE,
+        useValue: opts.meshAgents !== undefined ? opts.meshAgents : config.mesh ? meshAgentSource(config.mesh) : null,
+      },
       { provide: MESH_LINK, useValue: opts.mesh ?? null },
       Idempotency,
       // Imzo qoidasi guard va WS upgrade uchun umumiy; har modulga alohida berilmaydi.
@@ -79,6 +86,7 @@ export async function createApp(config: ApiConfig, opts: CreateAppOptions): Prom
       CLOCK,
       DEVICE_MANAGEMENT,
       REMOTE_UPSTREAM,
+      MESH_AGENT_SOURCE,
       MESH_LINK,
       Idempotency,
       DeviceVerifier,

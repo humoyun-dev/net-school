@@ -12,7 +12,7 @@ import { companionPresence, HEARTBEAT_INTERVAL_MS } from '@netschool/domain';
 import { and, count, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
-import { isUniqueViolation, isUuid } from '../../common/db-errors.ts';
+import { isUniqueViolation, isUuid, violatedConstraint } from '../../common/db-errors.ts';
 import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { DB, type Db } from '../../db/client.ts';
@@ -107,6 +107,7 @@ export class EnrollmentsService {
           createdAt: new Date(this.now()),
           expiresAt: new Date(this.now() + input.expiresInDays * DAY_MS),
           maxDevices: input.maxDevices ?? null,
+          platform: input.platform ?? 'chromeos',
         })
         .returning();
       if (!row) throw new Error('chromeos token insert failed');
@@ -114,6 +115,7 @@ export class EnrollmentsService {
         roomId: row.roomId,
         expiresAt: row.expiresAt.toISOString(),
         maxDevices: row.maxDevices,
+        platform: row.platform,
       });
       return { ...this.#chromeosView(row), token };
     });
@@ -279,10 +281,10 @@ export class EnrollmentsService {
       const helperDer = parsed?.export({ type: 'spki', format: 'der' });
       // Companion kaliti bilan bir xil kalit ikki imzolovchini ajratib bo'lmas qilardi.
       if (!parsed || !helperDer || helperDer.equals(der)) {
-        return this.#claimFailed(tokenHash, 'invalid_helper_key', correlationId);
+        return this.#claimFailed(tokenHash, 'invalid_helper_key', correlationId, input.platform);
       }
       if (!verifyClaimProof(parsed, input.token, input.helperPublicKey, input.helperProof)) {
-        return this.#claimFailed(tokenHash, 'invalid_helper_proof', correlationId);
+        return this.#claimFailed(tokenHash, 'invalid_helper_proof', correlationId, input.platform);
       }
       // Kanonik ko'rinishda saqlanadi: unique cheklov bir kalitning turli yozuvlarini ham ushlaydi.
       helperKey = helperDer.toString('base64url');
@@ -291,6 +293,9 @@ export class EnrollmentsService {
     try {
       const result = await this.db.transaction(async (tx) => {
         if (input.platform === 'chromeos') return this.#claimChromeos(tx, input, tokenHash, der, now, correlationId);
+        if (input.platform === 'windows') {
+          return this.#claimWindowsRoom(tx, input, tokenHash, der, helperKey, now, correlationId);
+        }
         const [enrollment] = await tx
           .update(enrollments)
           .set({ claimedAt: now })
@@ -304,27 +309,8 @@ export class EnrollmentsService {
           )
           .returning();
         if (!enrollment) return null;
-        const [device] = await tx
-          .insert(devices)
-          .values({
-            organizationId: enrollment.organizationId,
-            siteId: enrollment.siteId,
-            roomId: enrollment.roomId,
-            hostname: input.hostname,
-            publicKey: der,
-            keyFingerprint: keyFingerprint(der),
-            helperPublicKey: helperKey,
-            enrolledAt: now,
-          })
-          .returning();
-        if (!device) throw new Error('device insert failed');
+        const device = await this.#insertWindowsDevice(tx, enrollment, input, der, helperKey, now);
         await tx.update(enrollments).set({ deviceId: device.id }).where(eq(enrollments.id, enrollment.id));
-        await tx.insert(deviceCapabilities).values({
-          deviceId: device.id,
-          organizationId: device.organizationId,
-          report: input.capabilities,
-          reportedAt: now,
-        });
         await this.audit.write(
           tx,
           {
@@ -344,9 +330,111 @@ export class EnrollmentsService {
       return result ?? this.#claimFailed(tokenHash, 'invalid_token', correlationId, input.platform);
     } catch (err) {
       // Kalit allaqachon boshqa qurilmada: tranzaksiya qaytdi, token sarflanmadi.
-      if (isUniqueViolation(err)) throw new ApiError('conflict', 'Device key is already enrolled');
+      if (isUniqueViolation(err)) {
+        // Parallel claim'lar (boshqa token) shu machineId'ni oldin yozdi.
+        if (violatedConstraint(err) === 'devices_site_machine_active') {
+          throw new ApiError('conflict', 'Device is already enrolled', 'already_enrolled');
+        }
+        throw new ApiError('conflict', 'Device key is already enrolled');
+      }
       throw err;
     }
+  }
+
+  // Bir martalik va xona tokeni claim'lari uchun umumiy: qurilma + capability hisoboti (+ xona tokeni maydonlari).
+  async #insertWindowsDevice(
+    tx: Db,
+    scope: { organizationId: string; siteId: string; roomId: string | null },
+    input: ClaimRequest,
+    der: Buffer,
+    helperKey: string | null,
+    now: Date,
+    extra: { machineId: string; chromeosTokenId: string } | Record<string, never> = {},
+  ) {
+    const [device] = await tx
+      .insert(devices)
+      .values({
+        organizationId: scope.organizationId,
+        siteId: scope.siteId,
+        roomId: scope.roomId,
+        hostname: input.hostname,
+        publicKey: der,
+        keyFingerprint: keyFingerprint(der),
+        helperPublicKey: helperKey,
+        enrolledAt: now,
+        ...extra,
+      })
+      .returning();
+    if (!device) throw new Error('device insert failed');
+    await tx.insert(deviceCapabilities).values({
+      deviceId: device.id,
+      organizationId: device.organizationId,
+      report: input.capabilities,
+      reportedAt: now,
+    });
+    return device;
+  }
+
+  // Windows xona tokeni: ko'p martalik (sarflanmaydi). ChromeOS'dan farqli, mavjud qurilma HECH QACHON qayta kalitlanmaydi:
+  // MachineGuid soxtalashtirilishi mumkin, qayta kalitlash esa qurilmani tortib olishga yo'l ochardi.
+  async #claimWindowsRoom(
+    tx: Db,
+    input: ClaimRequest,
+    tokenHash: Buffer,
+    der: Buffer,
+    helperKey: string | null,
+    now: Date,
+    correlationId: string,
+  ) {
+    const machineId = input.machineId;
+    if (machineId === undefined) throw new Error('windows room claim without machineId');
+    // Qator qulfi: parallel claim'lar `max_devices`dan oshib ketmasin.
+    const [token] = await tx
+      .select()
+      .from(chromeosEnrollmentTokens)
+      .where(
+        and(
+          eq(chromeosEnrollmentTokens.tokenHash, tokenHash),
+          eq(chromeosEnrollmentTokens.platform, 'windows'),
+          isNull(chromeosEnrollmentTokens.revokedAt),
+          gt(chromeosEnrollmentTokens.expiresAt, now),
+        ),
+      )
+      .for('update');
+    if (!token) return null;
+    const [existing] = await tx
+      .select({ id: devices.id })
+      .from(devices)
+      .where(and(eq(devices.siteId, token.siteId), eq(devices.machineId, machineId), isNull(devices.retiredAt)));
+    if (existing) throw new ApiError('conflict', 'Device is already enrolled', 'already_enrolled');
+    if (token.maxDevices !== null) {
+      const [enrolled] = await tx
+        .select({ n: count() })
+        .from(devices)
+        .where(and(eq(devices.chromeosTokenId, token.id), isNull(devices.retiredAt)));
+      if ((enrolled?.n ?? 0) >= token.maxDevices) {
+        throw new ApiError('conflict', 'Token device limit reached', 'token_device_limit');
+      }
+    }
+    const device = await this.#insertWindowsDevice(tx, token, input, der, helperKey, now, {
+      machineId,
+      chromeosTokenId: token.id,
+    });
+    await this.audit.write(
+      tx,
+      {
+        organizationId: device.organizationId,
+        siteId: device.siteId,
+        actorUserId: null,
+        action: 'device.claim',
+        targetType: 'device',
+        targetId: device.id,
+        result: 'succeeded',
+        details: { chromeosTokenId: token.id, hostname: device.hostname, via: 'room_token' },
+      },
+      correlationId,
+    );
+    return { deviceId: device.id, siteId: device.siteId, heartbeatIntervalSeconds: HEARTBEAT_INTERVAL_MS / 1000 };
   }
 
   // ChromeOS claim: token ko'p martalik (sarflanmaydi). Shu site'da shu machineId'li faol qurilma bo'lsa yangi qurilma
@@ -362,6 +450,7 @@ export class EnrollmentsService {
       .where(
         and(
           eq(chromeosEnrollmentTokens.tokenHash, tokenHash),
+          eq(chromeosEnrollmentTokens.platform, 'chromeos'),
           isNull(chromeosEnrollmentTokens.revokedAt),
           gt(chromeosEnrollmentTokens.expiresAt, now),
         ),
@@ -376,10 +465,16 @@ export class EnrollmentsService {
       .from(devices)
       .where(and(eq(devices.keyFingerprint, fingerprint), isNotNull(devices.retiredAt)));
     if (retired) throw new ApiError('conflict', 'Device is retired', 'device_retired');
-    const [existing] = await tx
-      .select()
+    const [found] = await tx
+      .select({ device: devices, tokenPlatform: chromeosEnrollmentTokens.platform })
       .from(devices)
+      .leftJoin(chromeosEnrollmentTokens, eq(chromeosEnrollmentTokens.id, devices.chromeosTokenId))
       .where(and(eq(devices.siteId, token.siteId), eq(devices.machineId, machineId), isNull(devices.retiredAt)));
+    // Windows MachineGuid sir emas: ChromeOS tokeni egasi uni yuborib Windows qurilma kalitini almashtira olmasin.
+    if (found && found.tokenPlatform !== 'chromeos') {
+      throw new ApiError('conflict', 'Device is already enrolled', 'already_enrolled');
+    }
+    const existing = found?.device;
     let device: typeof devices.$inferSelect | undefined;
     if (existing) {
       // Onlayn qurilmaning kalitini (tokeni bor va machineId'ni bilgan) boshqa birov tortib ololmaydi. Oddiy profil
@@ -453,9 +548,9 @@ export class EnrollmentsService {
     tokenHash: Buffer,
     reason: 'invalid_token' | 'invalid_proof' | 'invalid_helper_key' | 'invalid_helper_proof',
     correlationId: string,
-    platform?: 'chromeos',
+    platform?: ClaimRequest['platform'],
   ): Promise<never> {
-    const table = platform === 'chromeos' ? chromeosEnrollmentTokens : enrollments;
+    const table = platform !== undefined ? chromeosEnrollmentTokens : enrollments;
     const [known] = await this.db
       .select({ organizationId: table.organizationId, siteId: table.siteId, id: table.id })
       .from(table)
@@ -504,6 +599,7 @@ export class EnrollmentsService {
       roomId: row.roomId,
       status: row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= this.now() ? 'expired' : 'active',
       maxDevices: row.maxDevices,
+      platform: row.platform === 'windows' ? 'windows' : 'chromeos',
       expiresAt: row.expiresAt.toISOString(),
       createdAt: row.createdAt.toISOString(),
     };
