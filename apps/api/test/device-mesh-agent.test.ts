@@ -90,6 +90,32 @@ describe('GET /api/v1/device/mesh-agent', () => {
     });
   });
 
+  test('the 6th download of a device within an hour is 429 with no audit row; another device and the next hour are fine', async () => {
+    for (let i = 0; i < 5; i++) expect((await get()).status).toBe(200);
+    const audits = () => app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'mesh.agent_installer'));
+    expect(await audits()).toHaveLength(5);
+    const limited = await get();
+    expect(limited.status).toBe(429);
+    expect(limited.json.error.code).toBe('rate_limited');
+    expect(await audits()).toHaveLength(5);
+
+    const key = makeDeviceKey();
+    const other = { id: await seedDevice(app.db.db, orgId, siteId, key.publicKey), key };
+    const res = await deviceRequest(
+      app,
+      other.key,
+      other.id,
+      'GET',
+      '/api/v1/device/mesh-agent?arch=x64',
+      undefined,
+      ++now,
+    );
+    expect(res.status).toBe(200);
+
+    now += 3_600_000;
+    expect((await get()).status).toBe(200);
+  });
+
   test('unconfigured source answers 409 capability_unavailable', async () => {
     await boot(null);
     await app.db.reset();

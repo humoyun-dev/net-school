@@ -21,6 +21,8 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   mesh.nodes.clear();
+  mesh.groups.clear();
+  mesh.findGroupCalls = 0;
   await app.db.reset();
   ({ orgId, siteId, otherSiteId } = await seedOrg(app.db.db));
   await seedUser(app.db.db, orgId, 'admin1', [{ role: 'school_admin', siteId: null }]);
@@ -152,6 +154,36 @@ describe('POST /api/v1/device/mesh-binding/auto', () => {
     expect(res.status).toBe(409);
     expect(res.json.error.reason).toBe('mesh_node_not_found');
     expect(await app.db.db.select().from(meshBindings)).toHaveLength(0);
+  });
+
+  test('without an installer audit the group is found by the NetSchool site name', async () => {
+    await app.db.db.delete(auditEvents).where(eq(auditEvents.action, 'mesh.agent_installer'));
+    const d = await pc();
+    mesh.groups.set('NetSchool — Maktab 1 bino A', 'mesh//g1');
+    mesh.groups.set('NetSchool — Boshqa bino', 'mesh//elsewhere');
+    node('pc-01');
+    mesh.nodes.set('node-other-group', { domain: '', name: 'pc-01', online: true, group: 'mesh//elsewhere' });
+    expect((await auto(d)).json).toEqual({ meshNodeId: 'node-pc-01' });
+    expect(mesh.findGroupCalls).toBe(1);
+  });
+
+  test('no installer audit and no group by name is mesh_node_not_found', async () => {
+    await app.db.db.delete(auditEvents).where(eq(auditEvents.action, 'mesh.agent_installer'));
+    mesh.groups.set('NetSchool — Boshqa bino', 'mesh//g1');
+    const d = await pc();
+    node('pc-01');
+    const res = await auto(d);
+    expect(res.status).toBe(409);
+    expect(res.json.error.reason).toBe('mesh_node_not_found');
+    expect(mesh.findGroupCalls).toBe(1);
+    expect(await app.db.db.select().from(meshBindings)).toHaveLength(0);
+  });
+
+  test('an installer audit row makes the name lookup unnecessary', async () => {
+    const d = await pc();
+    node('pc-01');
+    expect((await auto(d)).status).toBe(200);
+    expect(mesh.findGroupCalls).toBe(0);
   });
 
   test('the latest installer audit decides the site group', async () => {

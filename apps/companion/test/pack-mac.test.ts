@@ -377,7 +377,8 @@ describe('macOS package', () => {
         Array.from({ length: 5000 }, (_, i) => ({ name: `Electron.app/x/${i}`, data: Buffer.from('x'), mode: 0o644 })),
       );
       await expect(pack('x64', '1.2.3', many, zipOut())).rejects.toThrow(/5000/);
-    });
+      // Oltita pack (5000 yozuvli zip bilan) ~1 s; to'liq to'plam yuklamasida 5 s'lik standart muddatdan oshib ketardi.
+    }, 30_000);
   });
 
   test('refuses test builds, a missing or non-macOS helper, and bundles without all helper apps', async () => {

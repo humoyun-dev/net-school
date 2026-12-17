@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type {
   ChromeosToken,
   ClaimRequest,
@@ -35,6 +35,8 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest()
 
 @Injectable()
 export class EnrollmentsService {
+  readonly #log = new Logger('Enrollments');
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly now: Clock,
@@ -330,14 +332,32 @@ export class EnrollmentsService {
       return result ?? this.#claimFailed(tokenHash, 'invalid_token', correlationId, input.platform);
     } catch (err) {
       // Kalit allaqachon boshqa qurilmada: tranzaksiya qaytdi, token sarflanmadi.
+      let refusal: ApiError | null = null;
       if (isUniqueViolation(err)) {
         // Parallel claim'lar (boshqa token) shu machineId'ni oldin yozdi.
-        if (violatedConstraint(err) === 'devices_site_machine_active') {
-          throw new ApiError('conflict', 'Device is already enrolled', 'already_enrolled');
-        }
-        throw new ApiError('conflict', 'Device key is already enrolled');
+        refusal =
+          violatedConstraint(err) === 'devices_site_machine_active'
+            ? new ApiError('conflict', 'Device is already enrolled', 'already_enrolled')
+            : new ApiError('conflict', 'Device key is already enrolled');
+      } else if (
+        err instanceof ApiError &&
+        (err.reason === 'already_enrolled' || err.reason === 'token_device_limit')
+      ) {
+        refusal = err;
       }
-      throw err;
+      if (!refusal) throw err;
+      // Rad etilgan xona tokeni claim'i audit'ga yoziladi (tranzaksiyadan tashqarida: qaytarilmaydi).
+      if (input.platform === 'windows') {
+        const reason = refusal.reason ?? 'key_already_enrolled';
+        // Token id'si targetId'da: AuditWriter `token` so'zi bor detail kalitlarini tashlab yuboradi.
+        try {
+          await this.#auditClaimFailure(tokenHash, 'windows', correlationId, { via: 'room_token', reason });
+        } catch {
+          // Audit yozilmasa ham mijoz asl 409 rad javobini oladi.
+          this.#log.warn(`device.claim audit write failed (${reason})`);
+        }
+      }
+      throw refusal;
     }
   }
 
@@ -430,7 +450,7 @@ export class EnrollmentsService {
         targetType: 'device',
         targetId: device.id,
         result: 'succeeded',
-        details: { chromeosTokenId: token.id, hostname: device.hostname, via: 'room_token' },
+        details: { enrollmentRef: token.id, hostname: device.hostname, via: 'room_token' },
       },
       correlationId,
     );
@@ -536,7 +556,7 @@ export class EnrollmentsService {
         targetType: 'device',
         targetId: device.id,
         result: 'succeeded',
-        details: { chromeosTokenId: token.id, hostname: device.hostname },
+        details: { enrollmentRef: token.id, hostname: device.hostname },
       },
       correlationId,
     );
@@ -550,6 +570,17 @@ export class EnrollmentsService {
     correlationId: string,
     platform?: ClaimRequest['platform'],
   ): Promise<never> {
+    await this.#auditClaimFailure(tokenHash, platform, correlationId, { reason });
+    throw new ApiError(reason.startsWith('invalid_helper') ? 'validation_failed' : 'unauthenticated');
+  }
+
+  // `device.claim` failed qatori; token ma'lum bo'lsa org/site/target shu tokendan (token qiymati hech qachon yozilmaydi).
+  async #auditClaimFailure(
+    tokenHash: Buffer,
+    platform: ClaimRequest['platform'] | undefined,
+    correlationId: string,
+    details: Record<string, unknown>,
+  ): Promise<void> {
     const table = platform !== undefined ? chromeosEnrollmentTokens : enrollments;
     const [known] = await this.db
       .select({ organizationId: table.organizationId, siteId: table.siteId, id: table.id })
@@ -565,11 +596,10 @@ export class EnrollmentsService {
         targetType: known ? 'enrollment' : undefined,
         targetId: known?.id,
         result: 'failed',
-        details: { reason },
+        details,
       },
       correlationId,
     );
-    throw new ApiError(reason.startsWith('invalid_helper') ? 'validation_failed' : 'unauthenticated');
   }
 
   #view(row: EnrollmentRow): Enrollment {

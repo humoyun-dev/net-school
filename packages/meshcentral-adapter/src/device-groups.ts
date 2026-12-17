@@ -10,11 +10,17 @@ interface MeshSummary {
   mtype: number;
 }
 
-// Shu nomdagi agent guruhi bo'lsa o'sha, bo'lmasa yangisi (service account huquqi bilan).
-export async function ensureDeviceGroup(client: MeshRequester, name: string): Promise<{ meshid: string }> {
+// Shu nomdagi agent guruhining mesh id'si; yo'q bo'lsa null (faqat o'qiydi, guruh yaratmaydi).
+export async function findDeviceGroup(client: MeshRequester, name: string): Promise<{ meshid: string } | null> {
   const reply = await client.request<{ meshes?: MeshSummary[] }>('meshes', {}, { correlate: 'tag' });
   const found = (reply.meshes ?? []).find((m) => m.name === name && m.mtype === AGENT_GROUP);
-  if (found) return { meshid: found._id };
+  return found ? { meshid: found._id } : null;
+}
+
+// Shu nomdagi agent guruhi bo'lsa o'sha, bo'lmasa yangisi (service account huquqi bilan).
+export async function ensureDeviceGroup(client: MeshRequester, name: string): Promise<{ meshid: string }> {
+  const found = await findDeviceGroup(client, name);
+  if (found) return found;
   const created = await client.request<{ meshid?: unknown }>('createmesh', { meshname: name, meshtype: AGENT_GROUP });
   if (typeof created.meshid !== 'string')
     throw new AdapterError('invalid_upstream_message', 'createmesh without meshid');

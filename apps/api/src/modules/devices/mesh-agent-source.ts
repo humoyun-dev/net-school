@@ -9,6 +9,9 @@ export interface MeshAgentSource {
 
 export const MESH_AGENT_SOURCE = Symbol('MESH_AGENT_SOURCE');
 
+// Bino guruhining nomi: o'rnatuvchi manbasi ham, avto-bog'lashdagi guruh qidiruvi ham shu nomdan foydalanadi.
+export const siteGroupName = (siteName: string): string => `NetSchool — ${siteName}`;
+
 const MAX_AGENT_BYTES = 64 * 1024 * 1024;
 
 // Service account bilan guruhni ta'minlaydi va o'rnatuvchini MeshCentral'dan CA va hostname tekshiruvi bilan oladi.

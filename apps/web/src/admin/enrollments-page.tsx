@@ -310,7 +310,8 @@ function IssueChromeosDialog(props: {
   const [roomId, setRoomId] = useState('');
   const windows = props.platform === 'windows';
   const [days, setDays] = useState(windows ? '1' : '30');
-  const [max, setMax] = useState('');
+  // Windows xonasi uchun standart chegara 40 (tahrirlanadi, bo'shatsa cheklanmaydi).
+  const [max, setMax] = useState(windows ? '40' : '');
   const n = Number(days);
   const m = Number(max);
   return (

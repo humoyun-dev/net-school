@@ -31,6 +31,8 @@ export interface DeviceManagementPort {
   listDevices(siteId: string): Promise<DeviceSnapshot[]>;
   // Node site scope'ida mavjudligini tekshiradi; upstream'da hech narsa o'zgartirmaydi.
   reconcileEnrollment(binding: DeviceBinding): Promise<EnrollmentResult>;
+  // Shu nomdagi qurilma guruhining mesh id'si; yo'q bo'lsa null. Faqat o'qiydi: guruh yaratmaydi.
+  findDeviceGroup(name: string): Promise<string | null>;
   subscribeDeviceEvents(handler: (event: DeviceEvent) => void): Unsubscribe;
   requestPowerAction(request: AuthorizedPowerRequest): Promise<PowerRequestResult>;
   forcePowerAction(request: AuthorizedForcedPowerRequest): Promise<void>;

@@ -16,6 +16,7 @@ import { closeRemoteSessions } from '../remote-sessions/closing.ts';
 import type { AuthenticatedDevice } from './device-verifier.ts';
 import { DevicesService } from './devices.service.ts';
 import { DEVICE_MANAGEMENT, type DeviceManagementFactory, requirePort, upstream } from './mesh.ts';
+import { siteGroupName } from './mesh-agent-source.ts';
 
 type SiteRow = typeof sites.$inferSelect;
 type DeviceRow = typeof devices.$inferSelect;
@@ -179,7 +180,8 @@ export class MeshBindingService {
     return { meshNodeId };
   }
 
-  // Bino guruhining mesh id'si: o'rnatuvchi (hub endpoint yoki CLI) oxirgi marta shu guruhdan berilgan (audit).
+  // Bino guruhining mesh id'si: o'rnatuvchi (hub endpoint yoki CLI) oxirgi marta shu guruhdan berilgan (audit);
+  // audit yo'q bo'lsa `NetSchool — <bino>` guruhi nomi bo'yicha (faqat o'qish, guruh yaratilmaydi).
   async #siteGroupId(site: SiteRow): Promise<string | null> {
     const [row] = await this.db
       .select({ details: auditEvents.details })
@@ -194,7 +196,9 @@ export class MeshBindingService {
       .orderBy(desc(auditEvents.at))
       .limit(1);
     const meshid = (row?.details as { meshid?: unknown } | undefined)?.meshid;
-    return typeof meshid === 'string' ? meshid : null;
+    if (typeof meshid === 'string') return meshid;
+    const { port } = requirePort(this.factory, this.config.meshInstanceId, site);
+    return upstream(() => port.findDeviceGroup(siteGroupName(site.name)));
   }
 
   // Qo'lda (admin) va avtomatik yo'l uchun umumiy: node'ni adapter orqali tekshirib, `mesh_bindings` qatorini yozadi.
