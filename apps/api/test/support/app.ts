@@ -5,6 +5,7 @@ import { makeCert } from '@netschool/test-support';
 import { createApp } from '../../src/app.ts';
 import type { CampusConfig } from '../../src/config/config.ts';
 import type { DeviceManagementFactory } from '../../src/modules/devices/mesh.ts';
+import type { MeshAgentSource } from '../../src/modules/devices/mesh-agent-source.ts';
 import type { MeshLink } from '../../src/modules/health/health.controller.ts';
 import type { RemoteUpstream } from '../../src/modules/remote-sessions/remote-gateway.ts';
 import { createTestDb, type TestDb } from './db.ts';
@@ -52,6 +53,8 @@ export async function startTestApp(
     controllers?: Type[];
     db?: TestDb;
     deviceManagement?: DeviceManagementFactory | null;
+    // Soxta MeshAgent o'rnatuvchisi; berilmasa (undefined) config.mesh'dan, null — o'chiq.
+    meshAgents?: MeshAgentSource | null;
     // Soxta remote upstream; berilmasa gateway o'chiq. Gateway listener'ini test o'zi ochadi (listen).
     remote?: RemoteUpstream | null;
     // Soxta MeshCentral ulanish holati (healthz); berilmasa `mesh: disabled`.
@@ -107,6 +110,7 @@ export async function startTestApp(
       now: opts.now,
       controllers: opts.controllers,
       deviceManagement: opts.deviceManagement ?? null,
+      meshAgents: opts.meshAgents,
       remote,
       mesh: opts.mesh ?? null,
       workers: opts.workers ?? false,

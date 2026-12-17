@@ -12,6 +12,7 @@ import { DevicesService } from './devices.service.ts';
 import { EnrollmentsController } from './enrollments.controller.ts';
 import { CLAIM_THROTTLE, EnrollmentsService } from './enrollments.service.ts';
 import { HelperController } from './helper.controller.ts';
+import { MeshAgentController } from './mesh-agent.controller.ts';
 import { MeshBindingController } from './mesh-binding.controller.ts';
 import { MeshBindingService } from './mesh-binding.service.ts';
 import { PresenceService } from './presence.service.ts';
@@ -24,6 +25,7 @@ import { PresenceService } from './presence.service.ts';
     HelperController,
     DevicesController,
     MeshBindingController,
+    MeshAgentController,
   ],
   providers: [
     Access,

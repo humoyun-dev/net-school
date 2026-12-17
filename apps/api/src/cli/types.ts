@@ -1,10 +1,6 @@
 import type { CampusConfig } from '../config/config.ts';
 import type { Db, DbDriver } from '../db/client.ts';
-
-// MeshCentral'dan agent o'rnatuvchisi (main.ts'da haqiqiy klient; testda soxta). null — MeshCentral sozlanmagan.
-export interface MeshAgentSource {
-  installer(groupName: string, arch: 'x64' | 'arm64'): Promise<{ meshid: string; bytes: Buffer }>;
-}
+import type { MeshAgentSource } from '../modules/devices/mesh-agent-source.ts';
 
 export interface CliEnv {
   db: Db;
