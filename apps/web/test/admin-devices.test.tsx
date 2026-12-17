@@ -238,16 +238,30 @@ describe('enrollment tokens page', () => {
     fireEvent.change(within(d).getByLabelText('Xona'), { target: { value: ROOM } });
     // Standart muddat — 1 kun.
     expect((within(d).getByLabelText('Muddati (kun)') as HTMLInputElement).value).toBe('1');
+    // Standart chegara — 40 kompyuter.
+    expect((within(d).getByLabelText('Kompyuterlar chegarasi (ixtiyoriy)') as HTMLInputElement).value).toBe('40');
     fireEvent.click(within(d).getByRole('button', { name: "Qo'shish" }));
     expect(await screen.findByText(`setup.cmd --hub ${location.origin} --token nsk_zzz --ca hub-ca.pem`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Buyruqni nusxalash' })).toBeTruthy();
     expect(sent[0]).toEqual({
       method: 'POST',
       path: '/api/v1/enrollments/chromeos',
-      body: { siteId: SITE, roomId: ROOM, expiresInDays: 1, platform: 'windows' },
+      body: { siteId: SITE, roomId: ROOM, expiresInDays: 1, maxDevices: 40, platform: 'windows' },
     });
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Yopish' }));
     await waitFor(() => expect(screen.queryByText(/nsk_zzz/)).toBeNull());
     expect(document.body.innerHTML).not.toContain('nsk_');
+  });
+
+  test('the Windows default of 40 can be cleared for an unlimited token', async () => {
+    const { sent } = renderPage(<EnrollmentsPage />, siteIt, fake());
+    await screen.findByText('Ishlatilgan');
+    await press('Windows xona tokeni');
+    const d = await dialog();
+    fireEvent.change(within(d).getByLabelText('Kompyuterlar chegarasi (ixtiyoriy)'), { target: { value: '' } });
+    fireEvent.click(within(d).getByRole('button', { name: "Qo'shish" }));
+    await screen.findByText(/setup\.cmd --hub/);
+    expect(sent[0]?.body).toEqual({ siteId: SITE, expiresInDays: 1, platform: 'windows' });
   });
 
   test('token list shows the platform badge', async () => {
