@@ -135,7 +135,7 @@ Helper har boshqariladigan kompyuterda **majburiy** (§7.1, ADR 0007): quvvat, d
 
 Companion va helper orasida ACL bilan himoyalangan named pipe yoki Unix socket ishlatiladi. Peer identity va xabar schema’si tekshiriladi; umumiy “shell(command)” endpoint bo‘lmaydi. Electron renderer sandbox, contextIsolation va cheklangan preload IPC bilan ishlaydi. Rendererga DB, private key yoki MeshCentral admin credential berilmaydi.
 
-Enrollment bir martalik, qisqa muddatli maktab tokeni va qurilmaning o‘zida yaratilgan kalit bilan amalga oshiriladi. Companion identity va MeshAgent node bog‘lanishi admin-enrollment jarayonida tasdiqlanadi; hostname/IP tengligiga qarab avtomatik ishonilmaydi. Qurilma o‘zini boshqa maktabga yoki boshqa node’ga bog‘lay olmaydi. O‘quvchi darsga qo‘shilish kodi enrollment secret yoki remote-admin password emas.
+Enrollment bir martalik, qisqa muddatli maktab tokeni va qurilmaning o‘zida yaratilgan kalit bilan amalga oshiriladi. Companion identity va MeshAgent node bog‘lanishi admin-enrollment jarayonida tasdiqlanadi; hostname/IP tengligiga qarab avtomatik ishonilmaydi *(istisno — [ADR 0031](../adr/0031-one-step-setup.md), egasi 2026-12-17 da tasdiqlagan: ro'yxatdan o'tgan qurilma o'zini faqat o'z binosining NetSchool guruhidagi, bog'lanmagan, onlayn va kompyuter nomi aniq bitta mos keladigan tugunga bog'lay oladi)*. Qurilma o‘zini boshqa maktabga yoki boshqa node’ga bog‘lay olmaydi. O‘quvchi darsga qo‘shilish kodi enrollment secret yoki remote-admin password emas.
 
 ## 7. “Barcha OS” — qo‘llab-quvvatlash modeli
 
