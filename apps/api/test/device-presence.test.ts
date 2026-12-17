@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { auditEvents, deviceCapabilities, devices } from '../src/db/schema.ts';
+import { ThumbnailWatch } from '../src/modules/thumbnails/thumbnail-watch.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
 import { type DeviceKey, deviceRequest, makeDeviceKey, seedDevice } from './support/device.ts';
 import { endLesson, startLesson } from './support/lesson.ts';
@@ -82,6 +83,35 @@ describe('device presence', () => {
       lesson: null,
       policy: { baseline: { org: 0, site: 0 }, lesson: null },
     });
+  });
+
+  test('heartbeat asks a watched device for thumbnails and stops after the last viewer leaves', async () => {
+    const watch = app.get<ThumbnailWatch>(ThumbnailWatch);
+    const beat = () => send('POST', '/api/v1/device/heartbeat', {});
+    expect((await beat()).json.thumbnails).toBeUndefined();
+    const first = watch.watch([deviceId]);
+    const second = watch.watch([deviceId]);
+    expect((await beat()).json).toMatchObject({ lesson: null, thumbnails: { intervalMs: 1000, maxWidth: 480 } });
+    first();
+    first(); // qaytgan funksiya bir marta ishlaydi
+    expect((await beat()).json.thumbnails).toBeDefined();
+    second();
+    expect((await beat()).json.thumbnails).toBeUndefined();
+  });
+
+  test('a watched lesson device gets only the lesson directive', async () => {
+    const roomId = await seedRoom(app.db.db, orgId, siteId, '101');
+    await seedUser(app.db.db, orgId, 'teacher1', [{ role: 'teacher', siteId }], { roomIds: [roomId] });
+    const teacher = await loginAs(app, 'teacher1');
+    const k = makeDeviceKey();
+    const id = await seedDevice(app.db.db, orgId, siteId, k.publicKey, { roomId });
+    const release = app.get<ThumbnailWatch>(ThumbnailWatch).watch([id]);
+    await startLesson(app, teacher, roomId);
+    now += 1;
+    const res = await deviceRequest(app, k, id, 'POST', '/api/v1/device/heartbeat', {}, now);
+    expect(res.json.thumbnails).toBeUndefined();
+    expect(res.json.lesson.thumbnails).toEqual({ intervalMs: 1000, maxWidth: 480 });
+    release();
   });
 
   test('capability change is stored and audited once', async () => {

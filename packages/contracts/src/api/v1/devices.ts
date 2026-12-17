@@ -109,6 +109,11 @@ export const claimResponseSchema = z.object({
 });
 
 export const heartbeatRequestSchema = z.strictObject({});
+// Miniatura yo'riqnomasi: interval va kenglikni server beradi.
+export const thumbnailDirectiveSchema = z.object({
+  intervalMs: z.int().positive(),
+  maxWidth: z.int().min(160).max(480),
+});
 // Overlay faqat lease ichida turadi: server javob bermasa qurilma uni o'zi olib tashlaydi (spec §10).
 export const heartbeatLessonSchema = z.object({
   id: z.uuid(),
@@ -119,7 +124,7 @@ export const heartbeatLessonSchema = z.object({
     leaseSeconds: z.int().positive(),
   }),
   // Faqat faol darsda; null — miniatura so'ralmaydi. Interval va kenglikni server beradi.
-  thumbnails: z.object({ intervalMs: z.int().positive(), maxWidth: z.int().min(160).max(480) }).nullable(),
+  thumbnails: thumbnailDirectiveSchema.nullable(),
   // Qurilmaning ochiq yordam so'rovi (Task 2 to'ldiradi).
   helpRequest: z.object({ id: z.uuid(), raisedAt: timestamp }).nullable(),
   // P2a: joriy ko'rsatuv id'si (yo'q bo'lsa null) — qurilma `/device/show`dan tomosha tokenini oladi; id
@@ -130,6 +135,8 @@ export type HeartbeatLesson = z.infer<typeof heartbeatLessonSchema>;
 export const heartbeatResponseSchema = z.object({
   heartbeatIntervalSeconds: z.literal(10),
   lesson: heartbeatLessonSchema.nullable(),
+  // Darssiz, lekin admin kuzatayotgan qurilma uchun (eski hub yubormaydi).
+  thumbnails: thumbnailDirectiveSchema.optional(),
   // P2c: siyosat versiyalari ishorasi (eski hub yubormaydi).
   policy: policyHintSchema.optional(),
 });

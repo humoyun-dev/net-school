@@ -84,6 +84,8 @@ export class CompanionAgent {
   #sentReport: string | null = null;
   #thumbnailCapability: ThumbnailCapability = 'available';
   #directive: Directive | null = null;
+  // undefined — hali heartbeat bo'lmagan: birinchi heartbeat oqimni qayta ulamaydi.
+  #lessonId: string | null | undefined;
 
   constructor(deps: AgentDeps, opts: AgentOptions = {}) {
     this.#deps = deps;
@@ -148,12 +150,18 @@ export class CompanionAgent {
         // Siyosatni olish xatosi heartbeat'ni buzmaydi: keyingi ishorada qayta urinadi, kesh qoladi.
         await this.#deps.policy?.onHint(hb.policy).catch(() => undefined);
         await this.#deps.show?.onHeartbeat(hb.lesson?.show ?? null);
-        this.#directive = hb.lesson?.thumbnails ?? null;
+        // Dars yo'riqnomasi birinchi; darssiz admin kuzatuvi yuqori darajadagi yo'riqnoma beradi.
+        this.#directive = hb.lesson?.thumbnails ?? hb.thumbnails ?? null;
+        const lessonId = hb.lesson?.id ?? null;
+        // Hub soketni eski doiraga bog'lagan: start() ishlab turgan oqimda no-op, shuning uchun avval stop().
+        if (this.#directive && this.#lessonId !== undefined && lessonId !== this.#lessonId)
+          this.#deps.thumbnails?.stop();
+        this.#lessonId = lessonId;
         this.#status = {
           ...this.#status,
           hub: 'online',
           lastSeenAt: Date.now(),
-          lessonId: hb.lesson?.id ?? null,
+          lessonId,
           help: hb.lesson?.helpRequest ?? null,
         };
         this.#syncThumbnails();

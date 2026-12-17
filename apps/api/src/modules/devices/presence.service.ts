@@ -13,6 +13,7 @@ import { liveShow } from '../media/livekit.ts';
 import { PolicyDeliveryService } from '../policy/policy-delivery.service.ts';
 import { suspensionsOf } from '../policy/suspension.service.ts';
 import { pendingSoftwareOf } from '../software/rollout.service.ts';
+import { ThumbnailWatch } from '../thumbnails/thumbnail-watch.ts';
 import { AgentStatus } from './agent-status.ts';
 import type { AuthenticatedDevice } from './device-auth.guard.ts';
 
@@ -39,6 +40,7 @@ export class PresenceService {
     @Inject(HelpRequestsService) private readonly help: HelpRequestsService,
     @Inject(PolicyDeliveryService) private readonly policy: PolicyDeliveryService,
     @Inject(AgentStatus) private readonly agents: AgentStatus,
+    @Inject(ThumbnailWatch) private readonly watch: ThumbnailWatch,
   ) {}
 
   // Qurilmaning faol darsi va uning overlay holati (yo'q bo'lsa null). Heartbeat va helper lock-state bitta so'rovdan foydalanadi.
@@ -123,6 +125,10 @@ export class PresenceService {
             show: joined.show,
           }
         : null,
+      // Darsda yo'riqnoma `lesson.thumbnails`da; darssiz faqat admin kuzatayotgan qurilmaga.
+      ...(!joined && this.watch.isWatched(device.id)
+        ? { thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH } }
+        : {}),
       policy: await this.policy.hintOf(device, joined?.lessonId ?? null),
     };
   }
