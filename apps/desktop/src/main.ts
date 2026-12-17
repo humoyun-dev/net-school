@@ -47,6 +47,13 @@ async function open(): Promise<void> {
     event.preventDefault();
     window.hide();
   });
+  // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
+  window.on('query-session-end', () => {
+    quitting = true;
+  });
+  window.on('session-end', () => {
+    quitting = true;
+  });
   const hub = configuredHub();
   if (!hub) {
     const file = join(app.getPath('userData'), 'config.json');
@@ -70,7 +77,18 @@ async function open(): Promise<void> {
   }
 }
 
+// Trayga tushgan birinchi nusxa bor bo'lsa, ikkinchi ishga tushirish uni ko'rsatadi (ikkinchi tray belgisi yo'q).
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 void app.whenReady().then(async () => {
+  if (!primary) return;
   const hub = configuredHub();
   const allowed = (permission: string, from: string) =>
     hub !== null && allowedPermission(permission) && sameHost(from, hub);
@@ -82,7 +100,7 @@ void app.whenReady().then(async () => {
   session.defaultSession.setDisplayMediaRequestHandler(
     async (request, callback) => {
       try {
-        if (hub === null || !sameOrigin(request.securityOrigin, hub)) return callback({});
+        if (hub === null || !sameOrigin(request.securityOrigin, hub)) return callback(null);
         const sources = await desktopCapturer.getSources({
           types: ['screen'],
           thumbnailSize: { width: 320, height: 180 },
@@ -92,14 +110,13 @@ void app.whenReady().then(async () => {
           () => openScreenPicker(sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() }))),
         );
         const source = chosen && sources.find((s) => s.id === chosen.id);
-        callback(source ? { video: source } : {});
+        callback(source ? { video: source } : null);
       } catch {
-        callback({}); // har qanday xato (picker yopilishi ham) rad etadi, handler'dan tashqariga chiqmaydi
+        callback(null); // har qanday xato (picker yopilishi ham) rad etadi, handler'dan tashqariga chiqmaydi
       }
     },
     { useSystemPicker: false },
   );
-  await open();
   const toggle = () => {
     if (!mainWindow) return;
     if (mainWindow.isVisible()) mainWindow.hide();
@@ -108,6 +125,7 @@ void app.whenReady().then(async () => {
       mainWindow.focus();
     }
   };
+  // Tray oynadan oldin: hub javob bermasa `loadURL` uzoq kutadi va shu payt oyna yopilsa ham ko'rsatish/chiqish yo'li bo'lsin.
   _tray = createTray({
     hub,
     onToggle: toggle,
@@ -116,6 +134,11 @@ void app.whenReady().then(async () => {
       app.quit();
     },
   });
+  try {
+    await open();
+  } catch (err) {
+    console.error(err); // tray tirik qoladi: "Chiqish" ishlaydi
+  }
 });
 // Tray ilovani tirik tutadi: oxirgi oyna yopilsa ham chiqilmaydi.
 app.on('window-all-closed', () => {});
