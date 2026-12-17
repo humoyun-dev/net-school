@@ -16,7 +16,7 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 ## Cheklovlar
 
 - UDP media, TURN va "cheklangan UDP" qabul bandi sinalmagan; 30 qabul qiluvchida yuk o'lchanmagan.
-- Desktop qobig'idan ekran ulashib bo'lmaydi — brauzer panelidan.
+- Desktop qobig'idan ulashish dastlab ishlamas edi; 2026-12-17 dan ishlaydi (pastdagi qo'shimcha). Haqiqiy PC'da sinalmagan.
 - Ovoz uzatilmaydi.
 - Haqiqiy Windows kompyuterida sinalmagan; tomosha oynasining bloklash overlay'iga nisbatan tartibi ham.
 - LiveKit kaliti `.env`da va `docker inspect`da ko'rinadi (`secrets/` + `key_file`ga o'tkazish mumkin).
@@ -31,3 +31,9 @@ Sana: 2026-12-08 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 - Haqiqiy ekranni olish (Windows) hali sinalmagan: uchdan-uchga sinovda ekran o'rniga rasm uzatiladi.
 - Yangilash tartibi: avval hub, keyin kompyuterlar. Eski Companion taqdim eta olmaydi.
 
+## Desktop qobig'idan ekran ulashish (2026-12-17)
+
+- O'qituvchi ekranini endi desktop qobig'idan (`apps/desktop`) ham ulashishi mumkin, faqat brauzer panelidan emas. Qobiq `session.setDisplayMediaRequestHandler` orqali panelning mavjud `getDisplayMedia` chaqiruvini bajaradi; panel kodi o'zgarmagan.
+- Bitta ekran bo'lsa avtomatik tanlanadi; bir nechta bo'lsa (proyektor + monitor) kichik tanlash oynasi chiqadi. Bekor qilish, ekran yo'qligi yoki xato bo'lsa ulashish rad etiladi.
+- Butun ekran, faqat video; ovoz uzatilmaydi (yuqoridagi cheklov o'zgarmaydi).
+- Qolgan xavf: tray, oynani trayga yopish, ko'p monitorli tanlash oynasi va Windows o'chirilishi/chiqishida ilovaning yopilishi haqiqiy Windows kompyuterida sinalmagan. Dizayn: [tray va ulashish](../superpowers/specs/2026-12-17-teacher-desktop-tray-share-design.md).

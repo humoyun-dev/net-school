@@ -11,4 +11,16 @@ pnpm --filter @netschool/desktop build && pnpm --filter @netschool/desktop start
 pnpm test:e2e:desktop   # haqiqiy Electron (displey kerak)
 ```
 
-Yo'q: tray, ekran ulashish (P2a bilan), imzolangan installer (P2e).
+## Tray
+
+- Tray belgisi va menyusi: Ko'rsatish/Yashirish, hub manzili, Chiqish.
+- Oynani yopish ilovani o'chirmaydi, uni trayga yashiradi. Ilova faqat tray "Chiqish"i yoki OS o'chirilishi/chiqishi (Windows `session-end`) bilan yopiladi.
+- Bitta nusxa: ikkinchi ishga tushirish mavjud oynani ko'rsatadi.
+
+## Ekran ulashish
+
+- Panelning mavjud `getDisplayMedia` tugmasi endi qobiq ichida ham ishlaydi (`setDisplayMediaRequestHandler`); panel kodi o'zgarmagan.
+- Bitta ekran bo'lsa avtomatik; bir nechta (proyektor + monitor) bo'lsa kichik oyna ekranni tanlatadi. Bekor qilish, ekran yo'qligi yoki xato bo'lsa ulashish rad etiladi.
+- Faqat video, ovoz yo'q. Dizayn: [spec](../../docs/superpowers/specs/2026-12-17-teacher-desktop-tray-share-design.md).
+
+Yo'q: imzolangan installer (sertifikat kerak, P2e). Tray va ulashish haqiqiy Windows kompyuterida hali sinalmagan.
