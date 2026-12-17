@@ -101,6 +101,8 @@ services:
       FILES_DIR: /var/lib/netschool/files
       # Dars ekran yozuvi (monitoring). Bu qatorni olib tashlash yozuvni o'chiradi.
       RECORDINGS_DIR: /var/lib/netschool/recordings
+      # Yozuvlar uchun hub bo'yicha jami joy (bayt); bo'sh — 1 TiB. Hub diskidan kichik qiling.
+      RECORDINGS_QUOTA_BYTES: ${RECORDINGS_QUOTA_BYTES:-}
       # O'rnatishga ruxsat berilgan noshir sertifikatlari (vergul bilan); bo'sh — hech narsa tarqatilmaydi.
       SOFTWARE_PUBLISHERS: ${SOFTWARE_PUBLISHERS:-}
       # NetSchool'ning o'zini yangilash: reliz ochiq kaliti (pnpm release:keygen); bo'sh — o'chiq.
