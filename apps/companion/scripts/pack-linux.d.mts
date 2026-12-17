@@ -18,6 +18,8 @@ export function packLinux(opts: {
   outDir: string;
   getElectronZip: (opts: { version: string; arch: string }) => Promise<Buffer>;
   pkgVersion: string;
+  // Berilsa: Companion katalogiga nisbatan yo'llar + ildizda netschool-helper bilan yangilanish zip'i yoziladi.
+  updateZipOut?: string;
   version?: string;
   build?: (req: BuildRequest) => void | Promise<void>;
-}): Promise<{ deb: string; rpm: string }>;
+}): Promise<{ deb: string; rpm: string; updateZip?: string }>;

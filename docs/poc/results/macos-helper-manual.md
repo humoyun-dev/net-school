@@ -56,6 +56,10 @@ Natija: `pending` | `ha` | `yo'q` | `qisman` | `not_tested` (mashina yo'q).
 | 35 | Yangilash: yangi `.pkg`ni ustidan o'rnatish | `helper.key` va `device.json` saqlanadi, qayta `enroll` kerak emas; `.app` `/Library/NetSchool/companion`da yangilanadi (relocatable emas); daemon qayta yuklanadi; ad-hoc imzo har yangilashda cdhash'ni o'zgartiradi, shuning uchun Screen Recording (TCC) ruxsati yangilashdan keyin qayta so'ralishi mumkin: haqiqiy Mac'da tekshirilsin va natija yozilsin | pending |
 | 36 | O'chirish: `sudo /Library/NetSchool/helper/netschool-helper uninstall`, so'ng `sudo pkgutil --forget uz.netschool.pkg`, so'ng `sudo rm -rf /Library/NetSchool` (helper uninstall `enroll` va papkani qoldiradi) | 25-qator natijasi; `/Library/NetSchool` yo'q; `pkgutil --pkgs \| grep netschool` bo'sh; qayta `installer -pkg` toza o'rnatadi | pending |
 | 37 | Gatekeeper: `.pkg`ni Finder'da ochish; boshqa Mac'dan yuklangan (quarantine) `.pkg` va `.app` | Imzosiz `.pkg`ni Finder to'sadi (shuning uchun `installer`/MDM); `installer` bilan o'rnatilgan ad-hoc `.app` ishga tushishi yoki to'silishi yoziladi; Developer ID/notarizatsiya P2e'da sertifikat kelgach | pending |
+| 38 | Paneldan yangilash: `release.mjs build --os darwin` `.nsu`ini yuklash, "Yangilash" bitta Mac'ga | Natija `done`; `/Library/NetSchool/helper.old` yo'q, `companion.old` ataylab qoladi; o'rnatuvchi helper `bootout`idan omon qoladi (`Setsid`) — `update.log`da `install` oxirigacha | pending |
+| 39 | Orqaga qaytish: ataylab buzilgan reliz | 3 daqiqadan keyin eski helper qaytadi (`bootout` → `*.old` → `bootstrap`), natija `rolled_back` | pending |
+| 40 | Ishlayotgan Companion yangilangach | ~1 daqiqada yopiladi va LaunchAgent yangi versiyada ochadi; Screen Recording ruxsati saqlanadimi yozib qo'ying | pending |
+| 41 | Aralash xona: Intel va Apple Silicon Mac, bitta arxitekturali `.nsu` | Mos kelmaydigan Mac `arch_mismatch`, rollout pauza qilmaydi | pending |
 
 ## Natijalar
 

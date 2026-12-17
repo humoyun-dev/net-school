@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { makeBundle, rawPublicKey } from '../../companion/scripts/bundle.mjs';
-import { devices, softwareActions } from '../src/db/schema.ts';
+import { deviceCapabilities, devices, softwareActions } from '../src/db/schema.ts';
 import { readBundle } from '../src/modules/software/bundle.ts';
 import { MaintenanceWorker } from '../src/modules/workers/maintenance.worker.ts';
 import { startTestApp, type TestApp } from './support/app.ts';
@@ -20,8 +20,8 @@ import { seedOrg, seedRoom, seedUser } from './support/seed.ts';
 const dir = mkdtempSync(join(tmpdir(), 'ns-update-'));
 const release = generateKeyPairSync('ed25519');
 const stranger = generateKeyPairSync('ed25519');
-const bundle = (key = release.privateKey, version = 'v2', os?: string) =>
-  makeBundle({ zip: randomBytes(500), privateKey: key, version, sequence: 1_800_000_000, arch: 'amd64', os });
+const bundle = (key = release.privateKey, version = 'v2', os?: string, arch = 'amd64') =>
+  makeBundle({ zip: randomBytes(500), privateKey: key, version, sequence: 1_800_000_000, arch, os });
 
 let now = 1_800_000_000_000;
 let app: TestApp;
@@ -133,6 +133,27 @@ describe('update package os', () => {
     expect(await run(windows, 'linux')).toMatchObject({ status: 'failed', code: 'os_mismatch' });
     expect(await run(windows, 'windows')).toMatchObject({ status: 'pending' });
     expect(await run(linux, 'linux')).toMatchObject({ status: 'pending' });
+  });
+});
+
+describe('update package arch', () => {
+  // Aralash Intel / Apple Silicon xonada birinchi partiya muvaffaqiyatsiz bo'lib to'xtab qolmasin.
+  test('an update action skips devices whose processor differs from the bundle arch (arch_mismatch)', async () => {
+    const amd64 = (await upload(bundle(release.privateKey, 'mac-amd', 'darwin'))).json;
+    const arm64 = (await upload(bundle(release.privateKey, 'mac-arm', 'darwin', 'arm64'))).json;
+    const run = async (pkg: { id: string }, architecture: string | null) => {
+      if (architecture === null) await app.db.db.delete(deviceCapabilities);
+      else await setCapabilities(app.db.db, orgId, pc.id, {}, 'macos', architecture);
+      const res = await call('POST', '/software/actions', boss, { ...body(pkg.id), confirmDeviceCount: 1 }, idem());
+      expect(res.status).toBe(202);
+      return (await call('GET', `/software/actions/${res.json.id}`, boss)).json.targets[0];
+    };
+    expect(await run(amd64, 'x64')).toMatchObject({ status: 'pending' });
+    expect(await run(amd64, 'arm64')).toMatchObject({ status: 'failed', code: 'arch_mismatch' });
+    expect(await run(arm64, 'x64')).toMatchObject({ status: 'failed', code: 'arch_mismatch' });
+    expect(await run(arm64, 'arm64')).toMatchObject({ status: 'pending' });
+    expect(await run(amd64, 'ia32')).toMatchObject({ status: 'pending' });
+    expect(await run(amd64, null)).toMatchObject({ status: 'pending' });
   });
 });
 

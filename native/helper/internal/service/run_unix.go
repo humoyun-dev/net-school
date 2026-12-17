@@ -128,7 +128,8 @@ func newUnixService(e unixEnv) *Service {
 }
 
 // newUnixSoftwareAgent P2d dastur agenti: hub (helper kaliti), helper katalogidagi jurnal va yuklanmalar, Linux/macOS
-// o'rnatuvchisi. O'zini yangilash (P2e) yo'q: `update` amali `failed/not_supported`.
+// o'rnatuvchisi. `update` amali o'zini yangilaydi (Windows bilan bir xil paket oqimi, selfupdate_unix.go); dev build'da
+// (kalit yo'q) `failed/not_supported`.
 func newUnixSoftwareAgent(e unixEnv, h SoftwareHub) *SoftwareAgent {
 	p := e.Paths
 	return NewSoftwareAgent(SoftwareDeps{
@@ -136,9 +137,14 @@ func newUnixSoftwareAgent(e unixEnv, h SoftwareHub) *SoftwareAgent {
 		Report: func(ctx context.Context, id string, r software.Result) error {
 			return h.ReportSoftwareResult(ctx, id, r)
 		},
-		Open: func() (*software.Journal, error) { return software.OpenJournal(p.SoftwareJournal) },
+		Open:   func() (*software.Journal, error) { return software.OpenJournal(p.SoftwareJournal) },
+		Booted: unixBooted(p),
+		Alive:  unixAlive(p, e.Log),
 		Run: func(ctx context.Context, a hub.SoftwareAction) (software.Result, error) {
 			fetch := func(ctx context.Context, w io.Writer) error { return h.Download(ctx, a.SHA256, w) }
+			if a.Type == "update" {
+				return runUnixUpdate(ctx, p, h, a, fetch, func(dir string) error { return startUnixInstaller(dir, p.UpdateLog) })
+			}
 			pkg := software.Package{Type: a.Type, Format: a.Format, SHA256: a.SHA256, Size: a.Size}
 			return software.ExecuteUnix(ctx, pkg, p.Packages, fetch, e.Installer)
 		},

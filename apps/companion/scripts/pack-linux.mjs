@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appPayloadEntries, assertNotTestBuild, readHelper, runPackCli } from './pack-common.mjs';
 import { ELECTRON_VERSION, flipFuses } from './pack-win.mjs';
-import { readZip } from './zip.mjs';
+import { readZip, writeZip } from './zip.mjs';
 
 const ROOT = '/opt/netschool';
 const COMPANION = `${ROOT}/companion`;
@@ -190,6 +190,7 @@ export async function packLinux({
   outDir,
   getElectronZip,
   pkgVersion,
+  updateZipOut,
   version = ELECTRON_VERSION,
   build = dockerBuild,
 }) {
@@ -242,7 +243,22 @@ export async function packLinux({
     const rpm = join(outDir, `netschool-${pkgVersion}-1.${rpmArch}.rpm`);
     await build({ kind: 'deb', stage, out: deb, rpmArch });
     await build({ kind: 'rpm', stage, out: rpm, rpmArch });
-    return { deb, rpm };
+    let updateZip;
+    if (updateZipOut) {
+      // Yangilanish zip'i: Companion katalogiga nisbatan yo'llar + ildizda helper (enroll kirmaydi).
+      // chrome-sandbox 4755 saqlanadi: helper ochishda setuid'ni olib tashlaydi, o'rnatishda qayta qo'yadi.
+      const entries = files.flatMap((f) => {
+        const mode = Number.parseInt(f.mode, 8);
+        if (f.path === HELPER) return [{ name: 'netschool-helper', data: f.data, mode }];
+        if (f.path.startsWith(`${COMPANION}/`))
+          return [{ name: f.path.slice(COMPANION.length + 1), data: f.data, mode }];
+        return [];
+      });
+      mkdirSync(dirname(updateZipOut), { recursive: true });
+      writeFileSync(updateZipOut, writeZip(entries));
+      updateZip = updateZipOut;
+    }
+    return { deb, rpm, updateZip };
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -259,4 +275,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = await runPackCli({ platform: 'linux', tmpPrefix: 'companion-linux-', pack: packLinux });
   console.log(out.deb);
   console.log(out.rpm);
+  if (out.updateZip) console.log(out.updateZip);
 }

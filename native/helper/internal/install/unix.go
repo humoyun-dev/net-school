@@ -32,6 +32,8 @@ type Unix struct {
 	// Have buyruq bormi; nil — syscmd bilan tekshiriladi (testlar uchun).
 	Have func(name string) bool
 	Self string // o'rnatilayotgan helper binary'si
+	// WaitConfirmed `--confirm`da yangi helper hub'ga yetganini kutadi (path — update-alive); nil — umumiy waitConfirmed.
+	WaitConfirmed func(path string, out io.Writer) error
 }
 
 // Commander tizim buyruqlari (systemctl, launchctl) porti: testlarda soxta.
@@ -83,10 +85,11 @@ const (
 )
 
 // SystemdUnit helper xizmati unit'i. StartLimitIntervalSec=0: 1 s kechikish bilan qayta ishga tushish systemd'ning
-// start chegarasiga (10 s'da 5) tushib to'xtab qolmasin.
+// start chegarasiga (10 s'da 5) tushib to'xtab qolmasin. KillMode=mixed: to'xtatishda SIGTERM faqat helper'ga boradi
+// (cgroup'dagi `systemd-run --wait` mijozi o'rnatuvchi tugamasdan o'lmaydi), helper chiqqach qolganlari SIGKILL oladi.
 func SystemdUnit(exe string) string {
 	return "[Unit]\nDescription=NetSchool Helper\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n\n" +
-		"[Service]\nType=simple\nUser=root\nExecStart=" + exe + " run\nRestart=always\nRestartSec=1\n\n" +
+		"[Service]\nType=simple\nUser=root\nExecStart=" + exe + " run\nRestart=always\nRestartSec=1\nKillMode=mixed\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"
 }
 
@@ -218,8 +221,9 @@ func copyBinary(src, dst string) error {
 }
 
 // copyTree src daraxtini dst'ga nusxalaydi: papkalar 0755, fayllar egasi/guruhi yozadigan bitlarsiz (ijro biti
-// saqlanadi), simvolik havolalar havola bo'lib qoladi (macOS .app paketi ularga tayanadi).
-func copyTree(src, dst string) error {
+// saqlanadi), simvolik havolalar havola bo'lib qoladi (macOS .app paketi ularga tayanadi). skip (nil bo'lishi
+// mumkin) true qaytargan yo'l (src'ga nisbatan) nusxalanmaydi.
+func copyTree(src, dst string, skip func(rel string) bool) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -227,6 +231,12 @@ func copyTree(src, dst string) error {
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
 			return err
+		}
+		if skip != nil && skip(rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		target := filepath.Join(dst, rel)
 		switch {
@@ -303,7 +313,10 @@ func (u *Unix) checkPaths() error {
 // Install helper'ni va Companion paketini (companionSrc) joyiga qo'yadi, daemon va Companion autostart'ini yozadi
 // va daemon'ni ishga tushiradi. Helper konfiguratsiyasi (device.json, helper.key, hub-ca.pem) enroll'dan: yo'q
 // bo'lsa daemon baribir o'rnatiladi va ogohlantirish chiqadi.
-func (u *Unix) Install(companionSrc string, out io.Writer) error {
+//
+// confirm (faqat o'zini yangilash): eskilari `*.old` bo'lib qoladi, xizmat qayta ishga tushadi va yangi helper hub'ga
+// yetgunicha kutiladi; har xatoda eski fayllar va xizmat qaytadi (installConfirmed). `confirm`siz xatti-harakat o'zgarmaydi.
+func (u *Unix) Install(companionSrc string, confirm bool, out io.Writer) error {
 	if err := u.requireRoot(); err != nil {
 		return err
 	}
@@ -324,6 +337,9 @@ func (u *Unix) Install(companionSrc string, out io.Writer) error {
 			return err
 		}
 	}
+	if confirm {
+		return u.installConfirmed(companionSrc, out)
+	}
 	if err := copyBinary(u.Self, u.abs(p.HelperExe)); err != nil {
 		return fmt.Errorf("helper nusxalanmadi: %w", err)
 	}
@@ -334,7 +350,7 @@ func (u *Unix) Install(companionSrc string, out io.Writer) error {
 		if err := os.RemoveAll(staged); err != nil {
 			return err
 		}
-		if err := copyTree(companionSrc, staged); err != nil {
+		if err := copyTree(companionSrc, staged, nil); err != nil {
 			_ = os.RemoveAll(staged)
 			return fmt.Errorf("Companion nusxalanmadi: %w", err)
 		}
@@ -351,13 +367,20 @@ func (u *Unix) Install(companionSrc string, out io.Writer) error {
 	return u.installLinux(out)
 }
 
-func (u *Unix) installLinux(out io.Writer) error {
-	p := u.Paths
-	// ExecStart=/Exec= qo'shtirnoqsiz yoziladi: bo'sh joy yoki `%` (systemd specifier) buzadi.
-	for _, exe := range []string{p.HelperExe, p.CompanionExe} {
+// checkLinuxExecPaths: ExecStart=/Exec= qo'shtirnoqsiz yoziladi, bo'sh joy yoki `%` (systemd specifier) buzadi.
+func (u *Unix) checkLinuxExecPaths() error {
+	for _, exe := range []string{u.Paths.HelperExe, u.Paths.CompanionExe} {
 		if strings.ContainsAny(exe, " \t%\"\\") {
 			return fmt.Errorf("%q: Linux'da yo'lda bo'sh joy, %% yoki qo'shtirnoq bo'lmasligi kerak", exe)
 		}
+	}
+	return nil
+}
+
+func (u *Unix) installLinux(out io.Writer) error {
+	p := u.Paths
+	if err := u.checkLinuxExecPaths(); err != nil {
+		return err
 	}
 	_, statErr := os.Stat(u.abs(systemdUnitPath))
 	if err := u.writeSystemFile(systemdUnitPath, SystemdUnit(p.HelperExe)); err != nil {
@@ -395,6 +418,191 @@ func (u *Unix) installDarwin(out io.Writer) error {
 	}
 	fmt.Fprintln(out, "NetSchool Helper o'rnatildi (launchd: "+daemonLabel+")")
 	return nil
+}
+
+// renameDir yangi papkani joyiga qo'yadigan rename; testlarda almashtirish xatosini taqlid qilish uchun almashtiriladi.
+var renameDir = os.Rename
+
+// dirSwap papkani yangisiga almashtirish qadami: eskisi `old`da saqlanadi, bajarilgan qadamlar bayroqda (qaytarish uchun).
+type dirSwap struct {
+	dir, staged, old     string
+	movedOld, movedStage bool
+	// keepAside Companion uchun: eski jarayon (Linux'da Electron relauncher) `.old`dan, qaytarishdan keyin esa yangisi
+	// `.new`dan ishlayotgan bo'lishi mumkin, shuning uchun ular o'chirilmaydi; keyingi yangilash/uninstall tozalaydi.
+	keepAside bool
+}
+
+func (s *dirSwap) apply() error {
+	if _, err := os.Lstat(s.dir); err == nil {
+		if err := os.Rename(s.dir, s.old); err != nil {
+			return fmt.Errorf("%s chetga olinmadi: %w", s.dir, err)
+		}
+		s.movedOld = true
+	}
+	if err := renameDir(s.staged, s.dir); err != nil {
+		return fmt.Errorf("%s o'rnatilmadi: %w", s.dir, err)
+	}
+	s.movedStage = true
+	return nil
+}
+
+// undo apply'ning bajarilgan qadamlarini qaytaradi: yangi papka keepAside bo'lsa `.new`ga chetga olinadi, bo'lmasa
+// o'chiriladi; o'rnatilmay qolgan `.new` o'chiriladi.
+func (s *dirSwap) undo() error {
+	var errs []error
+	switch {
+	case !s.movedStage:
+		errs = append(errs, os.RemoveAll(s.staged))
+	case s.keepAside:
+		errs = append(errs, os.Rename(s.dir, s.staged))
+	default:
+		errs = append(errs, os.RemoveAll(s.dir))
+	}
+	if s.movedOld {
+		errs = append(errs, os.Rename(s.old, s.dir))
+	}
+	return errors.Join(errs...)
+}
+
+// installConfirmed o'zini yangilash o'rnatuvchisi (Windows `Install(confirm=true)` bilan bir xil shartnoma): companionSrc
+// — ochilgan yangilanish; uning ildizidagi helper va `enroll` Companion katalogiga tushmaydi. Eski helper/Companion
+// `*.old` bo'lib yangi helper update-alive'ni yozguncha turadi; xizmat qayta ishga tushganidan keyingi har xatoda
+// (va almashtirish xatosida) ular joyiga qaytadi va eski xizmat qayta ishga tushadi.
+func (u *Unix) installConfirmed(companionSrc string, out io.Writer) (err error) {
+	p := u.Paths
+	if u.OS == "linux" {
+		if err := u.checkLinuxExecPaths(); err != nil {
+			return err
+		}
+	}
+	plan := []*dirSwap{{dir: u.abs(p.HelperDir)}, {dir: u.abs(p.CompanionDir), keepAside: true}}
+	for _, s := range plan {
+		s.staged, s.old = s.dir+".new", s.dir+".old"
+		if err := errors.Join(os.RemoveAll(s.staged), os.RemoveAll(s.old)); err != nil {
+			return err
+		}
+	}
+	// Nusxa bosqichida xizmatga tegilmagan: xato bo'lsa faqat `.new` tozalanadi.
+	if err := u.stageConfirmed(plan, companionSrc); err != nil {
+		for _, s := range plan {
+			_ = os.RemoveAll(s.staged)
+		}
+		return err
+	}
+	serviceTouched := false
+	defer func() {
+		if err == nil {
+			return
+		}
+		fmt.Fprintf(out, "ogohlantirish: yangilash bajarilmadi (%v): eski versiya qaytarilmoqda\n", err)
+		if serviceTouched && u.OS == "darwin" {
+			_ = u.Cmd.Run("launchctl", "bootout", "system/"+daemonLabel) // avval yangi helper to'xtaydi, keyin fayllar qaytadi
+		}
+		for i := len(plan) - 1; i >= 0; i-- {
+			if rerr := plan[i].undo(); rerr != nil {
+				fmt.Fprintf(out, "ogohlantirish: %s qaytarilmadi: %v\n", plan[i].dir, rerr)
+			}
+		}
+		if !serviceTouched {
+			return
+		}
+		// shortcut: unit/plist qaytarilmaydi (u layout yo'llaridan hosil bo'ladi, versiyalar orasida o'zgarmaydi);
+		// o'zgarsa eski mazmunni saqlab qaytarish kerak.
+		if u.OS == "darwin" {
+			u.reportRestart(out, u.Cmd.Run("launchctl", "bootstrap", "system", u.abs(daemonPlistPath)))
+		} else {
+			u.reportRestart(out, u.Cmd.Run("systemctl", "restart", systemdUnitName))
+		}
+	}()
+	for _, s := range plan {
+		if err = s.apply(); err != nil {
+			return err
+		}
+	}
+	if rerr := os.Remove(u.abs(p.UpdateAlive)); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+		return fmt.Errorf("update-alive o'chirilmadi: %w", rerr)
+	}
+	serviceTouched = true
+	if err = u.restartService(); err != nil {
+		return err
+	}
+	wait := u.WaitConfirmed
+	if wait == nil {
+		wait = waitConfirmed
+	}
+	if err = wait(u.abs(p.UpdateAlive), out); err != nil {
+		return err
+	}
+	for _, s := range plan {
+		if s.keepAside {
+			continue
+		}
+		if rerr := os.RemoveAll(s.old); rerr != nil {
+			fmt.Fprintf(out, "ogohlantirish: %s o'chirilmadi: %v\n", s.old, rerr)
+		}
+	}
+	fmt.Fprintln(out, "NetSchool Helper yangilandi va ishga tushdi")
+	return nil
+}
+
+func (u *Unix) reportRestart(out io.Writer, err error) {
+	if err != nil {
+		fmt.Fprintf(out, "ogohlantirish: eski xizmat qayta ishga tushmadi: %v\n", err)
+		return
+	}
+	fmt.Fprintln(out, "eski xizmat qayta ishga tushirildi")
+}
+
+// stageConfirmed plan[0].staged'ga yangi helper, plan[1].staged'ga yangi Companion nusxasini tayyorlaydi.
+func (u *Unix) stageConfirmed(plan []*dirSwap, companionSrc string) error {
+	helperName := layout.HelperExeName(u.OS)
+	// Mkdir umask'ga bog'liq: 077'da helper katalogi 0700 bo'lib, brauzer native host (o'quvchi sifatida) unga yetolmasdi.
+	if err := os.Mkdir(plan[0].staged, 0o755); err != nil {
+		return err
+	}
+	if err := os.Chmod(plan[0].staged, 0o755); err != nil {
+		return err
+	}
+	if err := copyBinary(u.Self, filepath.Join(plan[0].staged, helperName)); err != nil {
+		return fmt.Errorf("helper nusxalanmadi: %w", err)
+	}
+	skip := func(rel string) bool { return rel == helperName || rel == "enroll" }
+	if err := copyTree(companionSrc, plan[1].staged, skip); err != nil {
+		return fmt.Errorf("Companion nusxalanmadi: %w", err)
+	}
+	if u.OS == "linux" {
+		// copyTree setuid'ni tashlaydi; chrome-sandbox (Electron) root egaligida setuid bo'lishi shart.
+		sandbox := filepath.Join(plan[1].staged, "chrome-sandbox")
+		if _, err := os.Lstat(sandbox); err == nil {
+			return os.Chmod(sandbox, 0o755|fs.ModeSetuid)
+		}
+	}
+	return nil
+}
+
+// restartService xizmat fayllarini qayta yozadi va helper'ni yangi binary bilan qayta ishga tushiradi.
+func (u *Unix) restartService() error {
+	p := u.Paths
+	if u.OS == "darwin" {
+		if err := u.writeSystemFile(daemonPlistPath, LaunchdDaemonPlist(p.HelperExe)); err != nil {
+			return err
+		}
+		if err := u.writeSystemFile(agentPlistPath, LaunchAgentPlist(p.CompanionExe)); err != nil {
+			return err
+		}
+		_ = u.Cmd.Run("launchctl", "bootout", "system/"+daemonLabel)
+		return u.Cmd.Run("launchctl", "bootstrap", "system", u.abs(daemonPlistPath))
+	}
+	if err := u.writeSystemFile(systemdUnitPath, SystemdUnit(p.HelperExe)); err != nil {
+		return err
+	}
+	if err := u.writeSystemFile(desktopPath, DesktopEntry(p.CompanionExe)); err != nil {
+		return err
+	}
+	if err := u.Cmd.Run("systemctl", "daemon-reload"); err != nil {
+		return err
+	}
+	return u.Cmd.Run("systemctl", "restart", systemdUnitName)
 }
 
 // have buyruq tizim papkalarida bormi (testda Unix.Have bilan almashtiriladi).
@@ -466,7 +674,7 @@ func (u *Unix) Uninstall(out io.Writer) error {
 		run := func(name string, args ...string) (string, error) { return "", u.Cmd.Run(name, args...) }
 		errs = append(errs, osrules.RemoveLinux(u.Root, run, u.have))
 	}
-	for _, d := range []string{p.HelperDir, p.CompanionDir, p.CompanionDir + ".new", p.CompanionDir + ".old", p.UpdateDir} {
+	for _, d := range []string{p.HelperDir, p.HelperDir + ".new", p.HelperDir + ".old", p.CompanionDir, p.CompanionDir + ".new", p.CompanionDir + ".old", p.UpdateDir} {
 		if d == "" {
 			continue
 		}

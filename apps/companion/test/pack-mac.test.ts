@@ -23,7 +23,7 @@ import {
   packMac,
 } from '../scripts/pack-mac.mjs';
 import { FUSE_SENTINEL, flipFuses } from '../scripts/pack-win.mjs';
-import { writeZip } from '../scripts/zip.mjs';
+import { readZip, writeZip } from '../scripts/zip.mjs';
 
 const MACHO = Buffer.from([0xcf, 0xfa, 0xed, 0xfe]);
 const APP = '/Library/NetSchool/companion/NetSchool Companion.app';
@@ -166,8 +166,9 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-const pack = (arch: 'x64' | 'arm64' = 'x64', pkgVersion = '1.2.3', zip = fakeElectronZip) =>
+const pack = (arch: 'x64' | 'arm64' = 'x64', pkgVersion = '1.2.3', zip = fakeElectronZip, updateZipOut?: string) =>
   packMac({
+    updateZipOut,
     arch,
     appDistDir: appDist,
     helperDistDir: helperDist,
@@ -183,7 +184,8 @@ const lastPkgbuild = () => {
 
 describe('macOS package', () => {
   test('one pkg per arch, named after the version, identifier uz.netschool.pkg', async () => {
-    const out = await pack('arm64', '1.2.3');
+    const { pkg: out, updateZip } = await pack('arm64', '1.2.3');
+    expect(updateZip).toBeUndefined();
     expect(out).toBe(join(dir, 'out', 'netschool-1.2.3-arm64.pkg'));
     const { req } = lastPkgbuild();
     expect(req).toMatchObject({ out, identifier: 'uz.netschool.pkg', version: '1.2.3' });
@@ -317,6 +319,67 @@ describe('macOS package', () => {
     expect(app?.deep).toBe(true);
   });
 
+  describe('update zip', () => {
+    const zipOut = () => join(dir, 'upd', 'mac.zip');
+
+    // Zip codesign'dan KEYIN yig'iladi (imzo zip ichida), shuning uchun pkgbuild'dan oldin yoziladi.
+    test('is built after codesign from the staged root, with links as link entries', async () => {
+      let existedAtSign = false;
+      const spy = {
+        ...tools,
+        codesign(path: string, opts?: { deep?: boolean }) {
+          existedAtSign ||= existsSync(zipOut());
+          tools.codesign(path, opts);
+        },
+      };
+      const res = await packMac({
+        arch: 'x64',
+        appDistDir: appDist,
+        helperDistDir: helperDist,
+        outDir: join(dir, 'out'),
+        pkgVersion: '1.2.3',
+        getElectronZip: async (o: { arch: string }) => fakeElectronZip(o.arch),
+        tools: spy,
+        updateZipOut: zipOut(),
+      });
+      expect(res.updateZip).toBe(zipOut());
+      expect(existedAtSign).toBe(false);
+      const z = new Map(readZip(readFileSync(zipOut()), { withModes: true }).map((e) => [e.name, e]));
+      const app = 'NetSchool Companion.app';
+      const fw = `${app}/Contents/Frameworks/Electron Framework.framework`;
+      expect(z.get(`${fw}/Versions/Current`)).toMatchObject({ mode: 0o120777, data: Buffer.from('A') });
+      expect(z.get(`${fw}/Electron Framework`)?.data.toString()).toBe('Versions/Current/Electron Framework');
+      expect(z.get(`${fw}/Electron Framework`)?.mode).toBe(0o120777);
+      expect(z.get('netschool-helper')?.mode).toBe(0o100755);
+      expect(z.get('netschool-helper')?.data.subarray(0, 4)).toEqual(MACHO);
+      expect(z.get(`${app}/Contents/MacOS/NetSchool Companion`)?.mode).toBe(0o100755);
+      expect(z.get(`${app}/Contents/Resources/app/dist/main.cjs`)?.mode).toBe(0o100644);
+      expect(z.has('LICENSE')).toBe(true);
+      expect([...z.keys()].some((n) => n.startsWith('/') || n.startsWith('Library/') || n === 'enroll')).toBe(false);
+    });
+
+    // Helper `Extract` qoidasi bilan bir xil: bunday zip kompyuterda baribir rad etilardi.
+    test('refuses links with `..` or absolute targets and more than 5000 entries', async () => {
+      const withEntry = (extra: { name: string; data: Buffer; mode: number }[]) => (arch: string) =>
+        writeZip([...readZip(fakeElectronZip(arch), { withModes: true }), ...extra] as never);
+      const link = (target: string) =>
+        withEntry([{ name: 'Electron.app/Contents/Frameworks/L', data: Buffer.from(target), mode: 0o120755 }]);
+      // `..` (bundle ichida qolsa ham), bo'sh maqsad va `\` yangilanish zip'i qo'riqchisiga tushadi; mutlaq maqsadni
+      // staging'dan oldingi tekshiruv ushlaydi (u ham "refusing to pack").
+      const guard = /refusing to pack the update zip: symlink/;
+      const early = /refusing to pack: symlink/;
+      await expect(pack('x64', '1.2.3', link('../Resources'), zipOut())).rejects.toThrow(guard);
+      await expect(pack('x64', '1.2.3', link(''), zipOut())).rejects.toThrow(guard);
+      await expect(pack('x64', '1.2.3', link('Res\\ources'), zipOut())).rejects.toThrow(guard);
+      await expect(pack('x64', '1.2.3', link('/etc/passwd'), zipOut())).rejects.toThrow(early);
+      await expect(pack('x64', '1.2.3', link('Resources'), zipOut())).resolves.toBeDefined();
+      const many = withEntry(
+        Array.from({ length: 5000 }, (_, i) => ({ name: `Electron.app/x/${i}`, data: Buffer.from('x'), mode: 0o644 })),
+      );
+      await expect(pack('x64', '1.2.3', many, zipOut())).rejects.toThrow(/5000/);
+    });
+  });
+
   test('refuses test builds, a missing or non-macOS helper, and bundles without all helper apps', async () => {
     writeFileSync(join(appDist, 'main.cjs'), 'const x = "NETSCHOOL_COMPANION_TEST_HIDDEN";');
     await expect(pack()).rejects.toThrow(/test build/);
@@ -381,7 +444,7 @@ const real = process.platform === 'darwin' && cached && existsSync(realHelper);
 
 describe.skipIf(!real)('macOS package with the real toolchain', () => {
   test('pkgutil payload, scripts, ad-hoc signature, fuses and plists', async () => {
-    const out = await packMac({
+    const { pkg: out } = await packMac({
       arch: 'arm64',
       appDistDir: appDist,
       helperDistDir: join(realHelper, '..'),

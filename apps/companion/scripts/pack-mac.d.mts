@@ -21,6 +21,8 @@ export function packMac(opts: {
   outDir: string;
   getElectronZip: (opts: { version: string; arch: string }) => Promise<Buffer>;
   pkgVersion: string;
+  // Berilsa: imzodan keyin staging root'dan yangilanish zip'i yoziladi (havolalar havola yozuvi sifatida).
+  updateZipOut?: string;
   version?: string;
   tools?: MacTools;
-}): Promise<string>;
+}): Promise<{ pkg: string; updateZip?: string }>;
