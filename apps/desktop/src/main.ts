@@ -38,7 +38,14 @@ async function open(): Promise<void> {
     width: 1280,
     height: 800,
     title: 'NetSchool',
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
+    // backgroundThrottling o'chiq: tray'dagi yashirin oynada ham ulashish lease'i (10 s) vaqtida yangilansin.
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      backgroundThrottling: false,
+    },
   });
   window.setMenuBarVisibility(false);
   mainWindow = window;
@@ -47,10 +54,11 @@ async function open(): Promise<void> {
     event.preventDefault();
     window.hide();
   });
-  // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
-  window.on('query-session-end', () => {
-    quitting = true;
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null;
   });
+  // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
+  // `query-session-end` bekor qilinishi mumkin, shuning uchun faqat tasdiqlangan `session-end`da.
   window.on('session-end', () => {
     quitting = true;
   });
@@ -81,7 +89,7 @@ async function open(): Promise<void> {
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
 app.on('second-instance', () => {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -99,6 +107,7 @@ void app.whenReady().then(async () => {
   // Panelning getDisplayMedia'si: butun ekran, audiosiz; tanlovni o'qituvchi picker oynasida qiladi.
   session.defaultSession.setDisplayMediaRequestHandler(
     async (request, callback) => {
+      let answered = false;
       try {
         if (hub === null || !sameOrigin(request.securityOrigin, hub)) return callback(null);
         const sources = await desktopCapturer.getSources({
@@ -110,15 +119,17 @@ void app.whenReady().then(async () => {
           () => openScreenPicker(sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() }))),
         );
         const source = chosen && sources.find((s) => s.id === chosen.id);
+        answered = true;
         callback(source ? { video: source } : null);
       } catch {
-        callback(null); // har qanday xato (picker yopilishi ham) rad etadi, handler'dan tashqariga chiqmaydi
+        // har qanday xato (picker yopilishi ham) rad etadi; bitta so'rovga ikki marta javob berilmaydi
+        if (!answered) callback(null);
       }
     },
     { useSystemPicker: false },
   );
   const toggle = () => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isVisible()) mainWindow.hide();
     else {
       mainWindow.show();
@@ -126,14 +137,18 @@ void app.whenReady().then(async () => {
     }
   };
   // Tray oynadan oldin: hub javob bermasa `loadURL` uzoq kutadi va shu payt oyna yopilsa ham ko'rsatish/chiqish yo'li bo'lsin.
-  _tray = createTray({
-    hub,
-    onToggle: toggle,
-    onQuit: () => {
-      quitting = true;
-      app.quit();
-    },
-  });
+  try {
+    _tray = createTray({
+      hub,
+      onToggle: toggle,
+      onQuit: () => {
+        quitting = true;
+        app.quit();
+      },
+    });
+  } catch (err) {
+    console.error('tray yaratilmadi', err instanceof Error ? err.message : err); // panel baribir ochiladi
+  }
   try {
     await open();
   } catch (err) {

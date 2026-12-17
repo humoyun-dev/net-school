@@ -18,5 +18,14 @@ export const sameHost = (target: string, origin: string): boolean => {
 };
 
 // Masofaviy ekran oynasi so'raydiganlari; qolgani (kamera, mikrofon, joylashuv...) rad etiladi.
-const ALLOWED = new Set(['fullscreen', 'keyboardLock', 'pointerLock', 'clipboard-sanitized-write', 'clipboard-read']);
+// 'display-capture' — getDisplayMedia avval shu ruxsatdan o'tadi (usiz setDisplayMediaRequestHandler'ga yetmaydi);
+// kamera/mikrofon 'media' bo'lib keladi va rad etiladi.
+const ALLOWED = new Set([
+  'fullscreen',
+  'keyboardLock',
+  'pointerLock',
+  'clipboard-sanitized-write',
+  'clipboard-read',
+  'display-capture',
+]);
 export const allowedPermission = (permission: string): boolean => ALLOWED.has(permission);
