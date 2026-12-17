@@ -193,7 +193,7 @@ export class CompanionAgent {
         const recorder = this.#deps.recording;
         if (recorder) {
           // start() kutilmaydi: ekranni ochish sekin bo'lsa heartbeat sikli to'xtamasin (xatoni o'zi 'unsupported'ga aylantiradi).
-          if (recordingDirective && lessonId) void recorder.start({ lessonId, ...recordingDirective });
+          if (recordingDirective && lessonId) void recorder.start({ ...recordingDirective, lessonId });
           else await recorder.stop();
         }
         this.#status = { ...this.#status, recording: this.#recordingStatus() };

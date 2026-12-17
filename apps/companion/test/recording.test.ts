@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { HubError } from '../src/core/hub-client.ts';
 import {
+  isPermanentUploadError,
   type RecordingSegment,
   type RecordingSink,
   type RecordingUploader,
@@ -31,8 +33,7 @@ function sinkFake(opts: { sinkStart?: () => Promise<void> } = {}) {
       sink.stops++;
     },
   } satisfies RecordingSink & { started: unknown[]; stops: number };
-  const store = storeFake([entry(0), entry(1)]);
-  return { sink, store, recorder: new ScreenRecorder({ sink }), fail: () => fail() };
+  return { sink, recorder: new ScreenRecorder({ sink }), fail: () => fail() };
 }
 
 type StoreFake = SpoolStore & { entries: SpoolEntry[]; removed: string[] };
@@ -84,7 +85,7 @@ function spool(initial: SpoolEntry[], maxSpoolBytes = 1_000) {
 }
 
 describe('screen recorder (capture only)', () => {
-  test('start() passes the lesson to the sink; stop() stops only the sink and never touches the spool', async () => {
+  test('start() passes the lesson to the sink; stop() stops only the sink', async () => {
     const f = sinkFake();
     expect(f.recorder.state()).toBe('off');
     await f.recorder.start(DIRECTIVE);
@@ -93,8 +94,8 @@ describe('screen recorder (capture only)', () => {
     await f.recorder.stop();
     expect(f.sink.stops).toBe(1);
     expect(f.recorder.state()).toBe('off');
-    expect(f.store.removed).toEqual([]);
-    expect(f.store.entries).toHaveLength(2);
+    // Capture-only: sink'dan boshqa hech narsa chaqirilmaydi (ScreenRecorder spool'ni bilmaydi).
+    expect(f.sink.started).toHaveLength(1);
   });
 
   test('stop() when off is a no-op and does not touch the sink', async () => {
@@ -113,6 +114,31 @@ describe('screen recorder (capture only)', () => {
     await f.recorder.stop();
     await f.recorder.start(DIRECTIVE);
     expect(f.sink.started).toHaveLength(2);
+  });
+
+  test('a changed lessonId restarts the sink with the new lesson instead of keeping the old one', async () => {
+    const f = sinkFake();
+    await f.recorder.start(DIRECTIVE);
+    await f.recorder.start(DIRECTIVE); // o'sha dars: no-op
+    expect(f.sink.started).toHaveLength(1);
+    await f.recorder.start({ ...DIRECTIVE, lessonId: 'L2' });
+    expect(f.sink.stops).toBe(1);
+    expect(f.sink.started).toEqual([DIRECTIVE, { ...DIRECTIVE, lessonId: 'L2' }]);
+    expect(f.recorder.state()).toBe('on');
+  });
+
+  test('a new lesson retries capture after the previous lesson was unsupported', async () => {
+    let fail = true;
+    const f = sinkFake({
+      sinkStart: async () => {
+        if (fail) throw new Error('no permission');
+      },
+    });
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.state()).toBe('unsupported');
+    fail = false;
+    await f.recorder.start({ ...DIRECTIVE, lessonId: 'L2' });
+    expect(f.recorder.state()).toBe('on');
   });
 
   test('a sink that cannot capture makes the state unsupported until stop()', async () => {
@@ -154,9 +180,21 @@ describe('screen recorder (capture only)', () => {
     await Promise.resolve();
     expect(f.recorder.state()).toBe('unsupported');
     expect(f.sink.stops).toBe(1);
-    expect(f.store.removed).toEqual([]);
     await f.recorder.stop(); // dars tugadi: yangi sessiya mumkin
     expect(f.recorder.state()).toBe('off');
+  });
+});
+
+describe('isPermanentUploadError', () => {
+  test('hub 4xx except 408/429 is permanent', () => {
+    for (const status of [400, 403, 404, 409, 413])
+      expect(isPermanentUploadError(new HubError('http', 'x', status))).toBe(true);
+  });
+  test('408, 429, 5xx, network errors and non-hub errors are transient', () => {
+    for (const status of [408, 429, 500, 503])
+      expect(isPermanentUploadError(new HubError('http', 'x', status))).toBe(false);
+    expect(isPermanentUploadError(new HubError('network', 'x'))).toBe(false);
+    expect(isPermanentUploadError(new Error('x'))).toBe(false);
   });
 });
 
@@ -250,5 +288,110 @@ describe('spool uploader (fake store and uploader)', () => {
     f.store.entries.push(entry(6));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(f.up.attempts).toEqual([5]);
+  });
+
+  test('a plain hub 400 (no permanent flag) is dropped instead of blocking the queue', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1)]);
+    const ok = f.up.upload;
+    f.up.upload = async (s) => {
+      if (s.seq === 0) {
+        f.up.attempts.push(0);
+        throw new HubError('http', 'hub answered 400', 400);
+      }
+      await ok(s);
+    };
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.done.map((s) => s.seq)).toEqual([1]);
+    expect(f.store.removed).toEqual(['k0', 'k1']);
+    await f.uploader.stop();
+  });
+
+  test('an unreadable entry is dropped and the queue advances', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = spool([entry(0), entry(1)]);
+    const read = f.store.read;
+    f.store.read = async (key) => {
+      if (key === 'k0') throw Object.assign(new Error('boom'), { code: 'EACCES' });
+      return read(key);
+    };
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([1]);
+    expect(f.store.removed).toEqual(['k0', 'k1']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
+    warn.mockRestore();
+    await f.uploader.stop();
+  });
+
+  test('stop() during an in-flight upload waits for the ack, removes it, then does nothing more', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1)]);
+    let release: () => void = () => {};
+    f.up.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const stopping = f.uploader.stop();
+    release();
+    await stopping;
+    expect(f.store.removed).toEqual(['k0']); // ack olingan bo'lak o'chirildi
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.up.attempts).toEqual([0]); // keyingisi yuklanmadi
+    expect(f.store.removed).toEqual(['k0']);
+    expect(f.uploader.state()).toBe('idle');
+  });
+
+  test('stop() during backoff clears the timer and resets the state', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0)]);
+    f.up.fail = true;
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.uploader.state()).toBe('buffering');
+    await f.uploader.stop();
+    expect(f.uploader.state()).toBe('idle');
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.up.attempts).toEqual([0]);
+  });
+
+  test('start() during a pending stop() does not run two drain loops', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0)]);
+    let release: () => void = () => {};
+    f.up.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const stopping = f.uploader.stop(); // yuklash hali tugamagan
+    f.uploader.start();
+    f.store.entries.push(entry(1));
+    f.up.gate = null;
+    release();
+    await stopping;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts.filter((n) => n === 1)).toHaveLength(1);
+    expect(f.up.attempts.filter((n) => n === 0)).toHaveLength(1);
+    await f.uploader.stop();
+  });
+
+  test('evicts mid-drain: entries over the cap that appear during backoff are dropped oldest first', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1)], 25);
+    f.up.fail = true;
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.up.attempts).toEqual([0]);
+    f.store.entries.push(entry(2)); // 30 > 25
+    f.up.fail = false;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.store.removed[0]).toBe('k0'); // eng eskisi evict qilindi
+    expect(f.up.done.map((s) => s.seq)).toEqual([1, 2]);
+    await f.uploader.stop();
   });
 });

@@ -71,6 +71,8 @@ export class ScreenRecorder {
   readonly #sink: RecordingSink;
   #running = false;
   #unsupported = false;
+  // Hozirgi sessiya qaysi darsga tegishli: dars almashsa sink qayta ishga tushadi (bo'laklar noto'g'ri darsga yozilmasin).
+  #lessonId: string | null = null;
   // stop()/start() har yangi sessiyada oshadi: eski sessiyaning kechikkan natijalari e'tiborsiz qoladi.
   #gen = 0;
 
@@ -87,8 +89,12 @@ export class ScreenRecorder {
   // Har heartbeat'da chaqirilishi mumkin: ishlab turgan (yoki 'unsupported') yozuvda hech narsa qilmaydi.
   // shortcut: yo'riqnoma o'zgarsa qayta ishga tushirilmaydi, keyingi darsda (stop) yangilanadi.
   async start(opts: RecordingStartOptions): Promise<void> {
+    if (this.#running && opts.lessonId !== this.#lessonId) await this.stop();
+    // Yangi darsda avvalgi darsning 'unsupported'i qolmaydi: bir marta qayta urinib ko'riladi.
+    else if (this.#unsupported && opts.lessonId !== this.#lessonId) this.#unsupported = false;
     if (this.#running || this.#unsupported) return;
     this.#running = true;
+    this.#lessonId = opts.lessonId;
     const gen = ++this.#gen;
     try {
       await this.#sink.start({
@@ -131,8 +137,15 @@ export class ScreenRecorder {
 
 export type SpoolUploaderState = 'idle' | 'uploading' | 'buffering';
 
+// Uploader `permanent: true` qo'ysa yoki hub HTTP 4xx (408/429 dan tashqari) bersa — doimiy rad.
+function errReason(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : e instanceof Error ? e.name : 'unknown';
+}
+
 function isPermanent(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && (e as { permanent?: unknown }).permanent === true;
+  const flagged = typeof e === 'object' && e !== null && (e as { permanent?: unknown }).permanent === true;
+  return flagged || isPermanentUploadError(e);
 }
 
 // Diskdagi spool'ni darsdan mustaqil hub'ga bo'shatadi (agent umri davomida ishlaydi): eng eskidan birma-bir,
@@ -145,6 +158,8 @@ export class SpoolUploader {
   readonly #backoffMax: number;
   readonly #pollMs: number;
   #running = false;
+  // start()/stop() har safar oshadi: to'xtatilayotgan eski sikl yangisi bilan aralashmasin.
+  #gen = 0;
   #loop: Promise<void> | null = null;
   #uploading = false;
   #buffering = false;
@@ -175,19 +190,26 @@ export class SpoolUploader {
   start(): void {
     if (this.#running) return;
     this.#running = true;
-    this.#loop = this.#run();
+    this.#loop = this.#run(++this.#gen);
   }
 
   async stop(): Promise<void> {
     this.#running = false;
+    this.#gen++;
     this.#wake?.();
-    await this.#loop;
-    this.#loop = null;
+    const loop = this.#loop;
+    await loop;
+    // Kutish paytida start() yangi sikl boshlagan bo'lishi mumkin: uning holatiga tegmaymiz.
+    if (this.#loop === loop) {
+      this.#loop = null;
+      this.#buffering = false;
+    }
   }
 
-  async #run(): Promise<void> {
+  async #run(gen: number): Promise<void> {
+    const alive = () => this.#running && gen === this.#gen;
     let backoff = this.#backoffMin;
-    while (this.#running) {
+    while (alive()) {
       // Uzilish paytida sink yozishda davom etadi: har aylanishda disk chegarasi tekshiriladi.
       await this.#evict().catch(() => undefined);
       let entries: SpoolEntry[] | null = null;
@@ -196,6 +218,7 @@ export class SpoolUploader {
       } catch {
         entries = null;
       }
+      if (!alive()) return;
       if (entries && entries.length === 0) {
         this.#buffering = false;
         await this.#sleep(this.#pollMs);
@@ -203,13 +226,15 @@ export class SpoolUploader {
       }
       let failed = entries === null;
       for (const e of entries ?? []) {
-        if (!this.#running) return;
-        if (!(await this.#send(e))) {
+        const r = await this.#send(e, alive);
+        if (r === 'halt') return;
+        if (r === 'retry') {
           failed = true;
           break; // qayta ro'yxat: o'sha (eng eski) bo'lak yana birinchi bo'ladi
         }
         backoff = this.#backoffMin;
       }
+      if (!alive()) return;
       if (failed) {
         this.#buffering = true;
         await this.#sleep(backoff);
@@ -218,32 +243,45 @@ export class SpoolUploader {
     }
   }
 
-  // true — bo'lak hal bo'ldi (ack yoki tashlandi), false — vaqtinchalik xato, qayta uriniladi.
-  async #send(e: SpoolEntry): Promise<boolean> {
+  // 'ok' — bo'lak hal bo'ldi (ack yoki tashlandi); 'retry' — vaqtinchalik xato; 'halt' — to'xtatilgan.
+  // Butun bo'lak davomida state 'uploading' (heartbeat bo'laklar orasida 'idle' ko'rmasin).
+  async #send(e: SpoolEntry, alive: () => boolean): Promise<'ok' | 'retry' | 'halt'> {
+    this.#uploading = true;
     try {
-      const bytes = await this.#store.read(e.key);
-      this.#uploading = true;
+      let bytes: Buffer;
+      let dropped = false;
       try {
-        await this.#uploader.upload({
-          lessonId: e.lessonId,
-          seq: e.seq,
-          startedAt: e.startedAt,
-          durationMs: e.durationMs,
-          bytes,
-        });
-      } finally {
-        this.#uploading = false;
+        bytes = await this.#store.read(e.key);
+      } catch (err) {
+        // O'qib bo'lmaydigan fayl (buzilgan, ruxsat, yo'q) foydasiz: tashlanadi, navbatni to'sib qo'ymaydi. Baytlar log'ga yozilmaydi.
+        console.warn(`recording: dropping unreadable spool entry (${errReason(err)})`);
+        dropped = true;
+        bytes = Buffer.alloc(0);
       }
-    } catch (err) {
-      // Doimiy rad etilgan bo'lak abadiy qayta urinilib navbatni to'sib qo'ymasin: tashlanadi.
-      if (!isPermanent(err)) return false;
+      if (!dropped) {
+        if (!alive()) return 'halt';
+        try {
+          await this.#uploader.upload({
+            lessonId: e.lessonId,
+            seq: e.seq,
+            startedAt: e.startedAt,
+            durationMs: e.durationMs,
+            bytes,
+          });
+        } catch (err) {
+          // Doimiy rad etilgan bo'lak abadiy qayta urinilib navbatni to'sib qo'ymasin: tashlanadi.
+          if (!isPermanent(err)) return 'retry';
+        }
+      }
+      try {
+        await this.#store.remove(e.key);
+      } catch {
+        return 'retry';
+      }
+      return 'ok';
+    } finally {
+      this.#uploading = false;
     }
-    try {
-      await this.#store.remove(e.key);
-    } catch {
-      return false;
-    }
-    return true;
   }
 
   // Disk to'lsa eng eski bo'laklar tashlanadi; eng yangisi har doim qoladi.
