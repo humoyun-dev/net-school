@@ -51,6 +51,14 @@ export class MeshAgentController {
     const [site] = await this.db.select().from(sites).where(eq(sites.id, device.siteId));
     if (!site) throw new ApiError('not_found');
 
+    // Service account default domain'da: o'rnatuvchi faqat shu domain'dagi guruhdan beriladi. Boshqa domain'li bino
+    // uchun guruh/node noto'g'ri domain'ga tushardi (bog'lash ko'rmaydi): yuklash ham, audit ham yo'q.
+    if (site.meshDomainId !== null && site.meshDomainId !== '')
+      throw new ApiError(
+        'conflict',
+        'Installer is served for the default MeshCentral domain only',
+        'mesh_domain_unsupported',
+      );
     // Agent default domain'dagi guruhga o'rnatiladi: site hali bog'lanmagan bo'lsa shu domain'ga bog'lanadi.
     // Yuklashdan oldin: domen band bo'lsa (boshqa bino '' ni olgan) 409 — yuklash ham, audit ham yo'q.
     if (site.meshDomainId === null) {

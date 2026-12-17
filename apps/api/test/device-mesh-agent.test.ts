@@ -156,9 +156,15 @@ describe('GET /api/v1/device/mesh-agent', () => {
     expect(await configure()).toHaveLength(1);
   });
 
-  test('domain link never overwrites a domain set meanwhile', async () => {
+  test('a site with its own MeshCentral domain answers 409 mesh_domain_unsupported, no download, no audit', async () => {
     await app.db.db.update(sites).set({ meshDomainId: 'bino-a' }).where(eq(sites.id, siteId));
-    await get();
+    const res = await get();
+    expect(res.status).toBe(409);
+    expect(res.json.error).toMatchObject({ code: 'conflict', reason: 'mesh_domain_unsupported' });
+    expect(calls).toHaveLength(0);
+    expect(
+      await app.db.db.select().from(auditEvents).where(eq(auditEvents.action, 'mesh.agent_installer')),
+    ).toHaveLength(0);
     const [site] = await app.db.db.select().from(sites).where(eq(sites.id, siteId));
     expect(site?.meshDomainId).toBe('bino-a');
   });

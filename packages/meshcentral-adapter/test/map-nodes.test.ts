@@ -17,6 +17,7 @@ describe('mapNodesResponse', () => {
         name: 'pc-01',
         hostname: 'pc-01.lan',
         computerName: null,
+        meshGroupId: 'mesh//IrL4Iqw7lFbyeRtiOg7qnBteq1NL$svszKS@Wcl@lUDAggQ06oRVXjlo$xtNMSc6',
         osDescription: null,
         agentOnline: false,
         powerState: 'unknown',
@@ -28,6 +29,10 @@ describe('mapNodesResponse', () => {
     const [snap] = mapNodesResponse(node({ host: '10.0.0.5', rname: 'PC-01' }), scope);
     expect(snap).toMatchObject({ hostname: '10.0.0.5', computerName: 'PC-01' });
     expect(mapNodesResponse(node({ rname: null }), scope)[0]?.computerName).toBeNull();
+  });
+
+  test('maps the device group id from the nodes reply key', () => {
+    expect(mapNodesResponse(node({}), scope)[0]?.meshGroupId).toBe('mesh//m1');
   });
 
   test('maps an online, powered agent', () => {

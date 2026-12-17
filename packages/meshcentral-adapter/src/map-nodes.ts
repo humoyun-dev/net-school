@@ -34,7 +34,10 @@ export function mapNodesResponse(msg: unknown, scope: SiteMeshScope): DeviceSnap
   const parsed = nodesResponseSchema.safeParse(msg);
   if (!parsed.success) throw new AdapterError('invalid_upstream_message', 'Malformed nodes response', parsed.error);
   const snapshots: DeviceSnapshot[] = [];
-  for (const node of Object.values(parsed.data.nodes).flat()) {
+  const entries = Object.entries(parsed.data.nodes).flatMap(([meshGroupId, nodes]) =>
+    nodes.map((node) => ({ meshGroupId, node })),
+  );
+  for (const { meshGroupId, node } of entries) {
     let upstream: DeviceSnapshot['upstream'];
     try {
       upstream = parseNodeId(node._id, scope);
@@ -47,6 +50,7 @@ export function mapNodesResponse(msg: unknown, scope: SiteMeshScope): DeviceSnap
       name: node.name,
       hostname: node.host ?? null,
       computerName: node.rname ?? null,
+      meshGroupId,
       osDescription: node.osdesc ?? null,
       agentOnline: isAgentOnline(node.conn),
       powerState: toPowerState(node.pwr),

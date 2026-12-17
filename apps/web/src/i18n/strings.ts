@@ -337,6 +337,8 @@ export const uz = {
   'error.conflict.site_has_bound_devices': "Avval bu binodagi kompyuterlarni MeshAgent'dan ajrating",
   'error.conflict.mesh_domain_taken': "Bu domen boshqa binoga bog'langan",
   'error.conflict.mesh_domain_required': 'Bu bino uchun MeshCentral domenini panelda sozlang',
+  'error.conflict.mesh_domain_unsupported':
+    "Bu binoning MeshCentral domeni uchun hub MeshAgent o'rnatuvchisini bermaydi",
   'error.conflict.not_a_teacher': "Foydalanuvchi bu binoda o'qituvchi emas",
   'error.conflict.enrollment_not_pending': 'Token allaqachon ishlatilgan yoki bekor qilingan',
   'error.conflict.device_bound_elsewhere': "Kompyuter yoki node allaqachon bog'langan",
@@ -1063,6 +1065,7 @@ const ru: Strings = {
   'error.conflict.site_has_bound_devices': 'Сначала отвяжите компьютеры этого здания от MeshAgent',
   'error.conflict.mesh_domain_taken': 'Этот домен уже занят другим зданием',
   'error.conflict.mesh_domain_required': 'Настройте домен MeshCentral для этого здания в панели',
+  'error.conflict.mesh_domain_unsupported': 'Для домена MeshCentral этого здания хаб не выдаёт установщик MeshAgent',
   'error.conflict.not_a_teacher': 'Пользователь не преподаватель в этом здании',
   'error.conflict.enrollment_not_pending': 'Токен уже использован или отозван',
   'error.conflict.device_bound_elsewhere': 'Компьютер или узел уже привязан',
@@ -1785,6 +1788,8 @@ const en: Strings = {
   'error.conflict.site_has_bound_devices': "First unbind this site's computers from MeshAgent",
   'error.conflict.mesh_domain_taken': 'This domain belongs to another site',
   'error.conflict.mesh_domain_required': "Set this site's MeshCentral domain in the panel",
+  'error.conflict.mesh_domain_unsupported':
+    "The hub does not serve a MeshAgent installer for this site's MeshCentral domain",
   'error.conflict.not_a_teacher': 'The user is not a teacher in this site',
   'error.conflict.enrollment_not_pending': 'The token is already used or revoked',
   'error.conflict.device_bound_elsewhere': 'The computer or node is already bound',

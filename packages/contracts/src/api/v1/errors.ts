@@ -30,6 +30,8 @@ export const CONFLICT_REASONS = [
   'mesh_domain_taken',
   // Bino uchun MeshCentral domeni sozlanmagan, default domen esa boshqa binoda: panelda sozlash kerak.
   'mesh_domain_required',
+  // Bino o'z MeshCentral domeniga ega: hub MeshAgent o'rnatuvchisini faqat default domen uchun beradi.
+  'mesh_domain_unsupported',
   'not_a_teacher',
   'enrollment_not_pending',
   'device_bound_elsewhere',

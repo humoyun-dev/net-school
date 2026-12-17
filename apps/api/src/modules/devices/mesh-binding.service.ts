@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { CapabilityReport, Device, MeshNode } from '@netschool/contracts';
 import type { DeviceSnapshot } from '@netschool/domain';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isForeignKeyViolation, isUniqueViolation, isUuid } from '../../common/db-errors.ts';
@@ -9,7 +9,7 @@ import { ApiError } from '../../common/errors.ts';
 import type { RequestContext } from '../../common/request-context.ts';
 import { API_CONFIG, type ApiConfig } from '../../config/config.ts';
 import { DB, type Db } from '../../db/client.ts';
-import { deviceCapabilities, devices, meshBindings, sites } from '../../db/schema.ts';
+import { auditEvents, deviceCapabilities, devices, meshBindings, sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
 import { EventLog, Outbox } from '../events/event-log.ts';
 import { closeRemoteSessions } from '../remote-sessions/closing.ts';
@@ -145,8 +145,12 @@ export class MeshBindingService {
     // solishtiriladi, ikki tomonda ham faqat birinchi DNS yorlig'i (`PC-01.lan` == `pc-01`).
     const label = firstLabel(row.hostname);
     if (!label) throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
+    // Faqat shu binoning NetSchool guruhi: domenning boshqa guruhidagi mos nom nomzod emas (ADR 0031).
+    const groupId = await this.#siteGroupId(site.id);
+    if (!groupId) throw new ApiError('conflict', 'No matching mesh node for this device', 'mesh_node_not_found');
     const candidates = (await this.#snapshots(site)).filter(
       (n) =>
+        n.snapshot.meshGroupId === groupId &&
         n.boundDeviceId === null &&
         n.snapshot.agentOnline &&
         firstLabel(n.snapshot.computerName ?? n.snapshot.name) === label,
@@ -173,6 +177,18 @@ export class MeshBindingService {
       throw err;
     }
     return { meshNodeId };
+  }
+
+  // Bino guruhining mesh id'si: o'rnatuvchi (hub endpoint yoki CLI) oxirgi marta shu guruhdan berilgan (audit).
+  async #siteGroupId(siteId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ details: auditEvents.details })
+      .from(auditEvents)
+      .where(and(eq(auditEvents.siteId, siteId), eq(auditEvents.action, 'mesh.agent_installer')))
+      .orderBy(desc(auditEvents.at))
+      .limit(1);
+    const meshid = (row?.details as { meshid?: unknown } | undefined)?.meshid;
+    return typeof meshid === 'string' ? meshid : null;
   }
 
   // Qo'lda (admin) va avtomatik yo'l uchun umumiy: node'ni adapter orqali tekshirib, `mesh_bindings` qatorini yozadi.

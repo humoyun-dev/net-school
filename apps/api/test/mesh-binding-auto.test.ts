@@ -26,7 +26,18 @@ beforeEach(async () => {
   await seedUser(app.db.db, orgId, 'admin1', [{ role: 'school_admin', siteId: null }]);
   admin = await loginAs(app, 'admin1');
   await app.request('PUT', `/api/v1/sites/${siteId}/mesh-domain`, { body: { meshDomainId: '' }, cookie: admin });
+  await installerAudit('mesh//g1');
 });
+// O'rnatuvchi berilganda yoziladigan audit: bino guruhining mesh id'si shundan olinadi.
+const installerAudit = (meshid: string) =>
+  app.db.db.insert(auditEvents).values({
+    organizationId: orgId,
+    siteId,
+    action: 'mesh.agent_installer',
+    result: 'succeeded',
+    correlationId: 'c',
+    details: { via: 'device', arch: 'x64', meshid },
+  });
 afterAll(async () => {
   await app?.close();
 });
@@ -120,6 +131,37 @@ describe('POST /api/v1/device/mesh-binding/auto', () => {
     const d = await pc();
     mesh.nodes.set('node-far', { domain: 'other', name: 'pc-01', online: true });
     expect((await auto(d)).json.error.reason).toBe('mesh_node_not_found');
+  });
+
+  test('a matching node in another group of the same domain is not a candidate', async () => {
+    const d = await pc();
+    mesh.nodes.set('node-other-group', { domain: '', name: 'pc-01', online: true, group: 'mesh//elsewhere' });
+    const res = await auto(d);
+    expect(res.status).toBe(409);
+    expect(res.json.error.reason).toBe('mesh_node_not_found');
+    // Bino guruhidagi node bilan birga ikkinchisi e'tiborga olinmaydi: noaniqlik ham yo'q.
+    node('pc-01');
+    expect((await auto(d)).json).toEqual({ meshNodeId: 'node-pc-01' });
+  });
+
+  test('a site whose group is unknown never falls back to the whole domain', async () => {
+    await app.db.db.delete(auditEvents).where(eq(auditEvents.action, 'mesh.agent_installer'));
+    const d = await pc();
+    node('pc-01');
+    const res = await auto(d);
+    expect(res.status).toBe(409);
+    expect(res.json.error.reason).toBe('mesh_node_not_found');
+    expect(await app.db.db.select().from(meshBindings)).toHaveLength(0);
+  });
+
+  test('the latest installer audit decides the site group', async () => {
+    const d = await pc();
+    node('pc-01');
+    await new Promise((r) => setTimeout(r, 5));
+    await installerAudit('mesh//g2');
+    expect((await auto(d)).json.error.reason).toBe('mesh_node_not_found');
+    mesh.nodes.set('node-pc-01', { domain: '', name: 'pc-01', online: true, host: '10.0.0.5', group: 'mesh//g2' });
+    expect((await auto(d)).json).toEqual({ meshNodeId: 'node-pc-01' });
   });
 
   test('a retired device is rejected and nothing is bound', async () => {

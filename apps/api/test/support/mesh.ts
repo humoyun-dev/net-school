@@ -20,6 +20,8 @@ export interface FakeNode {
   host?: string;
   // MeshCentral `rname` (OS kompyuter nomi); berilmasa `name`, null — kelmagan.
   rname?: string | null;
+  // MeshCentral qurilma guruhi (mesh id); berilmasa 'mesh//g1'.
+  group?: string;
 }
 
 // MeshCentral o'rnida: site scope'i bo'yicha node'lar; `failing` — upstream uzilgan.
@@ -72,6 +74,7 @@ export class FakeMesh {
           name: n.name,
           hostname: n.host ?? `${n.name}.lan`,
           computerName: n.rname === undefined ? n.name : n.rname,
+          meshGroupId: n.group ?? 'mesh//g1',
           osDescription: n.os === undefined ? 'Linux' : n.os,
           agentOnline: n.online,
           powerState: n.powerState ?? (n.online ? 'on' : 'unknown'),
