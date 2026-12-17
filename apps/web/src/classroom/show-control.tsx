@@ -49,7 +49,9 @@ export function ShowControl(props: {
   useEffect(() => onActive?.(state !== 'idle'), [state, onActive]);
   const running = useRef<(() => void) | null>(null);
   // Desktop qobig'i (faqat o'qituvchi ilovasida): tray ulashish holatini ko'rsatadi.
-  useEffect(() => window.netschoolDesktop?.sharing(state === 'showing'), [state]);
+  useEffect(() => {
+    window.netschoolDesktop?.sharing(state === 'showing');
+  }, [state]);
   const url = `/api/v1/lessons/${props.lessonId}/show`;
   const alive = useRef(true);
   // Sahifadan chiqilsa, dars almashsa yoki tab yopilsa/yangilansa ko'rsatuv to'xtaydi.

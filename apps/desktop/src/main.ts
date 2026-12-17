@@ -53,7 +53,7 @@ function notifyIfHiddenWhileSharing(): void {
   hiddenNotified = true;
   new Notification({
     title: 'NetSchool',
-    body: "Ekran hali ham sinfga ulashilmoqda. To'xtatish uchun tray belgisini bosing.",
+    body: "Ekran hali ham sinfga ulashilmoqda. To'xtatish uchun tray belgisini o'ng tugma bilan bosing yoki oynani oching.",
   }).show();
 }
 
@@ -97,6 +97,10 @@ async function open(): Promise<void> {
   // Faqat qabul qilingan (commit) asosiy freym navigatsiyasi: `did-start-navigation` bloklangan o'tishda ham chiqadi,
   // shunda ulashish davom etayotganda indikator o'chib qolardi. Same-document (pushState) `did-navigate-in-page` — tegilmaydi.
   window.webContents.on('did-navigate', () => setSharing(false));
+  // Muvaffaqiyatsiz reload (masalan hub o'chiq): sahifa tushiriladi (pagehide ulashishni to'xtatadi), lekin `did-navigate` chiqmaydi.
+  window.webContents.on('did-fail-load', (_e, _code, _desc, _url, isMainFrame) => {
+    if (isMainFrame) setSharing(false);
+  });
   window.webContents.on('render-process-gone', () => setSharing(false));
   // Windows'da logoff/o'chirish/restartda `before-quit` chiqmaydi; shunda `close` yashirilmasdan o'tishi kerak.
   // `query-session-end` bekor qilinishi mumkin, shuning uchun faqat tasdiqlangan `session-end`da.
@@ -181,6 +185,7 @@ void app.whenReady().then(async () => {
   };
   ipcMain.on('desktop:sharing', (event, on: unknown) => {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+    if (event.senderFrame !== mainWindow.webContents.mainFrame) return;
     if (typeof on !== 'boolean') return;
     setSharing(on);
     if (on && !mainWindow.isVisible()) notifyIfHiddenWhileSharing();

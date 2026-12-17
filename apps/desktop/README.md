@@ -15,7 +15,7 @@ pnpm test:e2e:desktop   # haqiqiy Electron (displey kerak)
 
 - Tray belgisi va menyusi: Ko'rsatish/Yashirish, hub manzili, Chiqish.
 - Ulashish paytida tray belgisi qizil nuqtali "ulashilmoqda" belgisiga almashadi, tooltip "NetSchool — ekran ulashilmoqda" bo'ladi va menyuda "Ulashishni to'xtatish" paydo bo'ladi (panelning o'z to'xtatishini bajaradi: trek, LiveKit va hub ko'rsatuvi yopiladi).
-- Ulashish paytida oyna trayga yashirilsa, bir marta OS bildirishnomasi chiqadi: ekran hali ham ulashilmoqda, to'xtatish uchun tray belgisini bosing.
+- Ulashish paytida oyna trayga yashirilsa, bir marta OS bildirishnomasi chiqadi: ekran hali ham ulashilmoqda, to'xtatish uchun tray belgisini o'ng tugma bilan bosing yoki oynani oching. Windows bildirishnomasi ilova `uz.netschool.desktop` AppUserModelID bilan o'rnatilgan bo'lishini talab qiladi (kelajakdagi P2e installer shu appId'ni ishlatishi shart; o'rnatilmagan `electron .` ishga tushirishda bildirishnoma chiqmasligi mumkin). Focus Assist (displey proyektorga dublikat qilinganda odatda yoqiq) yoki Windows 11 tray overflow bildirishnoma/nuqtani yashirishi mumkin: haqiqiy kompyuterda sinang.
 - Tray yaratib bo'lmasa, oynani yopish ilovani yashirmaydi, yopadi.
 - Oynani yopish ilovani o'chirmaydi, uni trayga yashiradi. Ilova faqat tray "Chiqish"i yoki OS o'chirilishi/chiqishi (Windows `session-end`) bilan yopiladi.
 - Bitta nusxa: ikkinchi ishga tushirish mavjud oynani ko'rsatadi.
