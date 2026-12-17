@@ -186,7 +186,13 @@ async function installAgent(ports: SetupPorts): Promise<number | null> {
       );
       return 5;
     }
-    ports.err(e instanceof HubError ? `hubga ulanib bo'lmadi (${e.kind})` : "MeshAgent'ni yuklab bo'lmadi");
+    ports.err(
+      e instanceof HubError
+        ? e.status === 429
+          ? "hub band (juda ko'p yuklash), keyinroq qayta urinib ko'ring"
+          : `hubga ulanib bo'lmadi (${e.kind})`
+        : "MeshAgent'ni yuklab bo'lmadi",
+    );
     return e instanceof HubError ? 3 : 5;
   }
   try {

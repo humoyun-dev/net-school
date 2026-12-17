@@ -11,10 +11,13 @@ import { parseBody } from '../../common/validation.ts';
 import { DB, type Db } from '../../db/client.ts';
 import { sites } from '../../db/schema.ts';
 import { AuditWriter } from '../audit/audit.writer.ts';
+import { LoginThrottle } from '../identity/login-throttle.ts';
 import { authenticatedDevice, DeviceAuthGuard } from './device-auth.guard.ts';
 import { MESH_AGENT_SOURCE, type MeshAgentSource, siteGroupName } from './mesh-agent-source.ts';
 
 const CACHE_TTL_MS = 10 * 60_000;
+// Bitta qurilma soatiga 5 martagacha yuklay oladi (keshdan berilgani ham hisoblanadi).
+const DOWNLOADS_PER_HOUR = 5;
 const query = z.object({ arch: z.enum(['x64', 'arm64']) });
 
 type Installer = { meshid: string; bytes: Buffer };
@@ -27,13 +30,17 @@ type Installer = { meshid: string; bytes: Buffer };
 export class MeshAgentController {
   // Va'da saqlanadi: bir vaqtda kelgan so'rovlar bitta yuklab olishni bo'lishadi. Xato keshlanmaydi.
   readonly #cache = new Map<string, { at: number; value: Promise<Installer> }>();
+  // LoginThrottle qat'iy oyna (soat boshidan sanaydi), sirpanuvchi emas; xotirada, bitta jarayon uchun.
+  readonly #throttle: LoginThrottle;
 
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly now: Clock,
     @Inject(MESH_AGENT_SOURCE) private readonly source: MeshAgentSource | null,
     @Inject(AuditWriter) private readonly audit: AuditWriter,
-  ) {}
+  ) {
+    this.#throttle = new LoginThrottle(now, DOWNLOADS_PER_HOUR, 60 * 60_000);
+  }
 
   get cacheSize(): number {
     return this.#cache.size;
@@ -48,6 +55,7 @@ export class MeshAgentController {
     const device = authenticatedDevice(req);
     const { arch } = parseBody(query, raw);
     if (!this.source) throw new ApiError('capability_unavailable');
+    if (!this.#throttle.hit(device.id)) throw new ApiError('rate_limited');
     const [site] = await this.db.select().from(sites).where(eq(sites.id, device.siteId));
     if (!site) throw new ApiError('not_found');
 

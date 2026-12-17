@@ -337,7 +337,10 @@ export class EnrollmentsService {
           violatedConstraint(err) === 'devices_site_machine_active'
             ? new ApiError('conflict', 'Device is already enrolled', 'already_enrolled')
             : new ApiError('conflict', 'Device key is already enrolled');
-      } else if (err instanceof ApiError && (err.reason === 'already_enrolled' || err.reason === 'token_device_limit')) {
+      } else if (
+        err instanceof ApiError &&
+        (err.reason === 'already_enrolled' || err.reason === 'token_device_limit')
+      ) {
         refusal = err;
       }
       if (!refusal) throw err;

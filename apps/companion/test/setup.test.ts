@@ -249,6 +249,7 @@ describe('runSetup', () => {
       },
     });
     expect(await runSetup(args, f.ports)).toBe(3);
+    expect(f.errs.join('\n')).toContain('hub band');
   });
 
   test('--force on an enrolled computer: enroll (with force) and the helper install run again', async () => {
