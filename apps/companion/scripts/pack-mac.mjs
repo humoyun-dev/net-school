@@ -243,6 +243,8 @@ export async function packMac({
       const target = e.data.toString('utf8');
       if (target.startsWith('/') || posix.normalize(posix.join(dirname(path), target)).indexOf(`${APP}/`) !== 0)
         throw new Error(`refusing to pack: symlink ${e.name} points outside the bundle`);
+      // Yaroqsiz maqsad (`..`, bo'sh, `\`) staging'dan oldin rad etiladi: Linux'da bo'sh maqsadli symlink yaratib bo'lmaydi.
+      if (!validLinkTarget(target)) throw new Error(`refusing to pack the update zip: symlink ${e.name} -> ${target}`);
       items.set(path, { link: target });
       continue;
     }
