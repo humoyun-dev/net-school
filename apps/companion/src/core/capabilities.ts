@@ -11,6 +11,8 @@ export interface PlatformFacts {
   hardLock?: HardLockFacts;
   // P2c: NetSchool brauzer extension'i so'nggi 60 s ichida ulanganmi. Berilmasa `web.filter` hisobotda yo'q.
   webFilter?: 'available' | 'requires_setup';
+  // Ekran yozuvi (faqat o'rnatilgan Windows ilovasi): ekran olish uzilgan bo'lsa `capture_failed`. Berilmasa hisobotda yo'q.
+  recording?: 'available' | 'capture_failed';
 }
 
 type Capabilities = CapabilityReport['capabilities'];
@@ -62,6 +64,13 @@ export function capabilityReport(f: PlatformFacts): CapabilityReport {
       'classroom.help': { state: 'available' },
       'classroom.files': { state: 'available' },
       'classroom.thumbnails': thumbnails(f),
+      // Panel admin/o'qituvchiga yozuv to'xtaganini ko'rsatadi; Companion shu darsda qayta urinib turadi.
+      ...(f.recording
+        ? {
+            'classroom.recording':
+              f.recording === 'available' ? { state: 'available' } : { state: 'degraded', reason: f.recording },
+          }
+        : {}),
       ...(f.webFilter
         ? {
             'web.filter': {

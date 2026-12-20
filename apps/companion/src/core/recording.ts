@@ -80,9 +80,15 @@ export class ScreenRecorder {
   #lessonId: string | null = null;
   // stop()/start() har yangi sessiyada oshadi: eski sessiyaning kechikkan natijalari e'tiborsiz qoladi.
   #gen = 0;
+  // Ekran olish uzilgach shu darsda qayta urinish vaqti (Win+L, UAC, ekran o'lchami o'zgarishi o'tib ketadi).
+  #retryAt = 0;
+  readonly #retryMs: number;
+  readonly #now: () => number;
 
-  constructor(deps: { sink: RecordingSink }) {
+  constructor(deps: { sink: RecordingSink; retryMs?: number; now?: () => number }) {
     this.#sink = deps.sink;
+    this.#retryMs = deps.retryMs ?? 30_000;
+    this.#now = deps.now ?? Date.now;
     this.#sink.onFailed(() => void this.#failed());
   }
 
@@ -91,8 +97,8 @@ export class ScreenRecorder {
     return this.#running ? 'on' : 'off';
   }
 
-  // Har heartbeat'da chaqirilishi mumkin: ishlab turgan (yoki 'unsupported') yozuvda hech narsa qilmaydi.
-  // shortcut: yo'riqnoma o'zgarsa qayta ishga tushirilmaydi, keyingi darsda (stop) yangilanadi.
+  // Har heartbeat'da chaqiriladi: ishlab turgan yozuvda hech narsa qilmaydi; 'unsupported' bo'lsa `retryMs` o'tgach
+  // shu darsda qayta urinadi. shortcut: yo'riqnoma o'zgarsa qayta ishga tushirilmaydi, keyingi darsda (stop) yangilanadi.
   async start(opts: RecordingStartOptions): Promise<void> {
     if (this.#running && opts.lessonId !== this.#lessonId) {
       const stopping = this.stop();
@@ -100,8 +106,9 @@ export class ScreenRecorder {
       await stopping;
       if (this.#gen !== g) return; // kutish paytida tashqi stop() keldi: yozuv boshlanmaydi
     }
-    // Yangi darsda avvalgi darsning 'unsupported'i qolmaydi: bir marta qayta urinib ko'riladi.
-    else if (this.#unsupported && opts.lessonId !== this.#lessonId) this.#unsupported = false;
+    // Yangi darsda avvalgi darsning 'unsupported'i qolmaydi; shu darsda esa `retryMs` o'tgach qayta urinadi.
+    else if (this.#unsupported && (opts.lessonId !== this.#lessonId || this.#now() >= this.#retryAt))
+      this.#unsupported = false;
     if (this.#running || this.#unsupported) return;
     this.#running = true;
     this.#lessonId = opts.lessonId;
@@ -118,6 +125,7 @@ export class ScreenRecorder {
       if (gen !== this.#gen) return; // kutish paytida stop() bo'lgan
       this.#running = false;
       this.#unsupported = true;
+      this.#retryAt = this.#now() + this.#retryMs;
       // Yarim ochilgan sink oqib qolmasin.
       await this.#sink.stop().catch(() => undefined);
       return;
@@ -136,11 +144,12 @@ export class ScreenRecorder {
     await this.#sink.stop().catch(() => undefined);
   }
 
-  // Ekran olish yozuv paytida uzildi: yolg'on «yozilmoqda» demaymiz — holat 'unsupported' (keyingi dars/stop() gacha).
+  // Ekran olish yozuv paytida uzildi: yolg'on «yozilmoqda» demaymiz — holat 'unsupported', `retryMs`dan keyin qayta urinadi.
   async #failed(): Promise<void> {
     if (!this.#running) return;
     this.#running = false;
     this.#unsupported = true;
+    this.#retryAt = this.#now() + this.#retryMs;
     this.#gen++;
     await this.#sink.stop().catch(() => undefined);
   }

@@ -109,4 +109,14 @@ describe('capability report', () => {
       reason: 'extension_missing',
     });
   });
+
+  test('classroom.recording is reported only with a recorder and says when capture failed', () => {
+    expect(capabilityReport(facts({})).capabilities['classroom.recording']).toBeUndefined();
+    expect(capabilityReport(facts({ recording: 'available' })).capabilities['classroom.recording']).toEqual({
+      state: 'available',
+    });
+    const failed = capabilityReport(facts({ recording: 'capture_failed' }));
+    expect(failed.capabilities['classroom.recording']).toEqual({ state: 'degraded', reason: 'capture_failed' });
+    expect(capabilityReportSchema.safeParse(failed).success).toBe(true);
+  });
 });

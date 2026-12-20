@@ -397,6 +397,26 @@ describe('companion agent', () => {
     }
   });
 
+  test('a capture failure reaches the hub as classroom.recording degraded and clears when capture resumes', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const { identity } = await lessonWithDevice(w);
+      let state = 'unsupported';
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => state };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, { recording: recorder as unknown as ScreenRecorder });
+      const hubHas = (cap: string) => async () => {
+        const list = await w.app.request('GET', `/api/v1/sites/${w.siteId}/devices`, { cookie: w.admin });
+        return JSON.stringify(list.json).includes(`"classroom.recording":${cap}`);
+      };
+      await run.agent.start();
+      await eventually(hubHas('{"state":"degraded","reason":"capture_failed"}'));
+      state = 'on'; // shu darsda qayta tiklandi
+      await eventually(hubHas('{"state":"available"}'));
+    } finally {
+      await w.close();
+    }
+  });
+
   test('the recording directive starts the recorder with the lesson and stops it when the lesson ends', async () => {
     const w = await world({ recordings: true });
     try {
