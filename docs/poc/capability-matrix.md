@@ -24,6 +24,7 @@ Har katakning holati:
 | `classroom.overlay_lease_expiry` | passed (results/windows-x64-2026-11-03-manual.md) | not_tested | not_tested | not_tested | not_tested | not_tested |
 | `classroom.help` | passed (results/windows-x64-2026-11-03-manual.md) | not_tested | not_tested | not_tested | not_tested | not_tested |
 | `classroom.thumbnails` | passed (results/windows-x64-2026-11-02.json#thumbnail) | not_tested | not_tested | not_tested | not_tested | not_tested |
+| `classroom.recording` | not_tested | not_tested | not_tested | not_tested | not_tested | not_tested |
 | `web.filter` | not_tested | not_tested | not_tested | not_tested | not_tested | not_tested |
 | `uac_secure_desktop` | passed (results/windows-x64-2026-11-03-manual.md) | not_tested | not_tested | not_tested | not_tested | not_tested |
 | `multi_monitor` | not_tested | not_tested | not_tested | not_tested | not_tested | not_tested |
@@ -39,3 +40,5 @@ P2c (2026-11-12, [ADR 0015](../adr/0015-policy.md)): bazaviy va dars siyosati, H
 P2h (2026-12-09, [ADR 0022](../adr/0022-os-restrictions.md)): Helper `os.standardUser`, `os.lockWallpaper` va `os.blockAppInstall` (AppLocker, MDM bridge) qoidalarini qo'llaydi. Bular Helper receipt'lari, capability matrix qatori emas, shuning uchun yangi `passed` qo'shilmaydi. Dalil: faqat [spike](results/windows-x64-applocker-spike.md) (Home, EXE) va hali to'ldirilmagan [qo'lda runbook](results/windows-x64-p2h-manual.md).
 
 P3b (2026-12-10, [ADR 0026](../adr/0026-chromeos-extension.md)): ChromeOS boshqariladigan kengaytma qurildi (ro'yxatdan o'tish, presence, yumshoq dars bloki, yordam so'rovi) va haqiqiy Chromium'da hub bilan sinaldi, lekin boshqariladigan Chromebook'da ham, do'kondan majburan o'rnatishda ham sinalmagan ([runbook](results/chromeos-manual.md), hamma qator `pending`), shuning uchun ChromeOS ustuni to'liq `not_tested`. Hisobot: `classroom.overlay` yumshoq, `classroom.help` bor; qolganlari `unsupported`.
+
+P2i (2026-12-20, [ADR 0030](../adr/0030-screen-recording.md)): Companion dars ekran yozuvi holatini `classroom.recording` sifatida yuboradi (`available` yoki `degraded` + `capture_failed`; faqat o'rnatilgan Windows ilovasi). Haqiqiy kompyuterda sinalmagan ([runbook](results/windows-x64-2026-12-20-recording-manual.md), hamma qator `pending`), shuning uchun `not_tested`.
