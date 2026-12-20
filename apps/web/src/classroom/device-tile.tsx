@@ -40,6 +40,8 @@ export function DeviceTile(props: {
 }) {
   const t = useT();
   const { device, help, result } = props;
+  // Ekran yozuvi uzilgan (Win+L, UAC, ekran o'zgarishi): Companion shu darsda qayta urinadi, panel buni ko'rsatadi.
+  const recordingStopped = device.capabilities?.capabilities?.['classroom.recording']?.state === 'degraded';
   // Receipt kodi matnga; noma'lum kod (yoki kodsiz qoida kaliti) o'zicha qoladi.
   const reasonText = (code: string) => {
     const key = `policy.code.${code}`;
@@ -113,6 +115,11 @@ export function DeviceTile(props: {
             <li className="sr-only">{t(`presence.${device.companion.presence}`)}</li>
             {/* Chromebook'da MeshAgent yo'q va blok faqat yumshoq (kengaytma) — o'qituvchi buni plitkadan biladi. */}
             <li>{device.capabilities?.os === 'chromeos' ? t('tile.chromeos') : t(`agent.${device.agent}`)}</li>
+            {recordingStopped && (
+              <li className="text-warning" title={t('tile.recordingStoppedHint')}>
+                {t('tile.recordingStopped')}
+              </li>
+            )}
             {props.policy && (
               <li
                 className={props.policy.status === 'pending' ? 'text-stage-muted' : 'text-warning'}

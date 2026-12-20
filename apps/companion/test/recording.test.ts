@@ -17,7 +17,7 @@ function entry(seq: number, size = 10): SpoolEntry {
   return { key: `k${seq}`, lessonId: 'L1', seq, startedAt: 1_000 * seq, durationMs: 10_000, size };
 }
 
-function sinkFake(opts: { sinkStart?: () => Promise<void> } = {}) {
+function sinkFake(opts: { sinkStart?: () => Promise<void>; now?: () => number } = {}) {
   let fail: () => void = () => {};
   const sink = {
     started: [] as unknown[],
@@ -33,7 +33,7 @@ function sinkFake(opts: { sinkStart?: () => Promise<void> } = {}) {
       sink.stops++;
     },
   } satisfies RecordingSink & { started: unknown[]; stops: number };
-  return { sink, recorder: new ScreenRecorder({ sink }), fail: () => fail() };
+  return { sink, recorder: new ScreenRecorder({ sink, retryMs: 30_000, now: opts.now }), fail: () => fail() };
 }
 
 type StoreFake = SpoolStore & { entries: SpoolEntry[]; removed: string[] };
@@ -163,17 +163,33 @@ describe('screen recorder (capture only)', () => {
     expect(f.recorder.state()).toBe('on');
   });
 
-  test('a sink that cannot capture makes the state unsupported until stop()', async () => {
+  test('a sink that cannot capture makes the state unsupported and waits retryMs before trying again', async () => {
+    let now = 1_000;
+    let fail = true;
     const f = sinkFake({
+      now: () => now,
       sinkStart: async () => {
-        throw new Error('no permission');
+        if (fail) throw new Error('no permission');
       },
     });
     await f.recorder.start(DIRECTIVE);
     expect(f.recorder.state()).toBe('unsupported');
     expect(f.sink.stops).toBe(1); // yarim ochilgan sink to'xtatildi
-    await f.recorder.start(DIRECTIVE); // qayta urinmaydi
+    now += 29_999;
+    await f.recorder.start(DIRECTIVE); // hali erta: qayta urinmaydi
     expect(f.sink.started).toHaveLength(1);
+    now += 1;
+    await f.recorder.start(DIRECTIVE); // yana xato: keyingi urinish yana 30 s dan keyin
+    expect(f.sink.started).toHaveLength(2);
+    expect(f.recorder.state()).toBe('unsupported');
+    now += 10_000;
+    await f.recorder.start(DIRECTIVE);
+    expect(f.sink.started).toHaveLength(2);
+    fail = false;
+    now += 20_000;
+    await f.recorder.start(DIRECTIVE); // shu darsning o'zida tiklandi
+    expect(f.sink.started).toEqual([DIRECTIVE, DIRECTIVE, DIRECTIVE]);
+    expect(f.recorder.state()).toBe('on');
     await f.recorder.stop();
     expect(f.recorder.state()).toBe('off');
   });
@@ -195,14 +211,45 @@ describe('screen recorder (capture only)', () => {
     expect(f.recorder.state()).toBe('off');
   });
 
-  test('capture dying after a successful start leaves the state unsupported until stop()', async () => {
-    const f = sinkFake();
+  test('a retry still in progress keeps the state unsupported until the sink has started', async () => {
+    let now = 1_000;
+    let release: () => void = () => {};
+    let gate = false;
+    const f = sinkFake({
+      now: () => now,
+      sinkStart: () =>
+        gate
+          ? new Promise<void>((r) => {
+              release = r;
+            })
+          : Promise.reject(new Error('locked')),
+    });
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.state()).toBe('unsupported');
+    gate = true;
+    now += 30_000;
+    const retry = f.recorder.start(DIRECTIVE);
+    expect(f.recorder.state()).toBe('unsupported'); // sink hali ochilmagan: 'on' deb aytilmaydi
+    release();
+    await retry;
+    expect(f.recorder.state()).toBe('on');
+  });
+
+  test('capture dying after a successful start resumes in the same lesson after retryMs (e.g. Win+L)', async () => {
+    let now = 1_000;
+    const f = sinkFake({ now: () => now });
     await f.recorder.start(DIRECTIVE);
     f.fail();
     await Promise.resolve();
     expect(f.recorder.state()).toBe('unsupported');
     expect(f.sink.stops).toBe(1);
-    await f.recorder.stop(); // dars tugadi: yangi sessiya mumkin
+    await f.recorder.start(DIRECTIVE); // keyingi heartbeat: hali erta
+    expect(f.sink.started).toHaveLength(1);
+    now += 30_000;
+    await f.recorder.start(DIRECTIVE);
+    expect(f.sink.started).toEqual([DIRECTIVE, DIRECTIVE]);
+    expect(f.recorder.state()).toBe('on');
+    await f.recorder.stop(); // dars tugadi
     expect(f.recorder.state()).toBe('off');
   });
 });

@@ -144,6 +144,13 @@ export class CompanionAgent {
     return up === 'idle' ? capture : up;
   }
 
+  // Yozuvchi yo'q (dev, Windows emas) — hisobotda kalit yo'q.
+  #recordingFact(): Pick<PlatformFacts, 'recording'> {
+    const recorder = this.#deps.recording;
+    if (!recorder) return {};
+    return { recording: recorder.state() === 'unsupported' ? 'capture_failed' : 'available' };
+  }
+
   async raiseHelp(): Promise<void> {
     const help = await this.#deps.hub.json('POST', '/api/v1/device/help-request', {}, helpRequestSchema);
     this.#status = { ...this.#status, help: { id: help.id, raisedAt: help.raisedAt } };
@@ -258,7 +265,7 @@ export class CompanionAgent {
     let backoff = this.#opts.backoffMinMs;
     while (this.#running) {
       try {
-        const report = capabilityReport(await this.#deps.facts());
+        const report = capabilityReport({ ...(await this.#deps.facts()), ...this.#recordingFact() });
         this.#thumbnailCapability = thumbnailCapability(report);
         const key = JSON.stringify(report);
         if (key !== this.#sentReport) {
