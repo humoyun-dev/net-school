@@ -117,6 +117,9 @@ export const uz = {
   'help.clear': "Yordam so'rovini yopish",
   'tile.noFrame': "Rasm yo'q",
   'tile.chromeos': 'ChromeOS · yumshoq blok',
+  'tile.recordingStopped': "Yozuv to'xtadi",
+  'tile.recordingStoppedHint':
+    "Ekranni yozib bo'lmadi (masalan, ekran qulflangan). Kompyuter har 30 soniyada qayta urinadi.",
   'remote.view': "Ko'rish",
   'remote.control': 'Boshqarish',
   'remote.opening': 'Ulanmoqda…',
@@ -858,6 +861,9 @@ const ru: Strings = {
   'help.clear': 'Закрыть запрос помощи',
   'tile.noFrame': 'Нет изображения',
   'tile.chromeos': 'ChromeOS · мягкая блокировка',
+  'tile.recordingStopped': 'Запись остановлена',
+  'tile.recordingStoppedHint':
+    'Не удалось записать экран (например, экран заблокирован). Компьютер повторяет попытку каждые 30 секунд.',
   'remote.view': 'Смотреть',
   'remote.control': 'Управлять',
   'remote.opening': 'Подключение…',
@@ -1595,6 +1601,9 @@ const en: Strings = {
   'help.clear': 'Dismiss help request',
   'tile.noFrame': 'No picture',
   'tile.chromeos': 'ChromeOS · soft lock',
+  'tile.recordingStopped': 'Recording stopped',
+  'tile.recordingStoppedHint':
+    'The screen could not be recorded (for example, it is locked). The computer retries every 30 seconds.',
   'remote.view': 'View',
   'remote.control': 'Control',
   'remote.opening': 'Connecting…',
