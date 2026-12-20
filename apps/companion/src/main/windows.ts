@@ -6,7 +6,7 @@ import type { AgentStatus } from '../core/agent.ts';
 import { onOverlayGone, ReloadBudget } from '../core/reload-budget.ts';
 import { allowedShowUrl } from '../core/show.ts';
 import type { ShowMessage } from '../preload/show-bridge.ts';
-import { hardenContents, windowPreferences } from './security.ts';
+import { allowScreenCaptureOnly, hardenContents, windowPreferences } from './security.ts';
 
 const MESSAGE_AUTO_CLOSE_MS = 30_000;
 // Overlay renderer'i 60 s ichida 3 martadan ko'p qayta yuklanmaydi; ortig'i kechiktiriladi (ReloadBudget).
@@ -181,9 +181,8 @@ export class Windows {
   presentScreen(message: ShowMessage, hubOrigin: string, preload: string, onGone: () => void): void {
     this.hideShow();
     const presenter = session.fromPartition('netschool-present');
-    // Faqat ekran olish uchun `media`; manba tanlash oynasi yo'q.
-    presenter.setPermissionRequestHandler((_c, permission, callback) => callback(permission === 'media'));
-    presenter.setPermissionCheckHandler((_c, permission) => permission === 'media');
+    // Faqat ekran olish; manba tanlash oynasi yo'q.
+    allowScreenCaptureOnly(presenter);
     presenter.webRequest.onBeforeRequest((details, callback) =>
       callback({ cancel: !allowedShowUrl(details.url, hubOrigin) }),
     );

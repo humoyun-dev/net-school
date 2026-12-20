@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron';
 import { captureFailureCode, type RecordingSink, type RecordingStartOptions } from '../core/recording.ts';
 import type { RecorderStart } from '../preload/recorder-bridge.ts';
-import { hardenContents, windowPreferences } from './security.ts';
+import { allowScreenCaptureOnly, hardenContents, windowPreferences } from './security.ts';
 
 const START_TIMEOUT_MS = 15_000;
 const CANCELLED = 'recording cancelled';
@@ -141,8 +141,7 @@ export class ElectronRecorderSink implements RecordingSink {
 
     // Alohida sessiya: faqat ekran olish (`media`) ruxsat, tarmoq yo'q.
     const recorder = session.fromPartition('netschool-recorder');
-    recorder.setPermissionRequestHandler((_c, permission, callback) => callback(permission === 'media'));
-    recorder.setPermissionCheckHandler((_c, permission) => permission === 'media');
+    allowScreenCaptureOnly(recorder);
     recorder.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith('file:') }));
     const win = new BrowserWindow({
       show: false,
