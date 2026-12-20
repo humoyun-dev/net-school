@@ -14,7 +14,7 @@ window.netschoolRecorder.onStop(() => {
 
 window.netschoolRecorder.onStart(async (o) => {
   const bridge = window.netschoolRecorder;
-  if (!MediaRecorder.isTypeSupported(MIME)) return bridge.failed();
+  if (!MediaRecorder.isTypeSupported(MIME)) return bridge.failed('mime_unsupported');
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -29,12 +29,12 @@ window.netschoolRecorder.onStart(async (o) => {
         },
       },
     } as unknown as MediaStreamConstraints);
-  } catch {
-    return bridge.failed();
+  } catch (err) {
+    return bridge.failed(`gum_${(err as Error | null)?.name ?? 'error'}`);
   }
   const track = stream.getVideoTracks()[0];
-  if (!track) return bridge.failed();
-  track.onended = () => bridge.failed();
+  if (!track) return bridge.failed('no_track');
+  track.onended = () => bridge.failed('track_ended');
   bridge.started();
 
   // Har bo'lak o'z MediaRecorder'i bilan: sarlavha va kalit kadr bo'lakning boshida, shuning uchun har biri alohida o'ynaydi.
@@ -47,7 +47,7 @@ window.netschoolRecorder.onStart(async (o) => {
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
-    recorder.onerror = () => bridge.failed();
+    recorder.onerror = () => bridge.failed('recorder_error');
     const end = () => {
       if (recorder.state === 'recording') recorder.stop();
       else if (stopping) bridge.stopped(); // allaqachon inactive: onstop kelmasligi mumkin, main kutib qolmasin

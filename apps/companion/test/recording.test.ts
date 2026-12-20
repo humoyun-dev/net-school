@@ -18,7 +18,7 @@ function entry(seq: number, size = 10): SpoolEntry {
 }
 
 function sinkFake(opts: { sinkStart?: () => Promise<void>; now?: () => number } = {}) {
-  let fail: () => void = () => {};
+  let fail: (reason: string) => void = () => {};
   const sink = {
     started: [] as unknown[],
     stops: 0,
@@ -26,14 +26,18 @@ function sinkFake(opts: { sinkStart?: () => Promise<void>; now?: () => number } 
       sink.started.push(o);
       await opts.sinkStart?.();
     },
-    onFailed: (cb: () => void) => {
+    onFailed: (cb: (reason: string) => void) => {
       fail = cb;
     },
     stop: async () => {
       sink.stops++;
     },
   } satisfies RecordingSink & { started: unknown[]; stops: number };
-  return { sink, recorder: new ScreenRecorder({ sink, retryMs: 30_000, now: opts.now }), fail: () => fail() };
+  return {
+    sink,
+    recorder: new ScreenRecorder({ sink, retryMs: 30_000, now: opts.now }),
+    fail: (reason = 'track_ended') => fail(reason),
+  };
 }
 
 type StoreFake = SpoolStore & { entries: SpoolEntry[]; removed: string[] };
@@ -209,6 +213,33 @@ describe('screen recorder (capture only)', () => {
     await starting;
     expect(f.sink.stops).toBe(2); // kech ishga tushgan sink qayta to'xtatildi
     expect(f.recorder.state()).toBe('off');
+  });
+
+  test('the last capture failure code is kept while unsupported and cleared by stop()', async () => {
+    let now = 1_000;
+    let err: Error | null = new Error('gum_NotReadableError');
+    const f = sinkFake({
+      now: () => now,
+      sinkStart: async () => {
+        if (err) throw err;
+      },
+    });
+    expect(f.recorder.failure()).toBeNull();
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.failure()).toBe('gum_NotReadableError');
+    err = new Error('screen capture failed: C:\\Users\\x'); // kod emas: yo'l/matn hubga ketmaydi
+    now += 30_000;
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.failure()).toBe('error');
+    err = null;
+    now += 30_000;
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.failure()).toBeNull();
+    f.fail('track_ended');
+    await Promise.resolve();
+    expect(f.recorder.failure()).toBe('track_ended');
+    await f.recorder.stop();
+    expect(f.recorder.failure()).toBeNull();
   });
 
   test('a retry still in progress keeps the state unsupported until the sink has started', async () => {

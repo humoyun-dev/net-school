@@ -10,7 +10,7 @@ const bridge: NetschoolRecorderBridge = {
   },
   stopped: () => ipcRenderer.send('recorder:stopped'),
   started: () => ipcRenderer.send('recorder:started'),
-  failed: () => ipcRenderer.send('recorder:failed'),
+  failed: (reason: string) => ipcRenderer.send('recorder:failed', reason),
   segment: (seg) => ipcRenderer.send('recorder:segment', seg),
 };
 

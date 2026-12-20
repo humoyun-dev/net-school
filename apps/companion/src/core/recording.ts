@@ -29,7 +29,8 @@ export interface RecordingStartOptions extends RecordingOptions {
 export interface RecordingSink {
   start(opts: RecordingStartOptions): Promise<void>;
   // Bir marta ulanadi (ScreenRecorder konstruktorida): start() muvaffaqiyatli bo'lgach ekran olish uzilsa chaqiriladi.
-  onFailed(cb: () => void): void;
+  // `reason` — qisqa kod (masalan `track_ended`); start() xatosining `message`i ham shunday kod.
+  onFailed(cb: (reason: string) => void): void;
   stop(): Promise<void>;
 }
 
@@ -71,6 +72,12 @@ export function isPermanentUploadError(e: unknown): boolean {
 
 export type RecordingState = 'off' | 'on' | 'unsupported';
 
+// Ekran olish xatosi sababi hubga capability `reason`ida boradi: faqat qisqa xavfsiz kod (matn/yo'l/bayt emas).
+export function captureFailureCode(v: unknown): string {
+  const s = typeof v === 'string' ? v : v instanceof Error ? v.message : '';
+  return /^[A-Za-z0-9_]{1,40}$/.test(s) ? s : 'error';
+}
+
 // Faqat ekran olishni boshqaradi: navbat ham, spool'ga tegish ham yo'q (stop() spool'ni o'chirmaydi).
 export class ScreenRecorder {
   readonly #sink: RecordingSink;
@@ -84,6 +91,8 @@ export class ScreenRecorder {
   #retryAt = 0;
   // Shu darsdagi qayta urinish ketmoqda: muvaffaqiyatgacha holat 'unsupported' qoladi (panel belgisi miltillamasin).
   #retrying = false;
+  // Oxirgi ekran olish xatosining kodi ('unsupported' paytida).
+  #failure: string | null = null;
   readonly #retryMs: number;
   readonly #now: () => number;
 
@@ -91,7 +100,12 @@ export class ScreenRecorder {
     this.#sink = deps.sink;
     this.#retryMs = deps.retryMs ?? 30_000;
     this.#now = deps.now ?? Date.now;
-    this.#sink.onFailed(() => void this.#failed());
+    this.#sink.onFailed((reason) => void this.#failed(reason));
+  }
+
+  // 'unsupported' bo'lsa oxirgi xato kodi, aks holda null.
+  failure(): string | null {
+    return this.state() === 'unsupported' ? this.#failure : null;
   }
 
   state(): RecordingState {
@@ -125,8 +139,9 @@ export class ScreenRecorder {
         maxWidth: opts.maxWidth,
         bitrateKbps: opts.bitrateKbps,
       });
-    } catch {
+    } catch (err) {
       if (gen !== this.#gen) return; // kutish paytida stop() bo'lgan
+      this.#failure = captureFailureCode(err);
       this.#running = false;
       this.#retrying = false;
       this.#unsupported = true;
@@ -152,8 +167,9 @@ export class ScreenRecorder {
   }
 
   // Ekran olish yozuv paytida uzildi: yolg'on «yozilmoqda» demaymiz — holat 'unsupported', `retryMs`dan keyin qayta urinadi.
-  async #failed(): Promise<void> {
+  async #failed(reason: string): Promise<void> {
     if (!this.#running) return;
+    this.#failure = captureFailureCode(reason);
     this.#running = false;
     this.#unsupported = true;
     this.#retryAt = this.#now() + this.#retryMs;

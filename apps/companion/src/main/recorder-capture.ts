@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron';
-import type { RecordingSink, RecordingStartOptions } from '../core/recording.ts';
+import { captureFailureCode, type RecordingSink, type RecordingStartOptions } from '../core/recording.ts';
 import type { RecorderStart } from '../preload/recorder-bridge.ts';
 import { hardenContents, windowPreferences } from './security.ts';
 
@@ -33,7 +33,7 @@ export class ElectronRecorderSink implements RecordingSink {
   #stopped: (() => void) | null = null;
   // stop() chaqirilgandan keyingi (keyingi start()gacha) oyna o'limi core'ga onFailed sifatida yetmaydi.
   #stopping = false;
-  #onFailed: (() => void) | null = null;
+  #onFailed: ((reason: string) => void) | null = null;
   #win: BrowserWindow | null = null;
   #lastSeq = -1;
   // stop() har chaqirilganda oshadi: undan oldin navbatga qo'yilgan start() hech narsa ochmaydi.
@@ -55,17 +55,18 @@ export class ElectronRecorderSink implements RecordingSink {
     ipcMain.on('recorder:stopped', (e) => {
       if (mine(e)) this.#stopped?.();
     });
-    ipcMain.on('recorder:failed', (e) => {
+    ipcMain.on('recorder:failed', (e, reason: unknown) => {
       if (!mine(e)) return;
-      if (this.#settle) this.#settle.fail(new Error('screen capture failed'));
-      else this.#died(this.#win); // yozish paytida oqim uzildi
+      const code = captureFailureCode(reason);
+      if (this.#settle) this.#settle.fail(new Error(code));
+      else this.#died(this.#win, code); // yozish paytida oqim uzildi
     });
     ipcMain.on('recorder:segment', (e, seg: unknown) => {
       if (mine(e)) this.#segment(seg);
     });
   }
 
-  onFailed(cb: () => void): void {
+  onFailed(cb: (reason: string) => void): void {
     this.#onFailed = cb;
   }
 
@@ -122,7 +123,7 @@ export class ElectronRecorderSink implements RecordingSink {
     const display = screen.getPrimaryDisplay();
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
     const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
-    if (!source) throw new Error('no screen');
+    if (!source) throw new Error('no_screen');
     if (gen !== this.#gen) throw new Error(CANCELLED);
 
     // Haqiqiy piksellar `maxWidth`dan kengroq bo'lsa, nisbat saqlanib kichraytiriladi (kattalashtirilmaydi).
@@ -155,22 +156,22 @@ export class ElectronRecorderSink implements RecordingSink {
     this.#win = win;
     this.#lessonId = opts.lessonId;
     this.#lastSeq = -1;
-    win.on('closed', () => this.#died(win));
+    win.on('closed', () => this.#died(win, 'window_closed'));
 
     const timer: { id?: NodeJS.Timeout } = {};
     const started = new Promise<void>((ok, fail) => {
       this.#settle = { ok, fail };
-      timer.id = setTimeout(() => fail(new Error('screen capture timed out')), START_TIMEOUT_MS);
+      timer.id = setTimeout(() => fail(new Error('start_timeout')), START_TIMEOUT_MS);
     });
     win.webContents.on('render-process-gone', () => {
-      if (this.#settle) this.#settle.fail(new Error('recorder window gone'));
-      else this.#died(win);
+      if (this.#settle) this.#settle.fail(new Error('renderer_gone'));
+      else this.#died(win, 'renderer_gone');
     });
     win.webContents.once('did-finish-load', () => {
       if (!win.isDestroyed()) win.webContents.send('recorder:start', start);
     });
     try {
-      void win.loadFile(this.#page).catch((err: Error) => this.#settle?.fail(err));
+      void win.loadFile(this.#page).catch(() => this.#settle?.fail(new Error('load_failed')));
       await started;
     } catch (err) {
       this.#destroy();
@@ -189,11 +190,11 @@ export class ElectronRecorderSink implements RecordingSink {
 
   // Oyna yozish paytida o'ldi (oqim tugadi, renderer qulab tushdi, oyna yopildi): ScreenRecorder'ga xabar beramiz.
   // Bizning o'z #destroy()imiz #win'ni oldin null qiladi, shuning uchun u bu yerga kelmaydi.
-  #died(win: BrowserWindow | null): void {
+  #died(win: BrowserWindow | null, reason: string): void {
     if (!win || this.#win !== win) return;
     this.#destroy();
     this.#stopped?.(); // stop() oxirgi bo'lakni kutayotgan bo'lsa, oyna ketdi: kutish tugaydi
-    if (!this.#stopping) this.#onFailed?.();
+    if (!this.#stopping) this.#onFailed?.(reason);
   }
 
   // Rad etishda faqat sabab yoziladi (ekran baytlari hech qachon logga tushmaydi).

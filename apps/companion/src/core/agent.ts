@@ -145,10 +145,11 @@ export class CompanionAgent {
   }
 
   // Yozuvchi yo'q (dev, Windows emas) — hisobotda kalit yo'q.
-  #recordingFact(): Pick<PlatformFacts, 'recording'> {
+  #recordingFact(): Pick<PlatformFacts, 'recording' | 'recordingFailure'> {
     const recorder = this.#deps.recording;
     if (!recorder) return {};
-    return { recording: recorder.state() === 'unsupported' ? 'capture_failed' : 'available' };
+    if (recorder.state() !== 'unsupported') return { recording: 'available' };
+    return { recording: 'capture_failed', recordingFailure: recorder.failure?.() ?? null };
   }
 
   async raiseHelp(): Promise<void> {

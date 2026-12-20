@@ -117,6 +117,11 @@ describe('capability report', () => {
     });
     const failed = capabilityReport(facts({ recording: 'capture_failed' }));
     expect(failed.capabilities['classroom.recording']).toEqual({ state: 'degraded', reason: 'capture_failed' });
+    expect(
+      capabilityReport(facts({ recording: 'capture_failed', recordingFailure: 'gum_NotReadableError' })).capabilities[
+        'classroom.recording'
+      ],
+    ).toEqual({ state: 'degraded', reason: 'capture_failed:gum_NotReadableError' });
     expect(capabilityReportSchema.safeParse(failed).success).toBe(true);
   });
 });

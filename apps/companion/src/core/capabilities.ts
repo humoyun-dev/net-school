@@ -13,6 +13,8 @@ export interface PlatformFacts {
   webFilter?: 'available' | 'requires_setup';
   // Ekran yozuvi (faqat o'rnatilgan Windows ilovasi): ekran olish uzilgan bo'lsa `capture_failed`. Berilmasa hisobotda yo'q.
   recording?: 'available' | 'capture_failed';
+  // Ekran olish xatosi kodi (`captureFailureCode`): reason `capture_failed:<kod>` bo'ladi.
+  recordingFailure?: string | null;
 }
 
 type Capabilities = CapabilityReport['capabilities'];
@@ -68,7 +70,12 @@ export function capabilityReport(f: PlatformFacts): CapabilityReport {
       ...(f.recording
         ? {
             'classroom.recording':
-              f.recording === 'available' ? { state: 'available' } : { state: 'degraded', reason: f.recording },
+              f.recording === 'available'
+                ? { state: 'available' }
+                : {
+                    state: 'degraded',
+                    reason: f.recordingFailure ? `${f.recording}:${f.recordingFailure}` : f.recording,
+                  },
           }
         : {}),
       ...(f.webFilter
