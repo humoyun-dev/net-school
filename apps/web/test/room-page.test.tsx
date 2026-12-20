@@ -54,13 +54,14 @@ const admin = asAdmin(null);
 
 function fakeApi(opts: {
   activeLesson: Lesson | null;
+  devices?: Device[];
   restart?: { lessonId: string; runAt: string; deviceCount: number; canManage: boolean };
 }) {
   let current = opts.activeLesson;
   const sent: { method: string; path: string; body: unknown; key?: string }[] = [];
   const api = {
     get: vi.fn(async (path: string, _schema: unknown, signal?: AbortSignal) => {
-      if (path.endsWith('/devices')) return { devices: [device(10, 'pc-01'), device(11, 'pc-02')] };
+      if (path.endsWith('/devices')) return { devices: opts.devices ?? [device(10, 'pc-01'), device(11, 'pc-02')] };
       if (path.startsWith('/api/v1/events')) {
         if (!path.includes('after=')) {
           return {
@@ -222,6 +223,23 @@ describe('admin live room', () => {
     expect(dimmed()).toBeNull();
     expect(actions).toContainEqual([id(10), null, 'pc-01']);
     expect(screen.getByRole('button', { name: 'Darsni boshlash' })).toBeTruthy();
+  });
+
+  test('a computer without MeshAgent gets no remote buttons', async () => {
+    const { api } = fakeApi({
+      activeLesson: null,
+      devices: [device(10, 'pc-01'), { ...device(11, 'pc-02'), agent: 'unbound' }],
+    });
+    const actions: unknown[][] = [];
+    renderRoom(api, admin, {
+      renderActions: (...a) => {
+        actions.push(a);
+        return null;
+      },
+    });
+    await screen.findByText('pc-02');
+    expect(actions).toContainEqual([id(10), null, 'pc-01']);
+    expect(actions.some((a) => a[0] === id(11))).toBe(false);
   });
 
   test('an admin keeps the room feed during a lesson', async () => {

@@ -152,6 +152,22 @@ export function realPorts(
         return null;
       }
     },
+    hubAccepts: async () => {
+      let hub: HubClient;
+      try {
+        hub = signedHub();
+      } catch {
+        return 'unknown';
+      }
+      try {
+        await hub.json('POST', '/api/v1/device/heartbeat', {}, null);
+        return 'ok';
+      } catch (e) {
+        return e instanceof HubError && e.kind === 'http' && e.status === 401 ? 'rejected' : 'unknown';
+      } finally {
+        hub.close();
+      }
+    },
     enroll: ({ hub, token, ca, force }) => {
       const found = ca ? caFile(ca) : null;
       const caPath = found && 'path' in found ? found.path : ca;

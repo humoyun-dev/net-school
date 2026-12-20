@@ -36,6 +36,10 @@ function fake(over: Partial<SetupPorts> = {}, binds: BindResult[] = ['bound']) {
       return false;
     },
     enrolledHub: () => null,
+    hubAccepts: async () => {
+      calls.push('hubAccepts');
+      return 'ok';
+    },
     enroll: async () => {
       calls.push('enroll');
       return 0;
@@ -103,6 +107,26 @@ describe('runSetup', () => {
     expect(f.calls).not.toContain('enroll');
     expect(f.calls).toContain('install');
     expect(f.calls).toContain('autoBind');
+  });
+
+  test('enrolled but the hub no longer knows the computer (retired): exit 4, nothing else runs', async () => {
+    const f = fake({ isEnrolled: () => true, helperInstalled: async () => true, hubAccepts: async () => 'rejected' });
+    expect(await runSetup({ ...args, token: undefined }, f.ports)).toBe(4);
+    expect(f.errs.join('\n')).toContain('--force');
+    expect(f.calls).not.toContain('helperInstalled');
+    expect(f.calls).not.toContain('autoBind');
+  });
+
+  test('enrolled and the hub cannot be checked: warn and continue', async () => {
+    const f = fake({ isEnrolled: () => true, hubAccepts: async () => 'unknown' });
+    expect(await runSetup({ ...args, token: undefined, noMeshAgent: true }, f.ports)).toBe(0);
+    expect(f.errs.join('\n')).toContain('tekshirib bo');
+  });
+
+  test('a fresh enrollment does not check the stored enrollment', async () => {
+    const f = fake();
+    await runSetup(args, f.ports);
+    expect(f.calls).not.toContain('hubAccepts');
   });
 
   test('enrolled and the helper is installed: no helper install call', async () => {
@@ -482,6 +506,21 @@ describe('real ports against an HTTPS stub hub', () => {
     expect(await busy.ports.autoBind()).toBe('unreachable');
     const other = await setupPorts((_req, res) => envelope(res, 409, 'conflict', 'something_else'));
     expect(await other.ports.autoBind()).toBe('error');
+  });
+
+  test('hubAccepts: 401 means the hub no longer knows the computer; 200 is ok; 5xx is unknown', async () => {
+    const paths: string[] = [];
+    const ok = await setupPorts((req, res) => {
+      paths.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    expect(await ok.ports.hubAccepts()).toBe('ok');
+    expect(paths).toEqual(['POST /api/v1/device/heartbeat']);
+    const retired = await setupPorts((_req, res) => envelope(res, 401, 'unauthorized'));
+    expect(await retired.ports.hubAccepts()).toBe('rejected');
+    const down = await setupPorts((_req, res) => envelope(res, 503, 'upstream_unavailable'));
+    expect(await down.ports.hubAccepts()).toBe('unknown');
   });
 
   test('enrolledHub does not throw on a broken enrollment (device.json without device.key)', async () => {

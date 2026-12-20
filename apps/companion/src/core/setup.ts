@@ -23,6 +23,9 @@ export interface SetupPorts {
   isEnrolled(): boolean;
   // Saqlangan enrollment'dagi hub origin (yo'q bo'lsa null).
   enrolledHub(): string | null;
+  // Saqlangan kalit bilan imzolangan heartbeat: 'rejected' — hub 401 (qurilma panelda chiqarilgan yoki kalit mos emas);
+  // 'unknown' — tekshirib bo'lmadi (tarmoq, TLS, buzilgan mahalliy holat).
+  hubAccepts(): Promise<'ok' | 'rejected' | 'unknown'>;
   // Mavjud enroll oqimi: enroll CLI chiqish kodi (0 muvaffaqiyat) qaytadi, xabarni o'zi chiqaradi.
   enroll(input: { hub: string; token: string; ca?: string; force?: boolean }): Promise<number>;
   // Helper (SYSTEM xizmati): o'rnatilgan bo'lsa qayta o'rnatilmaydi (qayta o'rnatish xizmatni dars o'rtasida to'xtatadi).
@@ -78,8 +81,18 @@ export async function runSetup(args: SetupArgs, ports: SetupPorts): Promise<numb
     }
   }
 
-  if (enrolled) log("[o'tkazildi] kompyuter allaqachon ro'yxatdan o'tgan");
-  else {
+  if (enrolled) {
+    // Mahalliy holat eskirgan bo'lishi mumkin (kompyuter panelda chiqarilgan): "tayyor" deb yolg'on 0 qaytarmaymiz.
+    const accepted = await ports.hubAccepts();
+    if (accepted === 'rejected') {
+      err(
+        "hub bu kompyuterni tanimaydi (panelda chiqarilgan yoki kaliti mos emas): panelda eski qurilmani chiqaring va setup.cmd'ni --token ... --force bilan qayta ishga tushiring",
+      );
+      return 4;
+    }
+    if (accepted === 'unknown') err("ogohlantirish: ro'yxatdan o'tishni hubda tekshirib bo'lmadi (tarmoq yoki TLS)");
+    log("[o'tkazildi] kompyuter allaqachon ro'yxatdan o'tgan");
+  } else {
     const code = await ports.enroll({
       hub: args.hub,
       token: args.token as string,

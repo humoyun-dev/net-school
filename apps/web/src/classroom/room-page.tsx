@@ -260,7 +260,8 @@ export function RoomPage(props: {
                 actions={
                   lesson && commandable ? (
                     <>
-                      {props.renderActions?.(d.id, isAdmin ? null : lesson.id, d.hostname)}
+                      {/* MeshAgent'siz (bog'lanmagan) kompyuterni ko'rib/boshqarib bo'lmaydi: tugma ko'rsatilmaydi. */}
+                      {d.agent !== 'unbound' && props.renderActions?.(d.id, isAdmin ? null : lesson.id, d.hostname)}
                       {media.data?.enabled && !showingMine && !presenting && (
                         <Button
                           variant="ghost"
@@ -273,7 +274,7 @@ export function RoomPage(props: {
                         </Button>
                       )}
                     </>
-                  ) : isAdmin ? (
+                  ) : isAdmin && d.agent !== 'unbound' ? (
                     props.renderActions?.(d.id, null, d.hostname)
                   ) : null
                 }

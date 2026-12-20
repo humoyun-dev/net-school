@@ -91,6 +91,20 @@ describe('devices page remote control', () => {
     expect(screen.getAllByTitle(/PC-/)).toHaveLength(1);
   });
 
+  test('a computer without MeshAgent has no View/Control', async () => {
+    const unbound = {
+      ...fake,
+      get: (p: string) =>
+        p === `/api/v1/sites/${SITE}/devices`
+          ? { devices: [{ ...device(LOOSE, 'PC-LOOSE', null), agent: 'unbound' }] }
+          : fake.get(p),
+    };
+    renderPage(<DevicesPage />, orgAdmin, unbound as typeof fake);
+    const loose = await row('PC-LOOSE');
+    expect(within(loose).queryByRole('button', { name: "Ko'rish" })).toBeNull();
+    expect(within(loose).queryByRole('button', { name: 'Boshqarish' })).toBeNull();
+  });
+
   test('it_support sees no View/Control', async () => {
     renderPage(<DevicesPage />, siteIt, fake);
     await row('PC-LOOSE');
