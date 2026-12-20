@@ -33,6 +33,8 @@ winget install -e --id Docker.DockerDesktop
 New-NetFirewallRule -DisplayName NetSchool-TCP -Direction Inbound -Protocol TCP -LocalPort 443,8444,4433,7881 -Action Allow
 New-NetFirewallRule -DisplayName NetSchool-UDP -Direction Inbound -Protocol UDP -LocalPort 50000-50100 -Action Allow
 powercfg /change standby-timeout-ac 0
+# Docker Desktop birinchi ochilganda firewall so'roviga "Отмена" bosilsa Windows to'sish qoidasi yaratadi (ruxsatdan ustun):
+Get-NetFirewallRule -Direction Inbound -Action Block | Where-Object DisplayName -match "Docker" | Remove-NetFirewallRule
 ```
 
 Ubuntu oynasida (`<IP>` — hub kompyuterining doimiy LAN IP'si):
@@ -92,7 +94,7 @@ docker compose -f compose.yaml -f compose.poc.yaml up -d --build
 
 ## Dars ekran yozuvi (monitoring)
 
-`recordings` volume'i (`RECORDINGS_DIR`) dars paytida o'quvchi kompyuterlari yuboradigan ekran yozuvi segmentlarini (~60 s WebM, faqat video: ovoz va kamera yo'q) saqlaydi. Maktab admini ularni panelning **Yozuvlar** sahifasida ko'radi (`recording.view`, har ko'rish auditlanadi). Kompyuterda hech narsa sozlanmaydi: hub yoqsa, Companion avtomatik yozadi ([Windows](../../docs/install/windows.md)).
+`recordings` volume'i (`RECORDINGS_DIR`) o'quvchi kompyuterlari yuboradigan ekran yozuvi segmentlarini (2026-12-20 dan **dars bo'lmasa ham**, foydalanuvchi kirgan butun vaqt; panelda "Kompyuterlar" ko'rinishi; kompyuterda D: bo'lsa nusxa `D:\NetSchool\yozuvlar` ostida — [ADR 0030](../../docs/adr/0030-screen-recording.md)) (~60 s WebM, faqat video: ovoz va kamera yo'q) saqlaydi. Maktab admini ularni panelning **Yozuvlar** sahifasida ko'radi (`recording.view`, har ko'rish auditlanadi). Kompyuterda hech narsa sozlanmaydi: hub yoqsa, Companion avtomatik yozadi ([Windows](../../docs/install/windows.md)).
 
 - **Standart holat:** `compose.yaml`da `RECORDINGS_DIR` o'rnatilgan, ya'ni yozuv yoqiq. Yozuv kerak bo'lmasa shu qatorni olib tashlang: direktiva, endpoint va panel sahifasi ishlamaydi. Yozuv o'chirilgach katalog noma'lum bo'lgani uchun saqlash muddati va kvota ishlamaydi: eski fayllarni `recordings` volume'idan qo'lda o'chiring.
 - **Kvota:** `.env`da `RECORDINGS_QUOTA_BYTES` (bayt, hub bo'yicha jami; bo'sh — 1 TiB). Hub diskidan kichik qiling, masalan 50 GiB: `RECORDINGS_QUOTA_BYTES=53687091200`, keyin `docker compose up -d`.

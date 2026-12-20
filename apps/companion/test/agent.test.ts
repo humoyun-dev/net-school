@@ -430,8 +430,8 @@ describe('companion agent', () => {
         lessonId,
         segmentSeconds: 60,
         fps: 2,
-        maxWidth: 1280,
-        bitrateKbps: 250,
+        maxWidth: 1920,
+        bitrateKbps: 600,
       });
       await eventually(() => run.last().recording === 'on');
       state = 'unsupported';
@@ -445,9 +445,66 @@ describe('companion agent', () => {
       state = 'off';
       await eventually(() => run.last().recording === 'off' && run.last().lessonId === null);
       expect(recorder.stop).toHaveBeenCalled();
+      // Doimiy yozuv: dars tugagach darssiz yozuv davom etadi.
+      await eventually(() =>
+        recorder.start.mock.calls.some((c: unknown[]) => (c[0] as { lessonId: unknown }).lessonId === null),
+      );
     } finally {
       await w.close();
     }
+  });
+
+  test('without a lesson the always-on directive records with no lesson and is remembered', async () => {
+    const w = await world({ recordings: true });
+    try {
+      const roomId = await seedRoom(w.app.db.db, w.orgId, w.siteId, `room-${++roomCounter}`);
+      const key = generateDeviceKey();
+      const deviceId = await seedDevice(w.app.db.db, w.orgId, w.siteId, key.publicKey, { roomId });
+      const identity = { deviceId, publicKey: key.publicKey, privateKey: createPrivateKey(key.privateKeyPem) };
+      const cache = StateCache.open(':memory:');
+      const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => 'on' };
+      const run = makeAgent(w.app.origin, w.app.ca, identity, {
+        cache,
+        recording: recorder as unknown as ScreenRecorder,
+      });
+      await run.agent.start();
+      await eventually(() => recorder.start.mock.calls.length > 0);
+      expect(recorder.start).toHaveBeenCalledWith({
+        lessonId: null,
+        segmentSeconds: 60,
+        fps: 2,
+        maxWidth: 1920,
+        bitrateKbps: 600,
+      });
+      expect(cache.loadRecordingDirective()).toMatchObject({ maxWidth: 1920 });
+    } finally {
+      await w.close();
+    }
+  });
+
+  test('a remembered directive starts recording before the hub answers (cable unplugged at logon)', async () => {
+    const key = generateDeviceKey();
+    const identity = {
+      deviceId: crypto.randomUUID(),
+      publicKey: key.publicKey,
+      privateKey: createPrivateKey(key.privateKeyPem),
+    };
+    const cache = StateCache.open(':memory:');
+    cache.saveRecordingDirective({ segmentSeconds: 60, fps: 2, maxWidth: 1920, bitrateKbps: 600 });
+    const recorder = { start: vi.fn(async () => {}), stop: vi.fn(async () => {}), state: () => 'on' };
+    const run = makeAgent('https://127.0.0.1:1', null, identity, {
+      cache,
+      recording: recorder as unknown as ScreenRecorder,
+    });
+    await run.agent.start();
+    expect(recorder.start).toHaveBeenCalledWith({
+      lessonId: null,
+      segmentSeconds: 60,
+      fps: 2,
+      maxWidth: 1920,
+      bitrateKbps: 600,
+    });
+    await run.agent.stop();
   });
 
   test('the spool uploader outlives the lesson: capture off + uploader buffering reports buffering', async () => {

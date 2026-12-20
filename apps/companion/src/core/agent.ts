@@ -93,6 +93,8 @@ export class CompanionAgent {
   #directive: Directive | null = null;
   // undefined — hali heartbeat bo'lmagan: birinchi heartbeat oqimni qayta ulamaydi.
   #lessonId: string | null | undefined;
+  // Keshdagi yozuv yo'riqnomasi (JSON): har heartbeat'da diskka yozmaslik uchun.
+  #savedRecording: string | undefined;
 
   constructor(deps: AgentDeps, opts: AgentOptions = {}) {
     this.#deps = deps;
@@ -119,6 +121,9 @@ export class CompanionAgent {
     this.#abort = new AbortController();
     this.#deps.overlay.restore();
     this.#deps.recordingUploader?.start();
+    // Doimiy yozuv: hub javobini kutmasdan oxirgi yo'riqnoma bilan boshlanadi (kirishda hub'ga ulanib bo'lmasa ham).
+    const cached = this.#deps.recording ? this.#deps.cache.loadRecordingDirective() : null;
+    if (cached) void this.#deps.recording?.start({ ...cached, lessonId: null });
     this.#emit();
     this.#loops = [this.#heartbeatLoop(), this.#pollLoop(), this.#capabilityLoop(), this.#overlayLoop()];
   }
@@ -184,7 +189,9 @@ export class CompanionAgent {
         // Hub soketni eski doiraga bog'lagan: start() ishlab turgan oqimda no-op, shuning uchun avval stop().
         if (this.#directive && this.#lessonId !== undefined && lessonId !== this.#lessonId)
           this.#deps.thumbnails?.stop();
-        const recordingDirective = hb.lesson?.recording ?? null;
+        // Darsda — darsga bog'langan yozuv; darssiz — hub yoqqan bo'lsa doimiy yozuv (lessonId null).
+        const recordingDirective = hb.lesson?.recording ?? hb.recording ?? null;
+        const recordingLesson = hb.lesson?.recording ? lessonId : null;
         // Yangi dars — yangi yozuv sessiyasi (seq noldan): avval to'xtatamiz.
         if (this.#lessonId !== undefined && lessonId !== this.#lessonId) await this.#deps.recording?.stop();
         this.#lessonId = lessonId;
@@ -201,8 +208,9 @@ export class CompanionAgent {
         const recorder = this.#deps.recording;
         if (recorder) {
           // start() kutilmaydi: ekranni ochish sekin bo'lsa heartbeat sikli to'xtamasin (xatoni o'zi 'unsupported'ga aylantiradi).
-          if (recordingDirective && lessonId) void recorder.start({ ...recordingDirective, lessonId });
+          if (recordingDirective) void recorder.start({ ...recordingDirective, lessonId: recordingLesson });
           else await recorder.stop();
+          this.#saveRecording(recordingDirective);
         }
         this.#status = { ...this.#status, recording: this.#recordingStatus() };
         this.#emit();
@@ -213,11 +221,23 @@ export class CompanionAgent {
         // Hub bilan aloqa yo'q: o'qituvchi ekrani oynasi o'quvchini to'sib turmasin.
         await this.#deps.show?.onHeartbeat(null);
         this.#status = { ...this.#status, hub };
+        // Hub qurilmani rad etdi (chiqarilgan): yozuv to'xtaydi va keyingi ishga tushishda ham boshlanmaydi.
+        if (hub === 'rejected') {
+          await this.#deps.recording?.stop();
+          this.#saveRecording(null);
+        }
         this.#emit();
         await this.#sleep(hub === 'rejected' ? this.#opts.rejectedProbeMs : backoff);
         backoff = Math.min(backoff * 2, this.#opts.backoffMaxMs);
       }
     }
+  }
+
+  #saveRecording(d: { segmentSeconds: number; fps: number; maxWidth: number; bitrateKbps: number } | null): void {
+    const json = JSON.stringify(d);
+    if (json === this.#savedRecording) return;
+    this.#savedRecording = json;
+    this.#deps.cache.saveRecordingDirective(d);
   }
 
   // TLS xatosi ishonchni yumshatmaydi: holat ko'rsatiladi va urinish davom etadi. Ketma-ket ikki 401 (HubClient bir marta

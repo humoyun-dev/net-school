@@ -197,8 +197,8 @@ describe('heartbeat recording directive', () => {
     expect((await beat()).json.lesson.recording).toEqual({
       segmentSeconds: 60,
       fps: 2,
-      maxWidth: 1280,
-      bitrateKbps: 250,
+      maxWidth: 1920,
+      bitrateKbps: 600,
     });
   });
 
@@ -208,10 +208,16 @@ describe('heartbeat recording directive', () => {
     expect((await beat()).json.lesson.recording).toBeNull();
   });
 
-  test('no lesson means no lesson object and no recording directive', async () => {
+  // Doimiy yozuv (egasi, 2026-12-20): darssiz ham yozuv yo'riqnomasi, lekin faqat yozuv yoqilgan hubda.
+  test('no lesson means no lesson object and the top-level recording directive', async () => {
     const { beat } = await setup(recApp);
     const res = await beat();
     expect(res.json.lesson).toBeNull();
-    expect(res.json.recording).toBeUndefined();
+    expect(res.json.recording).toMatchObject({ segmentSeconds: 60, maxWidth: 1920 });
+  });
+
+  test('no lesson and recordings not configured means no recording directive', async () => {
+    const { beat } = await setup(app);
+    expect((await beat()).json.recording).toBeUndefined();
   });
 });

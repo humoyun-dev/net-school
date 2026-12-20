@@ -26,7 +26,8 @@ export class HubRecordingUploader implements RecordingUploader {
       'POST',
       '/api/v1/device/recordings',
       {
-        lessonId: seg.lessonId,
+        // Darssiz bo'lakda lessonId yuborilmaydi (hub uni kompyuterga bog'laydi).
+        ...(seg.lessonId === null ? {} : { lessonId: seg.lessonId }),
         seq: seg.seq,
         startedAt: started.toISOString(),
         durationMs: seg.durationMs,

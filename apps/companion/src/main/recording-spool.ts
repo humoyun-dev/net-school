@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import type { SpoolEntry, SpoolStore } from '../core/recording.ts';
 
 // Fayl nomi: `<startedAt>_<seq>_<durationMs>_<lessonId>.webm` (sink yozadi). lessonId (UUID) ichida `_` yo'q, lekin
-// baribir 3-`_`dan keyingi hamma narsa lessonId deb olinadi. `size` fayldan.
+// baribir 3-`_`dan keyingi hamma narsa lessonId deb olinadi. `size` fayldan. Darssiz bo'lakda lessonId o'rnida NO_LESSON.
 const NAME = /^(\d+)_(\d+)_(\d+)_([A-Za-z0-9_-]+)\.webm$/;
+export const NO_LESSON = 'none';
 
 // Diskdagi spool: faqat tugallangan `*.webm` fayllar (sink `.part` temp'ga yozib rename qiladi) ko'rinadi.
 export class FileSpoolStore implements SpoolStore {
@@ -32,7 +33,7 @@ export class FileSpoolStore implements SpoolStore {
         startedAt: Number(m[1]),
         seq: Number(m[2]),
         durationMs: Number(m[3]),
-        lessonId: m[4] as string,
+        lessonId: m[4] === NO_LESSON ? null : (m[4] as string),
         size,
       });
     }

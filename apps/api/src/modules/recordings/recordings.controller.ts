@@ -7,12 +7,14 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Req,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { declareRecordingRequestSchema } from '@netschool/contracts';
 import type { Request } from 'express';
+import { z } from 'zod';
 import { ApiError } from '../../common/errors.ts';
 import { requestContext } from '../../common/request-context.ts';
 import { DeviceRoute } from '../../common/route-flags.ts';
@@ -53,6 +55,13 @@ const attachment = (file: { name: string; size: number; stream: NodeJS.ReadableS
     disposition: `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
   });
 
+// Kompyuter bo'yicha ko'rinish: bir so'rovda ko'pi bilan 2 kun (panel bir kunni so'raydi).
+const RANGE_MAX_MS = 2 * 86_400_000;
+const rangeSchema = z
+  .object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
+  .transform((q) => ({ from: new Date(q.from), to: new Date(q.to) }))
+  .refine((q) => q.to > q.from && q.to.getTime() - q.from.getTime() <= RANGE_MAX_MS, 'from < to, at most 2 days');
+
 // Maktab admini (panel sessiyasi).
 @Controller('api/v1')
 export class AdminRecordingsController {
@@ -61,6 +70,12 @@ export class AdminRecordingsController {
   @Get('rooms/:roomId/recordings')
   list(@Param('roomId') roomId: string, @Req() req: Request) {
     return this.recordings.ofRoom(requestContext(req), roomId);
+  }
+
+  @Get('devices/:deviceId/recordings')
+  ofDevice(@Param('deviceId') deviceId: string, @Query() query: unknown, @Req() req: Request) {
+    const { from, to } = parseBody(rangeSchema, query);
+    return this.recordings.ofDevice(requestContext(req), deviceId, from, to);
   }
 
   @Get('recordings/:id/content')

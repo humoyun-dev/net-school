@@ -228,6 +228,40 @@ describe('device uploads recording segments', () => {
   });
 });
 
+// Doimiy yozuv (egasi, 2026-12-20): darssiz bo'lak faqat kompyuterga bog'lanadi.
+describe('recording outside a lesson', () => {
+  const heartbeat = () => asDevice('POST', '/api/v1/device/heartbeat', {});
+
+  test('the heartbeat asks for recording in the lesson, and at the top level once the lesson ends', async () => {
+    const inLesson = await heartbeat();
+    expect(inLesson.json.lesson.recording).toMatchObject({ segmentSeconds: 60, maxWidth: 1920 });
+    expect(inLesson.json.recording).toBeUndefined();
+    await endLesson(app, teacher, lessonId);
+    const after = await heartbeat();
+    expect(after.json.lesson).toBeNull();
+    expect(after.json.recording).toEqual(inLesson.json.lesson.recording);
+  });
+
+  test('a segment declared without a lesson is stored for the device', async () => {
+    const body = randomBytes(300);
+    const declared = await declare(body, { lessonId: undefined });
+    expect(declared.status).toBe(201);
+    expect(await put(declared.json.id, body)).toBe(204);
+    const [row] = await app.db.db.select().from(lessonRecordings);
+    expect(row).toMatchObject({ status: 'ready', lessonId: null, deviceId: pc.id, organizationId: orgId, siteId });
+  });
+
+  test('the same seq without a lesson is one row, and differs from the lesson segment with that seq', async () => {
+    const body = randomBytes(100);
+    const a = await declare(body, { lessonId: undefined, seq: 7 });
+    const b = await declare(body, { lessonId: undefined, seq: 7 });
+    expect(b.json.id).toBe(a.json.id);
+    const inLesson = await declare(body, { seq: 7 });
+    expect(inLesson.json.id).not.toBe(a.json.id);
+    expect(await app.db.db.select().from(lessonRecordings)).toHaveLength(2);
+  });
+});
+
 describe('purge', () => {
   test('files older than the retention are removed', async () => {
     await seedRow('00000000-0000-4000-8000-000000000001', 1, 100, now - 8 * DAY);

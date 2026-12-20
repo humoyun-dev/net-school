@@ -4,8 +4,8 @@ import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
-import type { DeclareRecordingRequest, LessonRecordings } from '@netschool/contracts';
-import { and, asc, desc, eq, gte, inArray, lt, or } from 'drizzle-orm';
+import type { DeclareRecordingRequest, DeviceRecordings, LessonRecordings } from '@netschool/contracts';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
 import { Access } from '../../common/access.ts';
 import { CLOCK, type Clock } from '../../common/clock.ts';
 import { isUuid } from '../../common/db-errors.ts';
@@ -55,7 +55,11 @@ export class RecordingsService {
   async declare(device: AuthenticatedDevice, input: DeclareRecordingRequest): Promise<{ id: string }> {
     const { maxSegmentBytes } = this.#store();
     if (input.size > maxSegmentBytes) throw new ApiError('validation_failed', 'Segment is too large');
-    const lesson = await lessonMembershipOf(this.db, device.id, input.lessonId);
+    // Darssiz (doimiy) yozuv: bo'lak qurilmaning o'z tashkiloti va saytiga yoziladi (imzo bilan tasdiqlangan).
+    const lesson =
+      input.lessonId === undefined
+        ? { organizationId: device.organizationId, siteId: device.siteId, lessonId: null }
+        : await lessonMembershipOf(this.db, device.id, input.lessonId);
     if (!lesson) throw new ApiError('scope_denied');
     await this.db
       .insert(lessonRecordings)
@@ -79,7 +83,7 @@ export class RecordingsService {
       .from(lessonRecordings)
       .where(
         and(
-          eq(lessonRecordings.lessonId, lesson.lessonId),
+          lesson.lessonId === null ? isNull(lessonRecordings.lessonId) : eq(lessonRecordings.lessonId, lesson.lessonId),
           eq(lessonRecordings.deviceId, device.id),
           eq(lessonRecordings.seq, input.seq),
         ),
@@ -196,6 +200,51 @@ export class RecordingsService {
     return out;
   }
 
+  // Bitta kompyuterning [from, to) oralig'idagi tayyor bo'laklari (darsdagi va darssiz), vaqt tartibida. Faqat admin.
+  async ofDevice(ctx: RequestContext, deviceId: string, from: Date, to: Date): Promise<DeviceRecordings> {
+    const actor = this.access.actor(ctx);
+    const on = { targetType: 'device', targetId: deviceId };
+    const [device] = isUuid(deviceId)
+      ? await this.db
+          .select({ siteId: devices.siteId, hostname: devices.hostname })
+          .from(devices)
+          .where(and(eq(devices.id, deviceId), eq(devices.organizationId, actor.organizationId)))
+      : [];
+    if (!device) return this.access.deny(ctx, 'recording.view', on);
+    await this.access.require(
+      ctx,
+      'recording.view',
+      { organizationId: actor.organizationId, siteId: device.siteId },
+      on,
+    );
+    const out: DeviceRecordings = { deviceId, hostname: device.hostname, segments: [] };
+    if (!this.config.recordings) return out;
+    const rows = await this.db
+      .select()
+      .from(lessonRecordings)
+      .where(
+        and(
+          eq(lessonRecordings.deviceId, deviceId),
+          eq(lessonRecordings.organizationId, actor.organizationId),
+          eq(lessonRecordings.status, 'ready'),
+          gte(lessonRecordings.startedAt, from),
+          lt(lessonRecordings.startedAt, to),
+        ),
+      )
+      .orderBy(asc(lessonRecordings.startedAt), asc(lessonRecordings.seq));
+    for (const r of rows) {
+      out.segments.push({
+        id: r.id,
+        seq: r.seq,
+        startedAt: r.startedAt.toISOString(),
+        durationMs: r.durationMs,
+        size: r.size,
+        lessonId: r.lessonId,
+      });
+    }
+    return out;
+  }
+
   // Admin ko'rishi/yuklab olishi: audit (metadata, baytsiz) va oqim.
   async view(ctx: RequestContext, id: string) {
     const actor = this.access.actor(ctx);
@@ -205,7 +254,8 @@ export class RecordingsService {
           .select({ rec: lessonRecordings, hostname: devices.hostname, title: lessons.title })
           .from(lessonRecordings)
           .leftJoin(devices, eq(devices.id, lessonRecordings.deviceId))
-          .innerJoin(lessons, eq(lessons.id, lessonRecordings.lessonId))
+          // Darssiz bo'lak ham ko'riladi.
+          .leftJoin(lessons, eq(lessons.id, lessonRecordings.lessonId))
           .where(
             and(
               eq(lessonRecordings.id, id),
@@ -237,7 +287,7 @@ export class RecordingsService {
       ctx.correlationId,
     );
     return {
-      name: `${found.hostname ?? rec.deviceId}-${found.title ?? rec.lessonId}-${rec.seq}.webm`,
+      name: `${[found.hostname ?? rec.deviceId, found.title ?? rec.lessonId, rec.seq].filter((p) => p !== null).join('-')}.webm`,
       size: rec.size,
       stream: createReadStream(path),
     };

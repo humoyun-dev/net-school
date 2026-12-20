@@ -4,8 +4,9 @@ import { HubError } from './hub-client.ts';
 // o'zi diskdagi spool'ga yozadi), SpoolUploader esa spool'ni darsdan mustaqil hub'ga bo'shatadi.
 // Haqiqiy ekran olish (Electron), fayl spool va HTTP yuklash src/main'da shu portlarni amalga oshiradi.
 // Media baytlari faqat portlar orqali o'tadi, hech qachon log'ga yozilmaydi.
+// lessonId null — darssiz (doimiy) yozuv: bo'lak faqat kompyuterga bog'lanadi.
 export interface RecordingSegment {
-  lessonId: string;
+  lessonId: string | null;
   seq: number;
   startedAt: number;
   durationMs: number;
@@ -20,7 +21,7 @@ export interface RecordingOptions {
 }
 
 export interface RecordingStartOptions extends RecordingOptions {
-  lessonId: string;
+  lessonId: string | null;
 }
 
 // Bitta start()..stop() davomida har `segmentSeconds`da bitta bo'lak. seq qat'iy o'sadi va qayta ishga tushirishdan
@@ -38,7 +39,7 @@ export interface RecordingSink {
 // ro'yxatga kirmaydi. remove() yo'q kalitda xato bermaydi (evict bilan poyga).
 export interface SpoolEntry {
   key: string;
-  lessonId: string;
+  lessonId: string | null;
   seq: number;
   startedAt: number;
   durationMs: number;
@@ -92,7 +93,8 @@ export class ScreenRecorder {
   readonly #sink: RecordingSink;
   #running = false;
   #unsupported = false;
-  // Hozirgi sessiya qaysi darsga tegishli: dars almashsa sink qayta ishga tushadi (bo'laklar noto'g'ri darsga yozilmasin).
+  // Hozirgi sessiya qaysi darsga tegishli (null — darssiz): dars almashsa sink qayta ishga tushadi (bo'laklar noto'g'ri
+  // darsga yozilmasin).
   #lessonId: string | null = null;
   // stop()/start() har yangi sessiyada oshadi: eski sessiyaning kechikkan natijalari e'tiborsiz qoladi.
   #gen = 0;

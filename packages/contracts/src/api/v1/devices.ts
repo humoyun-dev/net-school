@@ -144,6 +144,8 @@ export const heartbeatResponseSchema = z.object({
   lesson: heartbeatLessonSchema.nullable(),
   // Darssiz, lekin admin kuzatayotgan qurilma uchun (eski hub yubormaydi).
   thumbnails: thumbnailDirectiveSchema.optional(),
+  // Darssiz doimiy ekran yozuvi (hubda yoqilgan bo'lsa); darsda yo'riqnoma `lesson.recording`da. Eski hub yubormaydi.
+  recording: recordingDirectiveSchema.optional(),
   // P2c: siyosat versiyalari ishorasi (eski hub yubormaydi).
   policy: policyHintSchema.optional(),
 });
