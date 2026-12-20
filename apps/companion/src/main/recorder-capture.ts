@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron';
-import { captureFailureCode, type RecordingSink, type RecordingStartOptions } from '../core/recording.ts';
+import { captureFailureCode, captureSize, type RecordingSink, type RecordingStartOptions } from '../core/recording.ts';
 import type { RecorderStart } from '../preload/recorder-bridge.ts';
 import { allowScreenCaptureOnly, hardenContents, windowPreferences } from './security.ts';
 
@@ -126,15 +126,17 @@ export class ElectronRecorderSink implements RecordingSink {
     if (!source) throw new Error('no_screen');
     if (gen !== this.#gen) throw new Error(CANCELLED);
 
-    // Haqiqiy piksellar `maxWidth`dan kengroq bo'lsa, nisbat saqlanib kichraytiriladi (kattalashtirilmaydi).
-    const width = display.size.width * display.scaleFactor;
-    const height = display.size.height * display.scaleFactor;
-    const scale = Math.min(1, opts.maxWidth / width);
+    // Haqiqiy piksellar 720p qutisidan katta bo'lsa, nisbat saqlanib kichraytiriladi (kattalashtirilmaydi).
+    const size = captureSize(
+      display.size.width * display.scaleFactor,
+      display.size.height * display.scaleFactor,
+      opts.maxWidth,
+    );
     const start: RecorderStart = {
       sourceId: source.id,
       fps: opts.fps,
-      maxWidth: Math.max(1, Math.round(width * scale)),
-      maxHeight: Math.max(1, Math.round(height * scale)),
+      maxWidth: size.width,
+      maxHeight: size.height,
       bitrateKbps: opts.bitrateKbps,
       segmentSeconds: opts.segmentSeconds,
     };

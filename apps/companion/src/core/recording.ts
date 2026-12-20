@@ -49,6 +49,8 @@ export interface SpoolStore {
   list(): Promise<SpoolEntry[]>;
   read(key: string): Promise<Buffer>;
   remove(key: string): Promise<void>;
+  // Hub qabul qilgan bo'lakni kompyuterdagi 7 kunlik arxivga ko'chiradi (egasi qarori, 2026-12-20). Yo'q bo'lsa — o'chiriladi.
+  archive?(key: string): Promise<void>;
   totalBytes(): Promise<number>;
 }
 
@@ -71,6 +73,13 @@ export function isPermanentUploadError(e: unknown): boolean {
 }
 
 export type RecordingState = 'off' | 'on' | 'unsupported';
+
+// Yozuv o'lchami: nisbat saqlanib `maxWidth` × (maxWidth·9/16) qutisiga (1280 → 720p) sig'adi, kattalashtirilmaydi.
+// 16:10 yoki 4:3 ekranda ham balandlik 720 dan oshmaydi.
+export function captureSize(width: number, height: number, maxWidth: number): { width: number; height: number } {
+  const scale = Math.min(1, maxWidth / width, Math.round((maxWidth * 9) / 16) / height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
 
 // Ekran olish xatosi sababi hubga capability `reason`ida boradi: faqat qisqa xavfsiz kod (matn/yo'l/bayt emas).
 export function captureFailureCode(v: unknown): string {
@@ -310,6 +319,7 @@ export class SpoolUploader {
         dropped = true;
         bytes = Buffer.alloc(0);
       }
+      let accepted = false;
       if (!dropped) {
         if (!alive()) return 'halt';
         try {
@@ -317,6 +327,7 @@ export class SpoolUploader {
             { lessonId: e.lessonId, seq: e.seq, startedAt: e.startedAt, durationMs: e.durationMs, bytes },
             signal,
           );
+          accepted = true;
         } catch (err) {
           // stop() uzdi: bo'lak spool'da qoladi (keyingi ishga tushishda qayta yuboriladi), hech narsa o'chirilmaydi.
           if (signal.aborted) return 'halt';
@@ -325,7 +336,9 @@ export class SpoolUploader {
         }
       }
       try {
-        await this.#store.remove(e.key);
+        // Hub qabul qilgan bo'lak kompyuterda arxivda qoladi; rad etilgani yoki yo'qolgani o'chiriladi.
+        if (accepted && this.#store.archive) await this.#store.archive(e.key);
+        else await this.#store.remove(e.key);
       } catch {
         return 'retry';
       }

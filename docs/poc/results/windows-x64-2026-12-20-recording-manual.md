@@ -23,3 +23,4 @@ Holat ustuni: `pending` | `ha` | `yo'q` | `qisman`. Hozir hammasi `pending`.
 | 6 | Dars paytida o'quvchi tizimdan chiqadi (logoff), keyin qayta kiradi | chiqishgacha yozilgan bo'laklar keyin yuklanadi (profil saqlanadigan kompyuterda) | pending | |
 | 7 | Darsni tugatish | yangi bo'lak kelmaydi (oxirgi to'liq bo'lmagan bo'lak bir marta keladi); plitkada belgi yo'q | pending | |
 | 8 | Proyektor/ikkinchi monitor ulash yoki ekran o'lchamini o'zgartirish dars paytida | yozuv to'xtasa ≤ 60 s ichida qayta tiklanadi | pending | |
+| 9 | Kompyuterda `%APPDATA%\\netschool-companion\\recordings-archive` papkasini ochish (dars o'quvchisi hisobida) | hubga yuborilgan bo'laklar shu yerda, "Kino va TV" yoki brauzerda ochiladi, 1280×720 (yoki 720 balandlikdagi boshqa nisbat); 7 kundan eskilari yo'q | pending | |

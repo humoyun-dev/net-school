@@ -143,7 +143,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
 
   const recordingsDir = read(env, 'RECORDINGS_DIR') || null;
   const recordingLimits = {
-    retentionDays: number('RECORDINGS_RETENTION_DAYS', 14, 3650),
+    // Egasi qarori (2026-12-20): yozuvlar 1 haftadan keyin o'chadi.
+    retentionDays: number('RECORDINGS_RETENTION_DAYS', 7, 3650),
     quotaBytes: number('RECORDINGS_QUOTA_BYTES', 2 ** 40, Number.MAX_SAFE_INTEGER),
     maxSegmentBytes: number('RECORDINGS_MAX_SEGMENT_BYTES', 32 * 1024 ** 2, 2 ** 31 - 1),
   };

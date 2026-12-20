@@ -9,7 +9,7 @@ Sana: 2026-12-17 · Holat: qabul qilingan (egasi tekshiruvini kutmoqda) · Konte
 - Segment hub'ga yuboriladi: avval e'lon (declare), keyin imzolangan PUT; (dars, kompyuter, `seq`) bo'yicha idempotent.
 - Hub segmentni `RECORDINGS_DIR` ostida fayl sifatida saqlaydi, metadata DB'da (`lesson_recordings`).
 - Maktab admini segmentlarni panelning yangi **Yozuvlar** sahifasida (`/admin/recordings`) ko'radi. Sahifa faqat adminlar uchun yangi `recording.view` amali bilan himoyalangan; har yuklab olish auditlanadi (`recording.view`, faqat metadata).
-- Retention (`RECORDINGS_RETENTION_DAYS`, 14 kun) va kvota (`RECORDINGS_QUOTA_BYTES`, 1 TiB; segment chegarasi `RECORDINGS_MAX_SEGMENT_BYTES`, 32 MiB) maintenance worker'da qo'llanadi.
+- Retention (`RECORDINGS_RETENTION_DAYS`, 7 kun; 2026-12-20 gacha 14) va kvota (`RECORDINGS_QUOTA_BYTES`, 1 TiB; segment chegarasi `RECORDINGS_MAX_SEGMENT_BYTES`, 32 MiB) maintenance worker'da qo'llanadi.
 - Kompyuter tomoni faqat Windows.
 
 ## Yondashuvlar
@@ -71,4 +71,13 @@ Haqiqiy Windows noutbukida topilgan va tuzatilgan uchta xato:
 - **Panel pleyeri.** Panel CSP'da `media-src` yo'q edi, `default-src 'self'` `blob:` URL'ni bloklardi va hech bir bo'lak o'ynamasdi. Endi `media-src 'self' blob:`; pleyer `muted` (ovoz yo'q), avtomatik ijro bloklanmaydi.
 
 Diagnostika: ekran olish xatosi qisqa kod bilan hubga boradi: `classroom.recording` `reason: capture_failed:<kod>` (masalan `gum_NotAllowedError`, `start_timeout`, `track_ended`); kod bo'lmagan matn `error` bo'ladi.
+
+## Qo'shimcha: kompyuterdagi 7 kunlik nusxa va 720p
+
+Sana: 2026-12-20 · Egasi qarori
+
+- **Kompyuterda ham saqlanadi.** Hub qabul qilgan bo'lak spool'dan o'chirilmaydi, `recordings-archive` papkasiga ko'chadi: `%APPDATA%\netschool-companion\recordings-archive\` (Companion ishlayotgan Windows foydalanuvchisining papkasi). Har soatda va ishga tushganda 7 kundan eski bo'laklar o'chiriladi, jami 2 GiB dan oshsa eng eskilari ham o'chiriladi (taxminan haftasiga 0,5 GB). Fayllar WebM (VP8): Windows'ning "Kino va TV" ilovasi yoki brauzerda ochiladi. Hub rad etgan yoki spool chegarasida tashlangan bo'lak arxivga tushmaydi.
+- **Tanlangan joy:** foydalanuvchi papkasi (egasi tanladi). O'quvchi o'z papkasidagi videoni ko'ra yoki o'chira oladi; hubdagi nusxa baribir qoladi. Boshqa Windows foydalanuvchisi uni ko'rmaydi (administratordan tashqari). Rad etilgan variant: faqat SYSTEM kira oladigan umumiy papka (helper orqali) — himoyaliroq, lekin ko'proq ish. **Risk:** domen va roaming profilli kompyuterlarda `AppData\Roaming` serverga sinxronlanadi (haftasiga ~0,5 GB): bunday joyda arxivni o'chirish yoki SYSTEM papkaga ko'chirish kerak bo'ladi.
+- **Hub retention 7 kun** (`RECORDINGS_RETENTION_DAYS` standarti 14 dan 7 ga). `.env`da boshqa qiymat berilgan bo'lsa u ishlaydi.
+- **720p.** Yozuv o'lchami nisbat saqlanib 1280×720 qutisiga sig'adi (`captureSize`): 16:9 → 1280×720, 16:10 → 1152×720, 4:3 → 960×720; kichik ekran kattalashtirilmaydi. Hubga ham shu fayl yuboriladi (alohida qayta kodlash yo'q). 2 fps va ~250 kbps chegarasi o'zgarmadi: haqiqiy ish stolida daqiqasiga ~185 KB.
 
