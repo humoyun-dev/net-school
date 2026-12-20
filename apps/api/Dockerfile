@@ -23,7 +23,8 @@ COPY --from=build /src/apps/api/drizzle ./drizzle
 COPY --from=build /src/apps/web/dist /app/web
 ENV WEB_DIST_DIR=/app/web
 # P2g paketlar volume'i shu katalogga ulanadi va egaligini undan oladi.
-RUN mkdir -p /var/lib/netschool/packages /var/lib/netschool/files && chown node:node /var/lib/netschool/packages /var/lib/netschool/files
+RUN mkdir -p /var/lib/netschool/packages /var/lib/netschool/files /var/lib/netschool/recordings \
+  && chown node:node /var/lib/netschool/packages /var/lib/netschool/files /var/lib/netschool/recordings
 USER node
 EXPOSE 8443
 CMD ["node", "dist/main.mjs"]
