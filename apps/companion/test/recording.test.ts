@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { HubError } from '../src/core/hub-client.ts';
 import {
+  captureSize,
   isPermanentUploadError,
   type RecordingSegment,
   type RecordingSink,
@@ -367,6 +368,26 @@ describe('spool uploader (fake store and uploader)', () => {
     await f.uploader.stop();
   });
 
+  test('with an archive, accepted segments are archived and only rejected ones are removed', async () => {
+    vi.useFakeTimers();
+    const f = spool([entry(0), entry(1)]);
+    const archived: string[] = [];
+    f.store.archive = async (key: string) => {
+      archived.push(key);
+      f.store.entries = f.store.entries.filter((e) => e.key !== key);
+    };
+    const ok = f.up.upload;
+    f.up.upload = async (s) => {
+      if (s.seq === 0) throw Object.assign(new Error('hub 400'), { permanent: true });
+      await ok(s);
+    };
+    f.uploader.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(archived).toEqual(['k1']); // hub qabul qilgani kompyuterda qoladi
+    expect(f.store.removed).toEqual(['k0']); // rad etilgani o'chadi
+    await f.uploader.stop();
+  });
+
   test('a transient error is retried with backoff and the entry is not removed', async () => {
     vi.useFakeTimers();
     const f = spool([entry(0), entry(1)]);
@@ -555,5 +576,18 @@ describe('spool uploader (fake store and uploader)', () => {
     expect(f.store.removed[0]).toBe('k0'); // eng eskisi evict qilindi
     expect(f.up.done.map((s) => s.seq)).toEqual([1, 2]);
     await f.uploader.stop();
+  });
+});
+
+describe('captureSize', () => {
+  test.each([
+    [1920, 1080, 1280, 720],
+    [1366, 768, 1280, 720],
+    [1920, 1200, 1152, 720], // 16:10 ham 720 balandlikdan oshmaydi
+    [1280, 1024, 900, 720],
+    [1024, 768, 960, 720],
+    [800, 600, 800, 600], // kattalashtirilmaydi
+  ])('%ix%i fits the 720p box as %ix%i', (w, h, ew, eh) => {
+    expect(captureSize(w, h, 1280)).toEqual({ width: ew, height: eh });
   });
 });

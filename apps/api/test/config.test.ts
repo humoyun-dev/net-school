@@ -102,7 +102,7 @@ describe('recordings', () => {
   test('default qiymatlar', () => {
     expect(loadConfig({ ...base, RECORDINGS_DIR: '/data/rec' }).recordings).toEqual({
       dir: '/data/rec',
-      retentionDays: 14,
+      retentionDays: 7,
       quotaBytes: 2 ** 40,
       maxSegmentBytes: 32 * 1024 ** 2,
     });

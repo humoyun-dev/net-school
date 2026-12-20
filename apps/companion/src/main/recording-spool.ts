@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SpoolEntry, SpoolStore } from '../core/recording.ts';
 
@@ -9,9 +9,12 @@ const NAME = /^(\d+)_(\d+)_(\d+)_([A-Za-z0-9_-]+)\.webm$/;
 // Diskdagi spool: faqat tugallangan `*.webm` fayllar (sink `.part` temp'ga yozib rename qiladi) ko'rinadi.
 export class FileSpoolStore implements SpoolStore {
   readonly #dir: string;
+  readonly #archiveDir: string | null;
 
-  constructor(dir: string) {
+  // archiveDir berilsa hub qabul qilgan bo'laklar o'chirilmay shu papkaga ko'chadi (pruneArchive tozalaydi).
+  constructor(dir: string, archiveDir: string | null = null) {
     this.#dir = dir;
+    this.#archiveDir = archiveDir;
   }
 
   async list(): Promise<SpoolEntry[]> {
@@ -44,6 +47,16 @@ export class FileSpoolStore implements SpoolStore {
     await rm(this.#path(key), { force: true }); // force: yo'q fayl (ENOENT) xato emas
   }
 
+  async archive(key: string): Promise<void> {
+    if (!this.#archiveDir) return this.remove(key);
+    await mkdir(this.#archiveDir, { recursive: true });
+    try {
+      await rename(this.#path(key), join(this.#archiveDir, key));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; // evict bilan poyga: fayl allaqachon yo'q
+    }
+  }
+
   async totalBytes(): Promise<number> {
     let total = 0;
     for (const name of await this.#names()) total += (await this.#size(name)) ?? 0;
@@ -74,4 +87,34 @@ export class FileSpoolStore implements SpoolStore {
     if (key !== key.replace(/[\\/]/g, '') || key === '..' || key === '.') throw new Error('invalid spool key');
     return join(this.#dir, key);
   }
+}
+
+// Kompyuterdagi arxiv: `maxAgeMs`dan eski (bo'lak boshlangan vaqt bo'yicha) va jami `maxBytes`dan oshgan eng eski
+// bo'laklar o'chiriladi. Faqat bizning nomdagi `.webm` fayllarga tegiladi. Qaytaradi: o'chirilganlar soni.
+export async function pruneArchive(dir: string, now: number, maxAgeMs: number, maxBytes: number): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    throw err;
+  }
+  const files: { name: string; startedAt: number; size: number }[] = [];
+  for (const name of names) {
+    const m = NAME.exec(name);
+    if (!m) continue;
+    try {
+      files.push({ name, startedAt: Number(m[1]), size: (await stat(join(dir, name))).size });
+    } catch {}
+  }
+  files.sort((a, b) => a.startedAt - b.startedAt);
+  let total = files.reduce((n, f) => n + f.size, 0);
+  let removed = 0;
+  for (const f of files) {
+    if (f.startedAt >= now - maxAgeMs && total <= maxBytes) break;
+    await rm(join(dir, f.name), { force: true });
+    total -= f.size;
+    removed++;
+  }
+  return removed;
 }
