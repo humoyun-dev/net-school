@@ -39,10 +39,12 @@ describe('recording contracts', () => {
     expect(declareRecordingRequestSchema.safeParse({ ...declare, extra: 1 }).success).toBe(false);
   });
 
-  test('declare: lessonId majburiy va uuid bo`lishi shart', () => {
+  // Darssiz (doimiy) yozuvda lessonId yo'q; berilsa uuid bo'lishi shart.
+  test('declare: lessonId ixtiyoriy, berilsa uuid bo`lishi shart', () => {
     const { lessonId: _, ...withoutLesson } = declare;
-    expect(declareRecordingRequestSchema.safeParse(withoutLesson).success).toBe(false);
+    expect(declareRecordingRequestSchema.safeParse(withoutLesson).success).toBe(true);
     expect(declareRecordingRequestSchema.safeParse({ ...declare, lessonId: 'not-a-uuid' }).success).toBe(false);
+    expect(declareRecordingRequestSchema.safeParse({ ...declare, lessonId: null }).success).toBe(false);
   });
 
   test('declare: int32 chegarasidan oshgan qiymat rad etiladi', () => {
