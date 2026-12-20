@@ -1,0 +1,25 @@
+# Windows x64 — dars ekran yozuvi, qo'lda qabul sinovi (runbook)
+
+**Natija: hali o'tkazilmagan.** Bu fayl tartib va bo'sh natija jadvali. Sinov laboratoriyadagi Windows x64 kompyuterida o'tkaziladi, har qator to'ldiriladi ([ADR 0030](../../adr/0030-screen-recording.md)).
+
+Sana: — · Kompyuter: — · Windows nashri (`winver`): — · Hub: — · Companion versiyasi: —
+
+## Shartlar
+
+- Hubda `RECORDINGS_DIR` o'rnatilgan (compose'da standart), Companion o'rnatilgan Windows ilovasi (zip yoki paneldan yangilangan), kompyuter xonada.
+- Windows'ga o'quvchi kirgan (ekran ochiq). Hub bazasi: `select seq, size, status, created_at from lesson_recordings order by created_at desc;`.
+
+## Natijalar
+
+Holat ustuni: `pending` | `ha` | `yo'q` | `qisman`. Hozir hammasi `pending`.
+
+| # | Band | Kutilgan natija | Holat | Izoh / dalil |
+|---|---|---|---|---|
+| 1 | Xonada dars boshlash | ~1–2 daqiqada `lesson_recordings`da shu kompyuterdan birinchi bo'lak (~60 s, `ready`); plitkada "Yozuv to'xtadi" yo'q | pending | |
+| 2 | Panel → **Yozuvlar** → dars → kompyuter → Ijro | video ochiladi, faqat ekran (ovoz yo'q), bo'laklar ketma-ket o'ynaydi | pending | |
+| 3 | Dars paytida o'quvchi Win+L bosadi, 2 daqiqa kutadi | ≤ 30–60 s ichida plitkada "Yozuv to'xtadi"; audit `device.capabilities_changed` | pending | |
+| 4 | O'quvchi qayta kiradi | ≤ 30–60 s ichida yozuv o'sha darsda davom etadi (yangi bo'laklar keladi), belgi yo'qoladi; Yozuvlar sahifasida qulf davri "uzilish" bo'lib ko'rinadi | pending | |
+| 5 | Dars paytida kompyuter tarmoq kabelini 2 daqiqaga chiqarish, keyin qaytarish | bo'laklar yo'qolmaydi: qaytgach hammasi yuklanadi (uzilish yo'q yoki faqat qayta ulanish soniyalari) | pending | |
+| 6 | Dars paytida o'quvchi tizimdan chiqadi (logoff), keyin qayta kiradi | chiqishgacha yozilgan bo'laklar keyin yuklanadi (profil saqlanadigan kompyuterda) | pending | |
+| 7 | Darsni tugatish | yangi bo'lak kelmaydi (oxirgi to'liq bo'lmagan bo'lak bir marta keladi); plitkada belgi yo'q | pending | |
+| 8 | Proyektor/ikkinchi monitor ulash yoki ekran o'lchamini o'zgartirish dars paytida | yozuv to'xtasa ≤ 60 s ichida qayta tiklanadi | pending | |
