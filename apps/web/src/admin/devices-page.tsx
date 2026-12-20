@@ -113,7 +113,9 @@ function DevicesPanel() {
                 {manage && (
                   <>
                     {/* TileButton'lar qorong'i sahna uchun (och matn): qatorda ham o'qilishi uchun qorong'i fon. */}
-                    <span className="rounded-md bg-stage p-0.5">{viewer.actions(d.id, null, d.hostname)}</span>
+                    {d.agent !== 'unbound' && (
+                      <span className="rounded-md bg-stage p-0.5">{viewer.actions(d.id, null, d.hostname)}</span>
+                    )}
                     {d.agent === 'unbound' ? (
                       <Button
                         size="sm"
