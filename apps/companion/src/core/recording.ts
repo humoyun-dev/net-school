@@ -82,6 +82,8 @@ export class ScreenRecorder {
   #gen = 0;
   // Ekran olish uzilgach shu darsda qayta urinish vaqti (Win+L, UAC, ekran o'lchami o'zgarishi o'tib ketadi).
   #retryAt = 0;
+  // Shu darsdagi qayta urinish ketmoqda: muvaffaqiyatgacha holat 'unsupported' qoladi (panel belgisi miltillamasin).
+  #retrying = false;
   readonly #retryMs: number;
   readonly #now: () => number;
 
@@ -93,7 +95,7 @@ export class ScreenRecorder {
   }
 
   state(): RecordingState {
-    if (this.#unsupported) return 'unsupported';
+    if (this.#unsupported || this.#retrying) return 'unsupported';
     return this.#running ? 'on' : 'off';
   }
 
@@ -107,8 +109,10 @@ export class ScreenRecorder {
       if (this.#gen !== g) return; // kutish paytida tashqi stop() keldi: yozuv boshlanmaydi
     }
     // Yangi darsda avvalgi darsning 'unsupported'i qolmaydi; shu darsda esa `retryMs` o'tgach qayta urinadi.
-    else if (this.#unsupported && (opts.lessonId !== this.#lessonId || this.#now() >= this.#retryAt))
+    else if (this.#unsupported && (opts.lessonId !== this.#lessonId || this.#now() >= this.#retryAt)) {
+      this.#retrying = opts.lessonId === this.#lessonId;
       this.#unsupported = false;
+    }
     if (this.#running || this.#unsupported) return;
     this.#running = true;
     this.#lessonId = opts.lessonId;
@@ -124,12 +128,14 @@ export class ScreenRecorder {
     } catch {
       if (gen !== this.#gen) return; // kutish paytida stop() bo'lgan
       this.#running = false;
+      this.#retrying = false;
       this.#unsupported = true;
       this.#retryAt = this.#now() + this.#retryMs;
       // Yarim ochilgan sink oqib qolmasin.
       await this.#sink.stop().catch(() => undefined);
       return;
     }
+    if (gen === this.#gen) this.#retrying = false;
     // start() kutilayotganda stop() kelgan: sink ishga tushib bo'ldi, lekin yozuv endi kerak emas (maxfiylik).
     // Yangi sessiya allaqachon boshlangan bo'lsa unga tegmaymiz (sink chaqiruvlarini ketma-ketlashtirish — sink'ning vazifasi).
     if (gen !== this.#gen && !this.#running) await this.#sink.stop().catch(() => undefined);
@@ -137,6 +143,7 @@ export class ScreenRecorder {
 
   async stop(): Promise<void> {
     this.#unsupported = false;
+    this.#retrying = false;
     // Allaqachon to'xtagan bo'lsa ham gen oshadi: qayta ishga tushirish kutayotgan start() buni sezib to'xtaydi.
     this.#gen++;
     if (!this.#running) return;

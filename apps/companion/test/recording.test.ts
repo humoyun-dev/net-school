@@ -211,6 +211,30 @@ describe('screen recorder (capture only)', () => {
     expect(f.recorder.state()).toBe('off');
   });
 
+  test('a retry still in progress keeps the state unsupported until the sink has started', async () => {
+    let now = 1_000;
+    let release: () => void = () => {};
+    let gate = false;
+    const f = sinkFake({
+      now: () => now,
+      sinkStart: () =>
+        gate
+          ? new Promise<void>((r) => {
+              release = r;
+            })
+          : Promise.reject(new Error('locked')),
+    });
+    await f.recorder.start(DIRECTIVE);
+    expect(f.recorder.state()).toBe('unsupported');
+    gate = true;
+    now += 30_000;
+    const retry = f.recorder.start(DIRECTIVE);
+    expect(f.recorder.state()).toBe('unsupported'); // sink hali ochilmagan: 'on' deb aytilmaydi
+    release();
+    await retry;
+    expect(f.recorder.state()).toBe('on');
+  });
+
   test('capture dying after a successful start resumes in the same lesson after retryMs (e.g. Win+L)', async () => {
     let now = 1_000;
     const f = sinkFake({ now: () => now });
