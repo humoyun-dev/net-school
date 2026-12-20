@@ -1,0 +1,30 @@
+# ADR 0032: main yangilanganda hub va kompyuterlarni avtomatik yangilash
+
+Sana: 2026-12-20 · Holat: qabul qilindi (egasi tanladi)
+
+## Kontekst
+
+Egasi har `main` yangilanishida hub va kompyuterlardagi NetSchool avtomatik yangilanishini va GitHub'da reliz chiqishini so'radi. Hub maktab LAN'ida turadi (PoC'da egasining Mac'i), GitHub'dan unga kirib bo'lmaydi. Kompyuterlarga boradigan `.nsu` paketi imzo kaliti bilan imzolanadi (ADR 0021); kaliti bor odam hamma kompyuterlarga SYSTEM huquqli kod yubora oladi.
+
+## Variantlar
+
+1. **Hub o'zi tekshiradi (tanlandi).** Hub kompyuterida rejalashtirilgan vazifa (`launchd` / `systemd` timer) har 5 daqiqada `origin/main`ni tekshiradi, yangilaydi, relizni o'sha yerda yig'ib imzolaydi va GitHub Release chiqaradi. Imzo kaliti hub kompyuteridan chiqmaydi.
+2. **GitHub Actions** relizni yig'ib imzolaydi, hub tortib oladi — rad etildi: imzo kaliti ochiq (public) repo'ning secret'iga tushadi; GitHub hisobi yoki workflow buzilsa, hamma kompyuterlarga zararli yangilanish yuborish mumkin bo'lardi.
+
+## Qaror
+
+`scripts/auto-update/auto-update.mjs` (qaror qismi `lib.mjs`, unit testli). Bir tsikl:
+
+- `git fetch --no-tags origin main`. Yangi commit bo'lmasa — hech narsa.
+- Kutadi (hech narsa qilmaydi, sababni log'ga bir marta yozadi): repo `main`da emas, kuzatiladigan fayllar o'zgargan, lokal commit bor, shu commit avval yiqilgan, CI qizil yoki tugamagan (`ci.yml`dagi har bir ish uchun check-run bo'lishi shart: push'dan keyin CI hali boshlanmagan bo'lsa "yashil" deb o'ylanmaydi), faol dars bor (hub qayta ishga tushsa dars uziladi).
+- Yangilash: baza zaxirasi (oxirgi 10 tasi), `git merge --ff-only`, `docker compose up -d --build`, `/healthz` 3 daqiqada 200. Bo'lmasa `git reset --hard <oldingi>`, qayta yig'ish va shu commit `failedSha` sifatida eslab qolinadi (keyingi commit'gacha qayta urinilmaydi). Migratsiyalar orqaga qaytarilmaydi (faqat oldinga, qo'shimcha); baza zaxiradan qo'lda tiklanadi.
+- Kompyuter paketiga tegishli yo'llar o'zgargan bo'lsa (`apps/companion`, `native/helper`, `packages/contracts`, `packages/domain`, reliz skriptlari, `pnpm-lock.yaml`; testlar, e2e va `.md` emas): `pnpm install --frozen-lockfile`, `pnpm release`, `.nsu` hubga yuklanadi, kutilayotgan eski NetSchool yangilanishlari bekor qilinadi, butun tashkilotga yangilanish (`confirmDeviceCount` preview'dan). Dars paytidagi kompyuterlar dars tugagach oladi (rollout). Reliz yiqilsa 3 martagacha keyingi tsikllarda qayta uriniladi. GitHub Release `netschool-<versiya>` (`.nsu` + zip, commit ro'yxati) — yiqilsa hub va kompyuterlar baribir yangilangan bo'ladi.
+- Hub API'ga shu kompyuterning o'zidan (`127.0.0.1`, `--resolve`) ulanadi, sertifikat `PUBLIC_ORIGIN` nomi bo'yicha `hub-ca.pem` bilan tekshiriladi. Admin paroli vaqtinchalik 0600 faylda, log'ga hech narsa maxfiy yozilmaydi. Bir vaqtda ikki tsikl ishlamaydi (qulf papkasi, 2 soatdan eski qulf olib tashlanadi).
+- Reliz versiyasi endi `git rev-parse --short HEAD` (avval `git describe --tags`): Release tag'lari versiya nomiga kirmasin.
+
+## Oqibatlar
+
+- `main`ga tushgan va CI'dan o'tgan har qanday kod hub'ga va (paketga tegishli bo'lsa) kompyuterlarga avtomatik boradi: `main`ga merge — bu deploy. Merge faqat egasining ruxsati bilan.
+- Hub qayta yig'ilishi bir necha soniya API'ni uzadi; dars paytida bajarilmaydi. Darssiz paytda ochiq panel qayta ulanadi.
+- Har paket o'zgarishida ~330 MB GitHub'ga yuklanadi (ochiq repo: paket hammaga ko'rinadi; ichida maxfiy narsa yo'q, kalit va hub manzili yo'q).
+- **Ma'lum bo'shliqlar:** yangilanish navbati 24 soat (`TARGET_TTL_MS`): undan uzoq oflayn kompyuter keyingi relizni yoki panelda qo'lda berilgan yangilanishni kutadi. Hub yiqilsa baza avtomatik tiklanmaydi. Mac uxlab qolsa tekshiruv uyg'ongach ishlaydi.

@@ -104,6 +104,22 @@ $s.Status; $s.SignerCertificate.Subject; $s.SignerCertificate.Thumbprint
 2. Har yangilanishda: `pnpm release`, keyin panelda **Dasturlar** → `.nsu` faylni yuklab, "NetSchool'ni yangilash" amalini bering.
 3. Kompyuterda shu kalit bilan yig'ilgan Helper bo'lishi kerak: birinchi marta qo'lda `install.cmd` (shu relizning zip'idan).
 
+### Avtomatik yangilash ([ADR 0032](../../docs/adr/0032-auto-update.md))
+
+Hub kompyuterida har 5 daqiqada `scripts/auto-update/auto-update.mjs` ishlaydi. `origin/main`da yangi commit bo'lsa va quyidagi shartlarning hammasi bajarilsa: repo nusxasi `main`da va toza (kuzatiladigan fayllarda o'zgarish yo'q), lokal commit yo'q, `ci.yml`dagi hamma CI ishlari yashil, faol dars yo'q. Shunda:
+
+1. baza zaxirasi `secrets/backup-netschool-auto-<vaqt>-<commit>.sql` (oxirgi 10 tasi saqlanadi);
+2. `git merge --ff-only`, `docker compose up -d --build`, `/healthz` 3 daqiqa ichida 200 bo'lmasa oldingi commit'ga qaytadi va shu commit'ni qayta urinmaydi (keyingi commit kutiladi);
+3. kompyuter paketiga tegishli kod o'zgargan bo'lsa (`apps/companion`, `native/helper`, `packages/contracts`, `packages/domain`, reliz skriptlari, `pnpm-lock.yaml`; testlar va hujjatlar emas): `pnpm release`, `.nsu` hubga yuklanadi, eski kutilayotgan NetSchool yangilanishlari bekor qilinadi va hamma kompyuterlarga yangilanish navbatga qo'yiladi (dars paytida kompyuter yangilanmaydi), GitHub Release (`netschool-<versiya>`, `.nsu` va zip).
+
+Talablar: `gh` (GitHub'ga kirgan), Docker, Node/pnpm, `secrets/admin_password`, `secrets/hub-ca.pem`, imzo kaliti `~/.netschool/update-signing.key`. Log: `~/.netschool/auto-update/auto-update.log` (faqat o'zgarishlar va kutish sabablari). Tekshirish: `node scripts/auto-update/auto-update.mjs --dry-run` (hech narsa o'zgartirmaydi).
+
+**macOS (launchd):** `scripts/auto-update/uz.netschool.auto-update.plist`dagi `__NODE__` (`which node`), `__REPO__` (repo yo'li), `__PATH__` (`node`, `pnpm`, `docker`, `gh`, `git` papkalari), `__HOME__`ni almashtirib `~/Library/LaunchAgents/`ga qo'ying, keyin `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/uz.netschool.auto-update.plist`. O'chirish: `launchctl bootout gui/$(id -u)/uz.netschool.auto-update`. `COMPOSE_FILE` hubdagi compose fayllariga mos bo'lsin.
+
+**Linux (systemd):** `netschool-auto-update.service` (`Type=oneshot`, `User=<repo egasi>`, `WorkingDirectory=<repo>`, `Environment=COMPOSE_FILE=...`, `ExecStart=/usr/bin/node scripts/auto-update/auto-update.mjs`) va `OnUnitActiveSec=5min` li `.timer`.
+
+Qo'lda ish qilayotganda (boshqa branch, o'zgartirilgan fayllar) skript hech narsa qilmaydi, faqat log'ga sababni yozadi.
+
 ## Bir nechta kampus (P3c, ixtiyoriy)
 
 Kampus hub'i markazga holat va audit tarixini yuboradi, markaz uni faqat o'qish uchun ko'rsatadi ([ADR 0023](../../docs/adr/0023-campus-hubs.md)). Ulanish faqat kampusdan markazga (HTTPS); kampus NAT ortida bo'lishi mumkin. Oddiy bitta hub o'rnatmasi bu bo'limga muhtoj emas.
