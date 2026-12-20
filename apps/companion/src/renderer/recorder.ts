@@ -35,6 +35,8 @@ window.netschoolRecorder.onStart(async (o) => {
   const track = stream.getVideoTracks()[0];
   if (!track) return bridge.failed('no_track');
   track.onended = () => bridge.failed('track_ended');
+  // Ekran matni: kodlovchi harakat silliqligidan ko'ra aniqlikni (o'tkir harflar) tanlasin.
+  track.contentHint = 'detail';
   bridge.started();
 
   // Har bo'lak o'z MediaRecorder'i bilan: sarlavha va kalit kadr bo'lakning boshida, shuning uchun har biri alohida o'ynaydi.

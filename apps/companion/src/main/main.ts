@@ -25,6 +25,7 @@ import { ElectronFrameSource } from './capture.ts';
 import { dismissArgSchema, isTrustedSender } from './ipc.ts';
 import { currentSessionId, platformFacts } from './platform.ts';
 import { ElectronRecorderSink } from './recorder-capture.ts';
+import { moveFiles, recordingBaseDir } from './recording-dir.ts';
 import { FileSpoolStore, pruneArchive } from './recording-spool.ts';
 import { HubRecordingUploader } from './recording-upload.ts';
 import { hardenSession } from './security.ts';
@@ -211,10 +212,18 @@ async function main(): Promise<void> {
     let recordingUploader: SpoolUploader | null = null;
     if (app.isPackaged && process.platform === 'win32') {
       const userData = app.getPath('userData');
-      const spoolDir = join(userData, 'recordings-spool');
-      const uploadTmp = join(userData, 'recordings-upload-tmp');
-      const archiveDir = join(userData, 'recordings-archive');
+      // D: doimiy disk bo'lsa yozuvlar o'sha yerda (C: to'lmasin); spool, arxiv va temp bitta diskda (rename uchun).
+      const base = await recordingBaseDir(userData);
+      const spoolDir = join(base, 'recordings-spool');
+      const uploadTmp = join(base, 'recordings-upload-tmp');
+      const archiveDir = join(base, 'recordings-archive');
       await cleanRecordingLeftovers(userData, spoolDir, uploadTmp);
+      if (base !== userData) {
+        // Avval C:'da to'plangan bo'laklar D:'ga ko'chadi (yuborilmaganlari yuboriladi, arxiv 7 kun turadi).
+        await moveFiles(join(userData, 'recordings-spool'), spoolDir);
+        await moveFiles(join(userData, 'recordings-archive'), archiveDir);
+        await rm(join(userData, 'recordings-upload-tmp'), { recursive: true, force: true }).catch(() => undefined);
+      }
       const prune = () =>
         pruneArchive(archiveDir, Date.now(), ARCHIVE_MAX_AGE_MS, ARCHIVE_MAX_BYTES).catch((err: unknown) =>
           console.warn(`recording: archive prune failed (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})`),

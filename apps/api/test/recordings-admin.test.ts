@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lessonRecordingsSchema } from '@netschool/contracts';
+import { deviceRecordingsSchema, lessonRecordingsSchema } from '@netschool/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { API_CONFIG, type ApiConfig } from '../src/config/config.ts';
 import { auditEvents, lessonRecordings, lessons } from '../src/db/schema.ts';
@@ -177,5 +177,45 @@ describe('admin reads recordings', () => {
     expect(res.status).toBe(404);
     expect(JSON.stringify(res.json)).not.toContain(dir);
     expect(await audits()).toHaveLength(0);
+  });
+});
+
+// Doimiy yozuv: kompyuter bo'yicha ko'rinish (darsdagi va darssiz bo'laklar bir qatorda, vaqt tartibida).
+describe('admin reads one computer over a time range', () => {
+  const ofDevice = (cookie: string, from: number, to: number, device = pcId) =>
+    app.request(
+      'GET',
+      `/api/v1/devices/${device}/recordings?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`,
+      { cookie },
+    );
+
+  test('lesson and lesson-less segments in the range come back in time order', async () => {
+    const free = await seg(5, { lessonId: null });
+    const inLesson = await seg(2);
+    await seg(3, { status: 'pending' });
+    await seg(500, { lessonId: null }); // oraliqdan tashqarida
+    const res = await ofDevice(admin, now, now + 60 * 60_000);
+    expect(res.status).toBe(200);
+    const body = deviceRecordingsSchema.parse(res.json);
+    expect(body).toMatchObject({ deviceId: pcId, hostname: 'pc-01' });
+    expect(body.segments.map((s) => [s.id, s.lessonId])).toEqual([
+      [inLesson, lessonId],
+      [free, null],
+    ]);
+  });
+
+  test('a lesson-less segment downloads with an audit row that has no lesson', async () => {
+    const id = await seg(4, { lessonId: null });
+    const res = await app.request('GET', `/api/v1/recordings/${id}/content`, { cookie: admin });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain('pc-01-4.webm');
+    expect((await audits())[0]).toMatchObject({ details: { recordingId: id, lessonId: null, deviceId: pcId, seq: 4 } });
+  });
+
+  test('teacher and another site admin are denied, and an over-long range is rejected', async () => {
+    await seg(1, { lessonId: null });
+    expect((await ofDevice(teacher, now, now + 60_000)).status).toBe(403);
+    expect((await ofDevice(siteBAdmin, now, now + 60_000)).status).toBe(403);
+    expect((await ofDevice(admin, now, now + 3 * 86_400_000)).status).toBe(400);
   });
 });

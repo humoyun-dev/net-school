@@ -28,6 +28,13 @@ describe('FileSpoolStore', () => {
     expect(await store.totalBytes()).toBe(5);
   });
 
+  it('a lesson-less segment (always-on recording) lists with lessonId null', async () => {
+    await writeFile(join(dir, '1000_1_400_none.webm'), 'aa');
+    expect(await store.list()).toEqual([
+      { key: '1000_1_400_none.webm', lessonId: null, seq: 1, startedAt: 1000, durationMs: 400, size: 2 },
+    ]);
+  });
+
   it('reads, removes and tolerates a missing file', async () => {
     const key = `1000_1_400_${L}.webm`;
     await writeFile(join(dir, key), 'aa');

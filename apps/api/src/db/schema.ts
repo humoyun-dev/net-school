@@ -1178,13 +1178,14 @@ export const lessonFiles = pgTable(
 );
 
 // Ekran yozuvi segmentlari. Mazmun diskda (`RECORDINGS_DIR`), bu yerda faqat metadata.
+// lesson_id null — darssiz (doimiy) yozuv: bo'lak faqat kompyuterga bog'langan.
 export const lessonRecordings = pgTable(
   'lesson_recordings',
   {
     id: id(),
     organizationId: uuid('organization_id').notNull(),
     siteId: uuid('site_id').notNull(),
-    lessonId: uuid('lesson_id').notNull(),
+    lessonId: uuid('lesson_id'),
     deviceId: uuid('device_id').notNull(),
     seq: integer('seq').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
@@ -1204,6 +1205,10 @@ export const lessonRecordings = pgTable(
     check('lesson_recordings_status', sql`${t.status} in ('pending', 'ready')`),
     // Takroriy e'lon bir xil qatorni qaytaradi (idempotent).
     uniqueIndex('lesson_recordings_segment').on(t.lessonId, t.deviceId, t.seq),
+    // NULL'lar o'zaro teng emas: darssiz bo'laklar uchun alohida noyoblik.
+    uniqueIndex('lesson_recordings_device_segment').on(t.deviceId, t.seq).where(sql`${t.lessonId} is null`),
+    // Kompyuter bo'yicha ko'rinish (vaqt oralig'i).
+    index('lesson_recordings_device_time').on(t.deviceId, t.startedAt),
     index('lesson_recordings_org').on(t.organizationId),
     index('lesson_recordings_created').on(t.createdAt),
   ],

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { deviceBaselineSchema } from '@netschool/contracts';
+import { deviceBaselineSchema, type RecordingDirective, recordingDirectiveSchema } from '@netschool/contracts';
 import { z } from 'zod';
 import type { CachedBaseline } from './policy-sync.ts';
 
@@ -77,6 +77,10 @@ export class StateCache {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         json TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS recording_directive (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        json TEXT NOT NULL
+      );
     `);
     return new StateCache(db);
   }
@@ -99,6 +103,24 @@ export class StateCache {
         'DELETE FROM outcomes WHERE command_id NOT IN (SELECT command_id FROM outcomes ORDER BY at DESC, rowid DESC LIMIT ?)',
       )
       .run(MAX_OUTCOMES);
+  }
+
+  // Doimiy yozuv: hubning oxirgi darssiz yozuv yo'riqnomasi. Kirishda hub'ga ulanib bo'lmasa ham yozuv shu bilan boshlanadi
+  // (kabelni uzib yozuvdan qochib bo'lmasin). Buzilgan qator — "yo'q".
+  saveRecordingDirective(d: RecordingDirective | null): void {
+    if (d === null) this.#db.exec('DELETE FROM recording_directive');
+    else this.#db.prepare('INSERT OR REPLACE INTO recording_directive (id, json) VALUES (1, ?)').run(JSON.stringify(d));
+  }
+
+  loadRecordingDirective(): RecordingDirective | null {
+    const row = this.#db.prepare('SELECT json FROM recording_directive WHERE id = 1').get();
+    if (!row) return null;
+    try {
+      const parsed = recordingDirectiveSchema.safeParse(JSON.parse(String(row.json)));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
   }
 
   saveOverlay(state: PersistedOverlay | null): void {

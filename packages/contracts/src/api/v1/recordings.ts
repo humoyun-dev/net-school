@@ -13,10 +13,11 @@ export type RecordingDirective = z.infer<typeof recordingDirectiveSchema>;
 
 // Qurilma segmentni e'lon qiladi (seq bo'yicha idempotent); baytlar keyin yuklanadi.
 // `lessonId` — segment tegishli dars: disk buferidan dars tugagach ham yuklanadi, shuning uchun faol darsdan olinmaydi.
+// Yo'q — darssiz (doimiy) yozuv: bo'lak faqat kompyuterga bog'lanadi.
 // Chegara — Postgres `integer` (int32): noto'g'ri qiymat 500 emas, aniq 400 bo'lsin.
 const INT32_MAX = 2_147_483_647;
 export const declareRecordingRequestSchema = z.strictObject({
-  lessonId: z.uuid(),
+  lessonId: z.uuid().optional(),
   seq: z.int().nonnegative().max(INT32_MAX),
   startedAt: timestamp,
   durationMs: z.int().positive().max(INT32_MAX),
@@ -52,3 +53,11 @@ export const lessonRecordingsSchema = z.object({
   ),
 });
 export type LessonRecordings = z.infer<typeof lessonRecordingsSchema>;
+
+// Admin ko'rinishi: bitta kompyuterning vaqt oralig'idagi bo'laklari (darsdagi va darssiz), startedAt tartibida.
+export const deviceRecordingsSchema = z.object({
+  deviceId: z.uuid(),
+  hostname: z.string().nullable(),
+  segments: z.array(recordingSegmentSchema.extend({ lessonId: z.uuid().nullable() })),
+});
+export type DeviceRecordings = z.infer<typeof deviceRecordingsSchema>;

@@ -32,6 +32,10 @@ function changedKeys(before: CapabilityReport | null, after: CapabilityReport): 
 
 export const OVERLAY_LEASE_MS = 120_000;
 
+// Ekran yozuvi (darsda ham, darssiz ham bir xil). Ekran o'z o'lchamida, 1080p qutisigacha: 720p'ga kichraytirish matnni
+// xiralashtirardi. Haqiqiy oqim ~20 kbit/s (statik ekran, 2026-12-20 o'lchov); 600 — harakatli ekran uchun yuqori chegara.
+export const RECORDING_DIRECTIVE = { segmentSeconds: 60, fps: 2, maxWidth: 1920, bitrateKbps: 600 } as const;
+
 @Injectable()
 export class PresenceService {
   constructor(
@@ -123,8 +127,8 @@ export class PresenceService {
               leaseSeconds: joined.leaseSeconds,
             },
             thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH },
-            // Yozuv faqat darsda; config.recordings yo'q bo'lsa funksiya o'chiq.
-            recording: this.config.recordings ? { segmentSeconds: 60, fps: 2, maxWidth: 1280, bitrateKbps: 250 } : null,
+            // config.recordings yo'q bo'lsa funksiya o'chiq.
+            recording: this.config.recordings ? RECORDING_DIRECTIVE : null,
             helpRequest: await this.help.openOfDevice(this.db, joined.lessonId, device.id),
             show: joined.show,
           }
@@ -133,6 +137,8 @@ export class PresenceService {
       ...(!joined && this.watch.isWatched(device.id)
         ? { thumbnails: { intervalMs: THUMBNAIL_INTERVAL_MS, maxWidth: THUMBNAIL_MAX_WIDTH } }
         : {}),
+      // Darssiz ham doimiy yozuv (egasi, 2026-12-20): darsda yo'riqnoma `lesson.recording`da.
+      ...(!joined && this.config.recordings ? { recording: RECORDING_DIRECTIVE } : {}),
       policy: await this.policy.hintOf(device, joined?.lessonId ?? null),
     };
   }

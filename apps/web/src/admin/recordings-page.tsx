@@ -1,4 +1,10 @@
-import { lessonRecordingsSchema, type RecordingSegment, roomSchema } from '@netschool/contracts';
+import {
+  deviceRecordingsSchema,
+  deviceSchema,
+  lessonRecordingsSchema,
+  type RecordingSegment,
+  roomSchema,
+} from '@netschool/contracts';
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { z } from 'zod';
@@ -8,11 +14,21 @@ import { useMe } from '../auth/session.tsx';
 import { useErrorText, useT } from '../i18n/i18n.tsx';
 import { Notice, Toolbar } from '../layout/toolbar.tsx';
 import { Button } from '../ui/button.tsx';
-import { Select } from '../ui/input.tsx';
+import { Input, Select } from '../ui/input.tsx';
 import { canManageSite, useAdminSites, useLoad } from './common.tsx';
 
 const roomsSchema = z.object({ rooms: z.array(roomSchema) });
 const recordingsSchema = z.array(lessonRecordingsSchema);
+const devicesSchema = z.object({ devices: z.array(deviceSchema) });
+
+// Brauzer mahalliy kuni: `YYYY-MM-DD` → [00:00, ertangi 00:00).
+const today = () => new Date().toLocaleDateString('sv');
+const dayRange = (day: string) => {
+  const from = new Date(`${day}T00:00:00`);
+  const to = new Date(from);
+  to.setDate(to.getDate() + 1);
+  return { from: from.toISOString(), to: to.toISOString() };
+};
 
 // Bo'laklar orasidagi uzilish VAQT bo'yicha aniqlanadi (seq — epoch soniya, hisoblagich emas).
 // shortcut: bo'lak davomiyligi taxminiy, shuning uchun 3 s bardosh; kerak bo'lsa agentdan aniq vaqt oling.
@@ -45,15 +61,33 @@ function RecordingsPanel() {
     return rooms;
   });
   const room = rooms.data?.find((r) => r.id === params.get('room')) ?? rooms.data?.[0];
-  const lessons = useLoad(room ? `recordings:${room.id}` : null, (signal) =>
+  // Doimiy yozuv: dars bo'yicha yoki kompyuter + kun bo'yicha (darsdagi va darssiz bo'laklar birga).
+  const byComputer = params.get('view') === 'computers';
+  const lessons = useLoad(room && !byComputer ? `recordings:${room.id}` : null, (signal) =>
     api.get(`/api/v1/rooms/${room?.id}/recordings`, recordingsSchema, signal),
   );
+  const devices = useLoad(site && manage && byComputer ? `devices:${site.id}` : null, async (signal) => {
+    const { devices } = await api.get(`/api/v1/sites/${site?.id}/devices`, devicesSchema, signal);
+    return devices;
+  });
+  const roomDevices = devices.data?.filter((d) => d.roomId === room?.id);
+  const device = roomDevices?.find((d) => d.id === params.get('pc')) ?? roomDevices?.[0];
+  const day = params.get('day') ?? today();
+  const dayRecordings = useLoad(byComputer && device ? `device-rec:${device.id}:${day}` : null, (signal) => {
+    const { from, to } = dayRange(day);
+    const q = new URLSearchParams({ from, to });
+    return api.get(`/api/v1/devices/${device?.id}/recordings?${q}`, deviceRecordingsSchema, signal);
+  });
   const [playing, setPlaying] = useState<Playlist | null>(null);
-  const problem =
-    sitesError || rooms.error || lessons.error ? errorText(sitesError ?? rooms.error ?? lessons.error) : null;
+  const loadError = sitesError ?? rooms.error ?? lessons.error ?? devices.error ?? dayRecordings.error;
+  const problem = loadError ? errorText(loadError) : null;
+  const set = (over: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(over)) next.set(k, v);
+    setParams(next);
+    setPlaying(null);
+  };
   const sorted = lessons.data && [...lessons.data].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  const time = (iso: string) => new Date(iso).toLocaleTimeString();
-
   return (
     <>
       <Toolbar title={t('nav.recordings')} subtitle={t('recordings.subtitle')}>
@@ -75,7 +109,7 @@ function RecordingsPanel() {
           aria-label={t('recordings.room')}
           value={room?.id ?? ''}
           onChange={(e) => {
-            setParams({ site: site?.id ?? '', room: e.target.value });
+            setParams({ site: site?.id ?? '', room: e.target.value, view: byComputer ? 'computers' : 'lessons' });
             setPlaying(null);
           }}
         >
@@ -85,6 +119,35 @@ function RecordingsPanel() {
             </option>
           ))}
         </Select>
+        <Select
+          aria-label={t('recordings.view')}
+          value={byComputer ? 'computers' : 'lessons'}
+          onChange={(e) => set({ view: e.target.value })}
+        >
+          <option value="lessons">{t('recordings.byLesson')}</option>
+          <option value="computers">{t('recordings.byComputer')}</option>
+        </Select>
+        {byComputer && (
+          <>
+            <Select
+              aria-label={t('recordings.computer')}
+              value={device?.id ?? ''}
+              onChange={(e) => set({ pc: e.target.value })}
+            >
+              {roomDevices?.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.hostname}
+                </option>
+              ))}
+            </Select>
+            <Input
+              type="date"
+              aria-label={t('recordings.date')}
+              value={day}
+              onChange={(e) => e.target.value && set({ day: e.target.value })}
+            />
+          </>
+        )}
       </Toolbar>
       <div className="flex flex-col gap-3 p-5">
         {problem && <Notice tone="error">{problem}</Notice>}
@@ -98,55 +161,82 @@ function RecordingsPanel() {
             }
           />
         )}
-        {sorted?.length === 0 && <Notice>{t('recordings.empty')}</Notice>}
-        {sorted?.map((lesson) => (
-          <section key={lesson.lessonId} className="group-box">
-            <h2 className="px-3 pt-2 text-[13px] font-semibold">
-              {lesson.title ?? t('recordings.untitled')}
-              <span className="ml-2 font-normal text-[12px] text-muted-foreground">
-                {new Date(lesson.startedAt).toLocaleString()}
-              </span>
-            </h2>
-            <ul>
-              {lesson.devices.map((d) => {
-                const segments = [...d.segments].sort(byStart);
-                const name = d.hostname ?? t('recordings.unknownDevice');
-                return (
-                  <li key={d.deviceId} className="group-row flex-wrap items-start">
-                    <span className="w-44 truncate text-[13px] font-medium">{name}</span>
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                      {segments.map((s, i) => {
-                        const gap = i > 0 ? gapMs(segments[i - 1] as RecordingSegment, s) : 0;
-                        return (
-                          <Fragment key={s.id}>
-                            {gap > GAP_TOLERANCE_MS && (
-                              <span className="text-[11px] text-warning">
-                                {t('recordings.gap', { sec: Math.round(gap / 1000) })}
-                              </span>
-                            )}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`${name} ${time(s.startedAt)}`}
-                              onClick={() => setPlaying({ label: name, segments, index: i })}
-                            >
-                              {time(s.startedAt)}
-                            </Button>
-                          </Fragment>
-                        );
-                      })}
-                    </span>
-                    <Button size="sm" onClick={() => setPlaying({ label: name, segments, index: 0 })}>
-                      {t('recordings.play')}
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
+        {byComputer && roomDevices?.length === 0 && <Notice>{t('recordings.noDevices')}</Notice>}
+        {byComputer && dayRecordings.data && (
+          <section className="group-box">
+            {dayRecordings.data.segments.length === 0 ? (
+              <Notice>{t('recordings.emptyDay')}</Notice>
+            ) : (
+              <ul>
+                <SegmentRow
+                  name={dayRecordings.data.hostname ?? t('recordings.unknownDevice')}
+                  segments={dayRecordings.data.segments}
+                  onPlay={setPlaying}
+                />
+              </ul>
+            )}
           </section>
-        ))}
+        )}
+        {!byComputer && sorted?.length === 0 && <Notice>{t('recordings.empty')}</Notice>}
+        {!byComputer &&
+          sorted?.map((lesson) => (
+            <section key={lesson.lessonId} className="group-box">
+              <h2 className="px-3 pt-2 text-[13px] font-semibold">
+                {lesson.title ?? t('recordings.untitled')}
+                <span className="ml-2 font-normal text-[12px] text-muted-foreground">
+                  {new Date(lesson.startedAt).toLocaleString()}
+                </span>
+              </h2>
+              <ul>
+                {lesson.devices.map((d) => (
+                  <SegmentRow
+                    key={d.deviceId}
+                    name={d.hostname ?? t('recordings.unknownDevice')}
+                    segments={d.segments}
+                    onPlay={setPlaying}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
       </div>
     </>
+  );
+}
+
+// Bitta kompyuterning bo'laklari: vaqt tugmalari, uzilishlar va hammasini ketma-ket ijro.
+function SegmentRow(props: { name: string; segments: RecordingSegment[]; onPlay: (p: Playlist) => void }) {
+  const t = useT();
+  const { name } = props;
+  const segments = [...props.segments].sort(byStart);
+  const time = (iso: string) => new Date(iso).toLocaleTimeString();
+  return (
+    <li className="group-row flex-wrap items-start">
+      <span className="w-44 truncate text-[13px] font-medium">{name}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        {segments.map((s, i) => {
+          const gap = i > 0 ? gapMs(segments[i - 1] as RecordingSegment, s) : 0;
+          return (
+            <Fragment key={s.id}>
+              {gap > GAP_TOLERANCE_MS && (
+                <span className="text-[11px] text-warning">{t('recordings.gap', { sec: Math.round(gap / 1000) })}</span>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`${name} ${time(s.startedAt)}`}
+                onClick={() => props.onPlay({ label: name, segments, index: i })}
+              >
+                {time(s.startedAt)}
+              </Button>
+            </Fragment>
+          );
+        })}
+      </span>
+      <Button size="sm" onClick={() => props.onPlay({ label: name, segments, index: 0 })}>
+        {t('recordings.play')}
+      </Button>
+    </li>
   );
 }
 
@@ -200,7 +290,7 @@ function Player(props: { playlist: Playlist; onEnded: () => void }) {
       )}
       {src && (
         <video
-          className="max-h-[60vh] w-full rounded-md bg-stage"
+          className="max-h-[85vh] w-full rounded-md bg-stage"
           src={src}
           controls
           autoPlay

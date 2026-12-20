@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron';
 import { captureFailureCode, captureSize, type RecordingSink, type RecordingStartOptions } from '../core/recording.ts';
 import type { RecorderStart } from '../preload/recorder-bridge.ts';
+import { NO_LESSON } from './recording-spool.ts';
 import { allowScreenCaptureOnly, hardenContents, windowPreferences } from './security.ts';
 
 const START_TIMEOUT_MS = 15_000;
@@ -115,8 +116,8 @@ export class ElectronRecorderSink implements RecordingSink {
   }
 
   async #start(opts: RecordingStartOptions, gen: number): Promise<void> {
-    // lessonId fayl nomiga kiradi: yo'l ajratgichlariga yo'l qo'yilmaydi.
-    if (!/^[A-Za-z0-9_-]+$/.test(opts.lessonId)) throw new Error('invalid lessonId');
+    // lessonId fayl nomiga kiradi: yo'l ajratgichlariga yo'l qo'yilmaydi. Darssiz — NO_LESSON.
+    if (opts.lessonId !== null && !/^[A-Za-z0-9_-]+$/.test(opts.lessonId)) throw new Error('invalid lessonId');
     this.#stopping = false;
     this.#destroy();
     if (gen !== this.#gen) throw new Error(CANCELLED);
@@ -155,7 +156,7 @@ export class ElectronRecorderSink implements RecordingSink {
     hardenContents(win.webContents);
     win.setMenu(null);
     this.#win = win;
-    this.#lessonId = opts.lessonId;
+    this.#lessonId = opts.lessonId ?? NO_LESSON;
     this.#lastSeq = -1;
     win.on('closed', () => this.#died(win, 'window_closed'));
 
