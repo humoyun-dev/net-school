@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session } from 'electron';
 import { type AgentStatus, CompanionAgent } from '../core/agent.ts';
 import { StateCache } from '../core/cache.ts';
 import { systemClock } from '../core/clock.ts';
@@ -124,7 +124,11 @@ async function main(): Promise<void> {
     if (trusted(event.senderFrame?.url) && parsed.success) windows.dismissMessage(parsed.data);
   });
 
-  const tray = createTray(text, () => windows.showStatus());
+  // Windows'da tray belgisi yo'q (egasi qarori, 2026-12-20): holat va "Yordam so'rash" oynasi Ctrl+Alt+Y bilan ochiladi.
+  const tray =
+    process.platform === 'win32' ? { update: (_s: AgentStatus) => {} } : createTray(text, () => windows.showStatus());
+  if (process.platform === 'win32' && !globalShortcut.register('Control+Alt+Y', () => windows.showStatus()))
+    console.error('help shortcut Ctrl+Alt+Y is taken by another app');
 
   if (!enrollment || !cache) {
     // Ro'yxatdan o'tmagan kompyuter: agent ishga tushmaydi, holat oynasi sababni ko'rsatadi.

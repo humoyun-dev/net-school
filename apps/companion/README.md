@@ -103,6 +103,8 @@ E2e oynalarni ekranda ko'rsatmaydi va ishchi ekranni qoplamaydi. Yashirin rejim 
 
 ## Muammolarni aniqlash
 
+- **Holat / "Yordam so'rash" oynasi (Windows)** — tray belgisi yo'q, oyna **Ctrl+Alt+Y** bilan ochiladi (macOS/Linux'da tray belgisi bor).
+
 - **"Xavfsiz ulanish tekshiruvidan o'tmadi"** — hub sertifikati `hub-ca.pem` (yoki tizim root'lari) bilan tasdiqlanmadi, yoki sertifikat boshqa nom uchun chiqarilgan. `--hub` manzili sertifikatdagi nomga mos bo'lishi kerak. Kompyuter soati juda noto'g'ri bo'lsa ham sertifikat "hali kuchga kirmagan/muddati o'tgan" bo'lib ko'rinadi — soatni to'g'rilang.
 - **"Qurilma hub tomonidan rad etildi"** — qurilma hub'da retire qilingan yoki kalit mos emas: qayta `enroll --force`.
 - **Miniatura "tizim ruxsati kerak"** (macOS) — System Settings → Privacy & Security → Screen Recording'da NetSchool'ga ruxsat bering; Companion 30 s ichida o'zi yangilanadi.
