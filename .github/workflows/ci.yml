@@ -183,21 +183,15 @@ jobs:
     env:
       PUBLIC_ORIGIN: https://localhost
       GATEWAY_PUBLIC_ORIGIN: https://localhost:8444
+      # init.sh pilot overlay'larini yozadi; smoke faqat asosiy compose.yaml'ni sinaydi.
+      COMPOSE_FILE: compose.yaml
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Generate throwaway secrets and TLS cert
-        run: |
-          mkdir -p secrets && chmod 700 secrets
-          for s in postgres_superuser_password netschool_db_password meshcentral_db_password; do
-            openssl rand -hex 24 > "secrets/$s"
-          done
-          printf 'postgres://netschool:%s@postgres:5432/netschool' "$(cat secrets/netschool_db_password)" > secrets/netschool_database_url
-          printf '%s-Aa1' "$(openssl rand -hex 24)" > secrets/meshcentral_service_password
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
-            -addext "subjectAltName=DNS:localhost" -keyout secrets/api_tls_key -out secrets/api_tls_cert
-          chmod 644 secrets/*
+      # Yangi hub o'rnatishidagi skript: sirlar, lokal CA, sertifikat va .env.
+      - name: Generate secrets, local CA and TLS cert
+        run: ./init.sh localhost
       # --wait bir martalik api-migrate tugaganini xato deb hisoblashi mumkin, shuning uchun healthz kutiladi.
       # api meshcentral healthy bo'lishini kutadi; bo'lmasa up xato bilan tugaydi — sababi loglarda.
       # Pin qilingan agent binary'lari (upstream sha384 bilan tekshiriladi) image'ga kiradi.
@@ -211,7 +205,7 @@ jobs:
       - name: API is healthy over TLS with the database and MeshCentral
         run: |
           for i in $(seq 1 90); do
-            curl --fail --silent --cacert secrets/api_tls_cert https://localhost/api/v1/healthz > health.json \
+            curl --fail --silent --cacert secrets/hub-ca.pem https://localhost/api/v1/healthz > health.json \
               && grep -q '"mesh":"ok"' health.json && break
             sleep 2
           done
@@ -220,11 +214,11 @@ jobs:
             || { docker compose ps; docker compose logs api api-migrate meshcentral | tail -100; exit 1; }
       - name: API serves the web panel
         run: |
-          curl --fail --silent --cacert secrets/api_tls_cert https://localhost/ > index.html
+          curl --fail --silent --cacert secrets/hub-ca.pem https://localhost/ > index.html
           grep -q '<div id="root"' index.html || { head -c 300 index.html; exit 1; }
       - name: Remote session gateway answers over TLS on 8444
         run: |
-          code=$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert secrets/api_tls_cert https://localhost:8444/)
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' --cacert secrets/hub-ca.pem https://localhost:8444/)
           echo "gateway: HTTP $code"
           test "$code" != 000
       - name: MeshCentral DB user cannot reach the NetSchool database
@@ -246,7 +240,7 @@ jobs:
           out=$(docker compose run --rm -T api-migrate node dist/cli.mjs bootstrap --org Smoke --site Main --admin admin)
           pw=$(printf '%s\n' "$out" | sed -n 's/^password: //p')
           test -n "$pw"
-          curl --fail --silent --cacert secrets/api_tls_cert -H 'content-type: application/json' -H "origin: $PUBLIC_ORIGIN" \
+          curl --fail --silent --cacert secrets/hub-ca.pem -H 'content-type: application/json' -H "origin: $PUBLIC_ORIGIN" \
             -d "{\"username\":\"admin\",\"password\":\"$pw\"}" https://localhost/api/v1/auth/login | grep -q '"mustChangePassword":true'
       - if: always()
         run: docker compose down -v

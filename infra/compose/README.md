@@ -14,28 +14,46 @@ Tashqariga faqat `api` chiqadi: `443 → 8443` (API) va `8444 → 8444` (remote 
 
 ## Sirlar
 
-`infra/compose/secrets/` (gitignored) ichida fayllar sifatida:
+Yangi hub'da bir marta, hub'ning LAN IP'si (yoki DNS nomi) bilan:
 
 ```bash
-cd infra/compose
-mkdir -p secrets && chmod 700 secrets
-for s in postgres_superuser_password netschool_db_password meshcentral_db_password; do
-  openssl rand -hex 32 | tr -d '\n' > "secrets/$s"   # hex: DB URL'da kodlash talab qilmaydi
-done
-printf 'postgres://netschool:%s@postgres:5432/netschool' "$(cat secrets/netschool_db_password)" > secrets/netschool_database_url
-# MeshCentral service account paroli: passwordRequirements (min 16, har sinfdan 1) uchun `-Aa1` qo'shimchasi.
-printf '%s-Aa1' "$(openssl rand -hex 24)" > secrets/meshcentral_service_password
-# TLS: maktab CA yoki admin tarqatgan lokal CA bilan imzolangan sertifikat (spec §13)
-cp /path/to/hub.crt secrets/api_tls_cert
-cp /path/to/hub.key secrets/api_tls_key
-# Fayllar konteyner ichidagi postgres/node userlari o'qishi uchun 644; host'da himoya — papka 700.
-chmod 644 secrets/*
-cp .env.example .env   # PUBLIC_ORIGIN va GATEWAY_PUBLIC_ORIGIN ni moslang
+infra/compose/init.sh 10.10.0.50
 ```
+
+Skript `infra/compose/secrets/` (gitignored, papka 700) ichida DB va MeshCentral parollarini, lokal CA bilan imzolangan TLS sertifikatini (`api_tls_cert`, `api_tls_key`; 825 kun) va kompyuterlar ishonadigan `hub-ca.pem`ni, hamda `.env`ni (origin'lar, agent manzili, LiveKit kalitlari, yozuv kvotasi 50 GiB, `COMPOSE_FILE` bilan pilot overlay'lari `compose.poc.yaml` va, IP berilsa, `compose.media.yaml`; muhitda `UPDATE_PUBLIC_KEY` bo'lsa u ham) yaratadi. `.env` yoki sertifikat allaqachon bo'lsa hech narsaga tegmaydi. **CA maxfiy kaliti** `~/.netschool/hub-ca.key` da (`NETSCHOOL_CA_DIR`): uni oflayn zaxiralang. Hub IP'si o'zgarsa yoki sertifikat muddati tugasa yangi sertifikat shu kalit bilan chiqariladi; kalit yo'qolsa har kompyuterga yangi CA o'rnatishga to'g'ri keladi. Maktabning o'z CA'si bo'lsa `secrets/api_tls_cert`/`api_tls_key`ni u bergan sertifikat bilan almashtiring (spec §13).
+
+### Windows 11'da hub
+
+Hub WSL2 Ubuntu ichida Docker Desktop bilan ishlaydi; repo Windows diskida emas, Ubuntu'ning o'z papkasida (`~`) turadi (CRLF va sekin fayl tizimi muammolari bo'lmaydi). Administrator PowerShell'da:
+
+```powershell
+wsl --install -d Ubuntu
+winget install -e --id Docker.DockerDesktop
+# qayta yuklang, Ubuntu foydalanuvchisini yarating, Docker Desktop'ni bir marta ochib shartlarni qabul qiling
+New-NetFirewallRule -DisplayName NetSchool-TCP -Direction Inbound -Protocol TCP -LocalPort 443,8444,4433,7881 -Action Allow
+New-NetFirewallRule -DisplayName NetSchool-UDP -Direction Inbound -Protocol UDP -LocalPort 50000-50100 -Action Allow
+powercfg /change standby-timeout-ac 0
+```
+
+Ubuntu oynasida (`<IP>` — hub kompyuterining doimiy LAN IP'si):
+
+```bash
+sudo apt update && sudo apt install -y git nodejs
+git clone --recurse-submodules https://github.com/humoyun-dev/net-school ~/net-school && cd ~/net-school
+node infra/meshcentral/upstream/agents/check-releases.js --output infra/meshcentral/agent-cache
+docker version   # "Server" bo'limi chiqishi kerak: Docker Desktop ochiq va Ubuntu integratsiyasi yoqiq
+infra/compose/init.sh <IP> && cd infra/compose && docker compose up -d --build
+docker compose run --rm api-migrate node dist/cli.mjs bootstrap --org "Maktab" --site "Asosiy bino" --admin admin
+```
+
+Tekshirish boshqa LAN kompyuteridan: `curl --cacert hub-ca.pem https://<IP>/api/v1/healthz` → `"db":"ok","mesh":"ok"`.
+
+- Docker Desktop faqat Windows'ga kirilgandan keyin ishga tushadi: hub kompyuteri qayta yoqilganda kimdir kirishi (yoki avtomatik kirish) va Docker Desktop'da "Start when you sign in" yoqiq bo'lishi kerak.
+- Port band degan xato (`ports are not available`) bo'lsa: `netsh int ipv4 show excludedportrange protocol=udp` — Windows 50000–50100 oralig'ini band qilgan bo'lishi mumkin.
 
 ## Ishga tushirish
 
-MeshCentral image'i pin qilingan agent keshini talab qiladi, shuning uchun build oldidan repo ildizida bir marta `pnpm meshcentral:agents` ni ishga tushiring.
+MeshCentral image'i pin qilingan agent keshini talab qiladi, shuning uchun build oldidan repo ildizida bir marta `pnpm meshcentral:agents` ni (yoki Node bilan `node infra/meshcentral/upstream/agents/check-releases.js --output infra/meshcentral/agent-cache`) ishga tushiring.
 
 ```bash
 docker compose up -d --build
