@@ -247,6 +247,9 @@ function Player(props: { playlist: Playlist; onEnded: () => void }) {
   const segment = playlist.segments[playlist.index];
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // Standart — haqiqiy o'lcham (1:1): sahifaga sig'dirish mayda matnni xiralashtiradi (egasi, 2026-12-20).
+  const [fit, setFit] = useState(false);
+  const [natural, setNatural] = useState<number | null>(null);
   const segmentId = segment?.id;
   useEffect(() => {
     if (!segmentId) return;
@@ -289,15 +292,25 @@ function Player(props: { playlist: Playlist; onEnded: () => void }) {
         </div>
       )}
       {src && (
-        <video
-          className="max-h-[85vh] w-full rounded-md bg-stage"
-          src={src}
-          controls
-          autoPlay
-          // Ovoz yo'q: muted bo'lmasa brauzer avtomatik ijroni bloklashi mumkin.
-          muted
-          onEnded={props.onEnded}
-        />
+        <>
+          <Button size="sm" variant="ghost" className="self-start" onClick={() => setFit((f) => !f)}>
+            {fit ? t('recordings.toActual') : t('recordings.toFit')}
+          </Button>
+          {/* 1:1 — har video pikseli ekranning bitta pikseli (mayda matn aniq); katta video aylantiriladi. */}
+          <div className={fit ? '' : 'max-h-[85vh] overflow-auto'}>
+            <video
+              className={fit ? 'max-h-[85vh] w-full rounded-md bg-stage' : 'max-w-none rounded-md bg-stage'}
+              style={fit || !natural ? undefined : { width: natural / window.devicePixelRatio }}
+              src={src}
+              controls
+              autoPlay
+              // Ovoz yo'q: muted bo'lmasa brauzer avtomatik ijroni bloklashi mumkin.
+              muted
+              onLoadedMetadata={(e) => setNatural(e.currentTarget.videoWidth)}
+              onEnded={props.onEnded}
+            />
+          </div>
+        </>
       )}
     </div>
   );
