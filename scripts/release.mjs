@@ -53,7 +53,8 @@ function build(args) {
   const { os, arch } = opts;
   const key = privateKey();
   const sequence = Math.floor(Date.now() / 1000);
-  const commit = execFileSync('git', ['describe', '--tags', '--always'], { cwd: root, encoding: 'utf8' }).trim();
+  // Tag'lar (avtomatik GitHub Release'lar, ADR 0032) versiyaga kirmasin: faqat qisqa commit.
+  const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   // Bir commit'dan ikki reliz panelda va kompyuterda farqlansin.
   const version = `${commit}.${sequence}`;
   const goArch = arch === 'x64' ? 'amd64' : arch;

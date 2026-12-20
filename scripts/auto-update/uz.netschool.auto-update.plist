@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS hub uchun shablon (ADR 0032): __NODE__, __REPO__, __PATH__, __HOME__ ni almashtirib
+     ~/Library/LaunchAgents/uz.netschool.auto-update.plist ga qo'ying (infra/compose/README.md, "Avtomatik yangilash"). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>uz.netschool.auto-update</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>__REPO__/scripts/auto-update/auto-update.mjs</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+    <key>COMPOSE_FILE</key>
+    <string>compose.yaml:compose.poc.yaml:compose.media.yaml</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.netschool/auto-update/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.netschool/auto-update/launchd.err.log</string>
+</dict>
+</plist>
