@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
-import { hardenContents, hardenSession, windowPreferences } from '../src/main/security.ts';
+import { allowScreenCaptureOnly, hardenContents, hardenSession, windowPreferences } from '../src/main/security.ts';
 
 const RENDERER = join(import.meta.dirname, '..', 'src', 'renderer');
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'";
@@ -34,6 +34,22 @@ describe('window security', () => {
     (handlers.request as (...a: unknown[]) => void)({}, 'notifications', callback);
     expect(callback.mock.calls).toEqual([[false], [false]]);
     expect((handlers.check as () => boolean)()).toBe(false);
+  });
+
+  test('screen capture sessions allow display-capture only (no camera or microphone)', () => {
+    const handlers: Record<string, (...a: never[]) => unknown> = {};
+    const session = {
+      setPermissionRequestHandler: (h: never) => (handlers.request = h),
+      setPermissionCheckHandler: (h: never) => (handlers.check = h),
+    };
+    allowScreenCaptureOnly(session as never);
+    const callback = vi.fn();
+    // Electron 45: `chromeMediaSource: 'desktop'` getUserMedia `display-capture` so'raydi (haqiqiy Electron'da tekshirilgan).
+    for (const p of ['display-capture', 'media', 'notifications'])
+      (handlers.request as (...a: unknown[]) => void)({}, p, callback);
+    expect(callback.mock.calls).toEqual([[true], [false], [false]]);
+    const check = handlers.check as (c: unknown, p: string) => boolean;
+    expect([check({}, 'display-capture'), check({}, 'media')]).toEqual([true, false]);
   });
 
   test('only file urls may load; network requests are cancelled', () => {

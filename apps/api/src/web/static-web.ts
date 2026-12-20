@@ -13,6 +13,8 @@ export function webCsp(gatewayOrigin: string | null, styleNonce?: string): strin
     "script-src 'self'",
     styleNonce ? `style-src 'self' 'nonce-${styleNonce}'` : "style-src 'self'",
     "img-src 'self' blob: data:",
+    // Yozuvlar pleyeri bo'lakni blob: URL orqali o'ynatadi (default-src 'self' blob:ni qamramaydi).
+    "media-src 'self' blob:",
     // 'self' same-origin wss:// ni ham qamraydi (miniatura oqimi).
     "connect-src 'self'",
     `frame-src ${gatewayOrigin ?? "'none'"}`,

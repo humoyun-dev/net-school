@@ -22,6 +22,13 @@ export function hardenSession(session: Session): void {
   session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith('file:') }));
 }
 
+// Faqat ekran olish (yozuv / taqdimot sessiyalari). Electron 45 `chromeMediaSource: 'desktop'` getUserMedia uchun
+// `display-capture` so'raydi (`media` emas, uni rad etsa NotAllowedError); kamera va mikrofon (`media`) rad etiladi.
+export function allowScreenCaptureOnly(session: Session): void {
+  session.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'display-capture'));
+  session.setPermissionCheckHandler((_contents, permission) => permission === 'display-capture');
+}
+
 export function hardenContents(contents: WebContents): void {
   const block = (event: { preventDefault(): void }) => event.preventDefault();
   contents.on('will-navigate', block);

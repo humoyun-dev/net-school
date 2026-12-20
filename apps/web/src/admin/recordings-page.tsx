@@ -199,12 +199,13 @@ function Player(props: { playlist: Playlist; onEnded: () => void }) {
         </div>
       )}
       {src && (
-        // biome-ignore lint/a11y/useMediaCaption: ekran yozuvida ovoz/matn yo'q.
         <video
           className="max-h-[60vh] w-full rounded-md bg-stage"
           src={src}
           controls
           autoPlay
+          // Ovoz yo'q: muted bo'lmasa brauzer avtomatik ijroni bloklashi mumkin.
+          muted
           onEnded={props.onEnded}
         />
       )}

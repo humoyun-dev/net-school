@@ -75,6 +75,8 @@ GPO uchun:
 6. Avtomatik bog'lash: 12 urinish, har biri 10 soniya oraliq (taxminan 2 daqiqa). Hub MeshAgent tugunini kompyuter nomi bo'yicha topadi.
 7. Xulosa: har qadam `[ok]` yoki `[o'tkazildi]`.
 
+**O'quvchi uchun:** Windows'da NetSchool belgisi (tray) ko'rinmaydi. Holat va **"Yordam so'rash"** oynasi **Ctrl+Alt+Y** bilan ochiladi; o'quvchilarga shuni ayting. Boshqa dastur shu birikmani band qilgan bo'lsa oyna ochilmaydi.
+
 ### Chiqish kodlari
 
 | Kod | Ma'nosi |

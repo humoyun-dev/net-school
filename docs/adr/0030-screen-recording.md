@@ -59,3 +59,16 @@ Sana: 2026-12-20
 - **Holat hubda.** Companion yozuv holatini mavjud capability hisobotida yuboradi (`PUT /api/v1/device/capabilities`, 30 s da tekshiriladi, faqat o'zgarganda yuboriladi): `classroom.recording` — `available` yoki `degraded` + `reason: capture_failed`. Kalit faqat yozuvchisi bor Companion'da (o'rnatilgan Windows ilovasi) bo'ladi. Heartbeat so'rovi o'zgarmadi, shuning uchun eski hub ham hisobotni qabul qiladi (kalit nomi sxemaga mos); yangilash tartibi o'zgarmaydi.
 - **Panel.** Dars oynasidagi kompyuter plitkasida `degraded` bo'lsa "Yozuv to'xtadi" belgisi (izohda: ekran qulflangan bo'lishi mumkin, 30 s da qayta urinadi). Har holat o'zgarishi mavjud `device.capabilities_changed` auditiga tushadi.
 - **Qoldiq:** belgi 30 s gacha kechikadi; yuklash holati (spool to'planib qolgani) panelda ko'rsatilmaydi, uni Yozuvlar sahifasidagi uzilishlar ko'rsatadi.
+
+## Qo'shimcha: birinchi haqiqiy Windows sinovi
+
+Sana: 2026-12-20 · [runbook](../poc/results/windows-x64-2026-12-20-recording-manual.md)
+
+Haqiqiy Windows noutbukida topilgan va tuzatilgan uchta xato:
+
+- **Ruxsat nomi.** Electron 45 `chromeMediaSource: 'desktop'` getUserMedia uchun `display-capture` ruxsatini so'raydi (`media` emas; haqiqiy Electron'da tekshirildi). Yozuv va o'quvchi taqdimoti sessiyalari faqat `media`ga ruxsat berardi, shuning uchun ekran olish har safar `NotAllowedError` bilan yiqilardi. Endi ikkalasi faqat `display-capture`ga ruxsat beradi (kamera va mikrofon rad).
+- **Hub papkasi egasi.** API image'i `/var/lib/netschool/recordings`ni yaratmasdi, volume `root` egaligida ulanardi va har yuklash `EACCES` (500) bilan yiqilardi. Image endi papkani `node` egaligida yaratadi; mavjud volume bir marta `chown node:node` bilan tuzatiladi ([compose README](../../infra/compose/README.md#dars-ekran-yozuvi-monitoring)).
+- **Panel pleyeri.** Panel CSP'da `media-src` yo'q edi, `default-src 'self'` `blob:` URL'ni bloklardi va hech bir bo'lak o'ynamasdi. Endi `media-src 'self' blob:`; pleyer `muted` (ovoz yo'q), avtomatik ijro bloklanmaydi.
+
+Diagnostika: ekran olish xatosi qisqa kod bilan hubga boradi: `classroom.recording` `reason: capture_failed:<kod>` (masalan `gum_NotAllowedError`, `start_timeout`, `track_ended`); kod bo'lmagan matn `error` bo'ladi.
+

@@ -14,7 +14,7 @@ export interface NetschoolRecorderBridge {
   stopped(): void;
   // Ekran oqimi ochildi va birinchi bo'lak yozilmoqda.
   started(): void;
-  // Ekran olinmadi, oqim uzildi yoki MediaRecorder yo'q.
-  failed(): void;
+  // Ekran olinmadi, oqim uzildi yoki MediaRecorder yo'q. `reason` — qisqa kod (masalan `gum_NotReadableError`).
+  failed(reason: string): void;
   segment(seg: { startedAt: number; durationMs: number; bytes: ArrayBuffer }): void;
 }
